@@ -312,22 +312,7 @@ export const GameApp: React.FC = () => {
 				viewportRef.current?.setPropSubpartSignal(targetId, signal, value, context);
 			},
 			playSound: (soundId) => {
-				const snd = soundRef.current;
-				if (!snd) return;
-				if (soundId === "door" || soundId === "door_open") snd.playDoorOpen();
-				else if (soundId === "spark" || soundId === "thunder") snd.playExplosion();
-				else if (soundId === "cash" || soundId === "cash_register" || soundId === "success_chime") {
-					snd.playSuccessChime();
-				} else if (soundId === "buzz" || soundId === "short_zap" || soundId === "grandma_gasp") {
-					snd.playElectricShock();
-				} else if (soundId === "breaker" || soundId === "switch_off") snd.playSwitchClick(false);
-				else if (soundId === "screw_turn") snd.playScrewTurn();
-				else if (soundId === "hammer_thud") snd.playHammerThud();
-				else if (soundId === "wire_snap") snd.playWireSnap();
-				else if (soundId === "multimeter_beep") snd.playMultimeterBeep();
-				else if (soundId === "cable_tag") snd.playCableTag();
-				else if (soundId === "footstep") snd.playFootstep();
-				else snd.playSwitchClick(true);
+				soundRef.current?.playSoundById(soundId);
 			},
 			spawnFx: (fxKind, targetId, pos) => {
 				const targetFx = targetId ? stateRef.current.fixtures.find((f) => f.id === targetId) : null;

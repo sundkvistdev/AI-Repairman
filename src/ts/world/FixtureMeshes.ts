@@ -5,6 +5,9 @@ import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
 import { HouseMaterialPalette } from "./HouseMaterials";
 
+import { AssetLibrary } from "../assets/AssetLibrary";
+import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
+import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { PartSubpartEngine } from "./PartSubpartEngine";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
 import { GraphicsSettingsTypes } from "../simulation/GraphicsSettingsTypes";
@@ -50,29 +53,10 @@ function resolveMaterial(
 	roughnessOverride?: number,
 	metalnessOverride?: number,
 ): THREE.Material {
-	if (matKey.startsWith("#")) {
-		return new THREE.MeshStandardMaterial({
-			color: matKey,
-			roughness: roughnessOverride ?? 0.55,
-			metalness: metalnessOverride ?? 0.08,
-		});
-	}
-	const base = (palette as unknown as Record<string, THREE.Material | undefined>)[matKey];
-	return base ?? palette.plasticCheap;
-}
-
-function buildBufferGeometryFromBakedArrays(
-	positions: Float32Array,
-	normals: Float32Array,
-	uvs: Float32Array,
-): THREE.BufferGeometry {
-	const geo = new THREE.BufferGeometry();
-	geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-	geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-	geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-	geo.computeBoundingBox();
-	geo.computeBoundingSphere();
-	return geo;
+	return AssetMaterialFactory.resolveMaterialFromAssetOrPalette(matKey, palette, {
+		roughness: roughnessOverride,
+		metalness: metalnessOverride,
+	});
 }
 
 function buildElementMesh(
@@ -81,69 +65,91 @@ function buildElementMesh(
 	partId = "preview",
 	elIndex = 0,
 ): THREE.Mesh | null {
-	let geo: THREE.BufferGeometry | null = null;
+	let mesh: THREE.Mesh | null = null;
+	const effectiveMatKey = el.materialId ?? el.textureId ?? el.material;
 
-	const baked = MeshBakeCache.bakeElement(partId, elIndex, el);
-	if (baked && baked.triangleCount > 0) {
-		geo = buildBufferGeometryFromBakedArrays(baked.positions, baked.normals, baked.uvs);
-	} else if (el.shape === "box") {
-		const [w, h, d] = el.size ?? [0.1, 0.1, 0.02];
-		geo = new THREE.BoxGeometry(w, h, d);
-	} else if (el.shape === "cylinder") {
-		geo = new THREE.CylinderGeometry(
-			el.radiusTop ?? 0.04,
-			el.radiusBottom ?? 0.04,
-			el.height ?? 0.04,
-			el.segments ?? 16,
-		);
-	} else if (el.shape === "cone") {
-		geo = new THREE.ConeGeometry(
-			el.radiusBottom ?? el.radius ?? 0.3,
-			el.height ?? 0.6,
-			el.segments ?? 12,
-		);
-	} else if (el.shape === "lathe") {
-		const pts = (el.points ?? []).map(([x, y]) => new THREE.Vector2(x, y));
-		if (pts.length >= 2) {
-			geo = new THREE.LatheGeometry(pts, el.segments ?? 24);
+	if (el.editableMesh) {
+		mesh = AssetMaterialFactory.buildThreeMeshFromEditable(el.editableMesh, palette, effectiveMatKey);
+	} else if (el.meshAssetId) {
+		const meshAsset = AssetLibrary.getMeshById(el.meshAssetId, DeveloperContentStore.getAssets());
+		const parsed = AssetLibrary.resolveMeshEditableData(meshAsset);
+		if (parsed) {
+			mesh = AssetMaterialFactory.buildThreeMeshFromEditable(parsed, palette, effectiveMatKey);
 		}
-	} else if (el.shape === "torus") {
-		geo = new THREE.TorusGeometry(
-			el.radius ?? 0.16,
-			el.tube ?? 0.015,
-			el.radialSegments ?? 10,
-			el.tubularSegments ?? 24,
-		);
-	} else if (el.shape === "dome") {
-		geo = new THREE.SphereGeometry(
-			el.radius ?? 0.16,
-			el.widthSegments ?? 20,
-			el.heightSegments ?? 14,
-			0,
-			Math.PI * 2,
-			0,
-			el.thetaLength ?? Math.PI * 0.55,
-		);
-	} else if (el.shape === "helix") {
-		const turns = el.turns ?? 5;
-		const r = el.radius ?? 0.024;
-		const startZ = el.startZ ?? 0.06;
-		const lengthZ = el.lengthZ ?? 0.34;
-		const helixPts: THREE.Vector3[] = [];
-		for (let i = 0; i <= 36; i++) {
-			const t = i / 36;
-			const ang = t * Math.PI * 2 * turns;
-			helixPts.push(new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, startZ + t * lengthZ));
-		}
-		const curve = new THREE.CatmullRomCurve3(helixPts);
-		geo = new THREE.TubeGeometry(curve, 48, el.tubeRadius ?? 0.008, 8, false);
-	} else if (el.shape === "chain") {
-		geo = new THREE.TorusGeometry(el.radius ?? 0.022, el.tubeRadius ?? 0.0055, 8, 14);
 	}
 
-	if (!geo) return null;
-	const mat = resolveMaterial(el.material, palette, el.roughness, el.metalness);
-	const mesh = new THREE.Mesh(geo, mat);
+	if (!mesh) {
+		let geo: THREE.BufferGeometry | null = null;
+		const baked = MeshBakeCache.bakeElement(partId, elIndex, el);
+		if (baked && baked.triangleCount > 0) {
+			mesh = AssetMaterialFactory.buildThreeMeshFromEditable(
+				baked.editableMesh,
+				palette,
+				effectiveMatKey,
+			);
+		} else {
+			if (el.shape === "box") {
+				const [w, h, d] = el.size ?? [0.1, 0.1, 0.02];
+				geo = new THREE.BoxGeometry(w, h, d);
+			} else if (el.shape === "cylinder") {
+				geo = new THREE.CylinderGeometry(
+					el.radiusTop ?? 0.04,
+					el.radiusBottom ?? 0.04,
+					el.height ?? 0.04,
+					el.segments ?? 16,
+				);
+			} else if (el.shape === "cone") {
+				geo = new THREE.ConeGeometry(
+					el.radiusBottom ?? el.radius ?? 0.3,
+					el.height ?? 0.6,
+					el.segments ?? 12,
+				);
+			} else if (el.shape === "lathe") {
+				const pts = (el.points ?? []).map(([x, y]) => new THREE.Vector2(x, y));
+				if (pts.length >= 2) {
+					geo = new THREE.LatheGeometry(pts, el.segments ?? 24);
+				}
+			} else if (el.shape === "torus") {
+				geo = new THREE.TorusGeometry(
+					el.radius ?? 0.16,
+					el.tube ?? 0.015,
+					el.radialSegments ?? 10,
+					el.tubularSegments ?? 24,
+				);
+			} else if (el.shape === "dome") {
+				geo = new THREE.SphereGeometry(
+					el.radius ?? 0.16,
+					el.widthSegments ?? 20,
+					el.heightSegments ?? 14,
+					0,
+					Math.PI * 2,
+					0,
+					el.thetaLength ?? Math.PI * 0.55,
+				);
+			} else if (el.shape === "helix") {
+				const turns = el.turns ?? 5;
+				const r = el.radius ?? 0.024;
+				const startZ = el.startZ ?? 0.06;
+				const lengthZ = el.lengthZ ?? 0.34;
+				const helixPts: THREE.Vector3[] = [];
+				for (let i = 0; i <= 36; i++) {
+					const t = i / 36;
+					const ang = t * Math.PI * 2 * turns;
+					helixPts.push(new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, startZ + t * lengthZ));
+				}
+				const curve = new THREE.CatmullRomCurve3(helixPts);
+				geo = new THREE.TubeGeometry(curve, 48, el.tubeRadius ?? 0.008, 8, false);
+			} else if (el.shape === "chain") {
+				geo = new THREE.TorusGeometry(el.radius ?? 0.022, el.tubeRadius ?? 0.0055, 8, 14);
+			}
+			if (geo) {
+				const mat = resolveMaterial(effectiveMatKey, palette, el.roughness, el.metalness);
+				mesh = new THREE.Mesh(geo, mat);
+			}
+		}
+	}
+
+	if (!mesh) return null;
 	if (el.pos) {
 		mesh.position.set(el.pos[0], el.pos[1], el.pos[2]);
 	}

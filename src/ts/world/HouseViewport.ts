@@ -19,6 +19,7 @@ import { SparkPool } from "./SparkPool";
 import { KeybindManager } from "../input/KeybindManager";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
+import { SkyboxRuntimeHandle, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
 
 export interface CrosshairTargetInfo {
 	label: string;
@@ -197,6 +198,8 @@ export class HouseViewport {
 	private surfaceMeshes: THREE.Mesh[];
 	private interactableHouseMeshes: THREE.Object3D[];
 	private propHandles: PropVisualHandle[] = [];
+	private billboardObjects: THREE.Object3D[] = [];
+	private skyboxHandle: SkyboxRuntimeHandle | null = null;
 	private slotRings: Map<string, THREE.Mesh>;
 	private frontDoorPivot: THREE.Group;
 	private frontDoorAngle = 0;
@@ -325,7 +328,7 @@ export class HouseViewport {
 		pmrem.dispose();
 
 		const aspect = w / h;
-		this.camera = new THREE.PerspectiveCamera(68, aspect, 0.08, 90);
+		this.camera = new THREE.PerspectiveCamera(68, aspect, 0.08, 280);
 		this.scene.add(this.camera);
 
 		this.hemiLight = new THREE.HemisphereLight(0x3a527a, 0x1b1612, 0.14);
@@ -364,6 +367,8 @@ export class HouseViewport {
 		this.surfaceMeshes = builtHouse.surfaceMeshes;
 		this.interactableHouseMeshes = builtHouse.interactableHouseMeshes;
 		this.propHandles = builtHouse.propHandles;
+		this.billboardObjects = builtHouse.billboardObjects;
+		this.skyboxHandle = builtHouse.skyboxHandle;
 		this.slotRings = builtHouse.slotRings;
 		this.frontDoorPivot = builtHouse.frontDoorPivot;
 		this.scene.add(this.houseRoot);
@@ -493,6 +498,10 @@ export class HouseViewport {
 			this.skyKeyLight.intensity = 0.14;
 			this.renderer.toneMappingExposure = 1.02;
 		}
+		TerrainVegetationBuilder.syncSkyboxForSunFactor(
+			this.skyboxHandle,
+			timeOfDay === "day" ? 1 : 0,
+		);
 	}
 
 	private buildGrandmaTourSegments(): GrandmaSegment[] {
@@ -559,8 +568,14 @@ export class HouseViewport {
 		this.surfaceMeshes = builtHouse.surfaceMeshes;
 		this.interactableHouseMeshes = builtHouse.interactableHouseMeshes;
 		this.propHandles = builtHouse.propHandles;
+		this.billboardObjects = builtHouse.billboardObjects;
+		this.skyboxHandle = builtHouse.skyboxHandle;
 		this.slotRings = builtHouse.slotRings;
 		this.frontDoorPivot = builtHouse.frontDoorPivot;
+		TerrainVegetationBuilder.syncSkyboxForSunFactor(
+			this.skyboxHandle,
+			this.externalState.timeOfDay === "day" ? 1 : 0,
+		);
 		this.scene.add(this.houseRoot);
 		this.houseHoverOutline.visible = false;
 		this.lastFixtureSignature = "";
@@ -2012,6 +2027,9 @@ export class HouseViewport {
 
 		this.updateFlashlightFlicker(nowMs * 0.001);
 		this.stepMovementAndCamera(dt);
+		if (this.billboardObjects.length > 0) {
+			TerrainVegetationBuilder.updateBillboardOrientations(this.billboardObjects, this.camera);
+		}
 		this.updateCrosshairHudAndPreviews();
 		this.sparkPool.update(dt);
 		if (this.externalState.gameState === "playing") {

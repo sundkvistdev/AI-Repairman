@@ -23,6 +23,7 @@ export namespace PartCatalogLoaderTypes {
 		| "indicator_bulb"
 		| "light_source"
 		| "housing_panel"
+		| "mesh"
 		| "terminal_block"
 		| "collider"
 		| "interactable";
@@ -50,10 +51,17 @@ export namespace PartCatalogLoaderTypes {
 		color?: string;
 		bezelColor?: string;
 		material?: string;
-		shape?: "box" | "cylinder" | "dome";
+		materialId?: string;
+		textureId?: string;
+		meshAssetId?: string;
+		editableMesh?: MeshModelerTypes.EditableMeshData;
+		uvScale?: [number, number];
+		uvOffset?: [number, number];
+		shape?: "box" | "cylinder" | "dome" | "sphere" | "cone" | "wedge" | "plane" | "crossed_planes";
 		size?: [number, number, number];
 		radius?: number;
 		height?: number;
+		segments?: number;
 		roughness?: number;
 		metalness?: number;
 		// rocker_switch args
@@ -103,6 +111,9 @@ export namespace PartCatalogLoaderTypes {
 		signalBindingOut?: string;
 		signalBindingIn?: string;
 		interactable?: PartInteractableConfig;
+		editableMesh?: MeshModelerTypes.EditableMeshData;
+		meshAssetId?: string;
+		materialId?: string;
 		templateArgs?: SubpartTemplateArgs;
 		children?: PartSubpartNode[];
 	}
@@ -114,6 +125,10 @@ export namespace PartCatalogLoaderTypes {
 		role: GeometryElementRole;
 		shape: GeometryShapeKind;
 		material: string;
+		materialId?: string;
+		textureId?: string;
+		meshAssetId?: string;
+		editableMesh?: MeshModelerTypes.EditableMeshData;
 		roughness?: number;
 		metalness?: number;
 		pos?: [number, number, number];

@@ -9,6 +9,10 @@ export namespace ZipArchiveCodecTypes {
 		missions: number;
 		routines: number;
 		bakedObjs: number;
+		textures?: number;
+		materials?: number;
+		meshes?: number;
+		sounds?: number;
 	}
 
 	export interface ZipImportResult {
@@ -19,6 +23,10 @@ export namespace ZipArchiveCodecTypes {
 		importedMissions: number;
 		importedRoutines: number;
 		importedBakedObjs: number;
+		importedTextures?: number;
+		importedMaterials?: number;
+		importedMeshAssets?: number;
+		importedSounds?: number;
 		warnings: string[];
 	}
 }

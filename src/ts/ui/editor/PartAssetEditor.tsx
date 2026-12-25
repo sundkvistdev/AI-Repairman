@@ -21,10 +21,13 @@ import { CsgBooleanEngine } from "../../modeling/CsgBooleanEngine";
 import { ObjCodec } from "../../modeling/ObjCodec";
 import { MeshBakeCache } from "../../modeling/MeshBakeCache";
 import { PartSubpartEngine } from "../../world/PartSubpartEngine";
+import { AssetLibrary } from "../../assets/AssetLibrary";
+import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { EditorLayerPanel } from "./EditorLayerPanel";
 import { EditorHierarchyItem, EditorHierarchyPanel } from "./EditorHierarchyPanel";
 import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { PartModelerPanel } from "./PartModelerPanel";
+import { ComboAutocomplete } from "./EditorUiPrimitives";
 import {
 	Box,
 	Copy,
@@ -401,6 +404,24 @@ function createDefaultSubpartNode(
 					material: "plasticCheap",
 				},
 			};
+		case "mesh":
+			return {
+				id: `mesh_${uid}`,
+				label: "Editable Mesh Subpart",
+				layerId: activeLayerId,
+				type: "subpart",
+				template: "mesh",
+				role: "base",
+				pos: [0, 0, 0.04],
+				rotDeg: [0, 0, 0],
+				materialId: "mat_metal_brushed",
+				editableMesh: MeshModelerCore.createPrimitive({ kind: "box", size: [0.16, 0.16, 0.08] }),
+				templateArgs: {
+					shape: "box",
+					size: [0.16, 0.16, 0.08],
+					materialId: "mat_metal_brushed",
+				},
+			};
 		case "light_source":
 			return {
 				id: `light_${uid}`,
@@ -674,10 +695,31 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 		? getSubpartByPath(geo.subparts, primaryKey.slice(4))
 		: null;
 
-	const currentEditableMesh = useMemo(
-		() => (currentElement ? MeshBakeCache.buildEditableFromElement(currentElement, false) : null),
-		[currentElement],
-	);
+	const currentEditableMesh = useMemo(() => {
+		if (currentElement) {
+			return MeshBakeCache.buildEditableFromElement(currentElement, false);
+		}
+		if (currentSubpart) {
+			const meshEligible =
+				currentSubpart.template === "mesh" ||
+				currentSubpart.template === "housing_panel" ||
+				currentSubpart.template === "rocker_switch" ||
+				currentSubpart.template === "indicator_bulb" ||
+				currentSubpart.template === "terminal_block" ||
+				Boolean(currentSubpart.editableMesh || currentSubpart.templateArgs?.editableMesh || currentSubpart.meshAssetId || currentSubpart.templateArgs?.meshAssetId);
+			if (!meshEligible) return null;
+			const assets = DeveloperContentStore.getAssets();
+			return MeshBakeCache.buildEditableFromSubpart(currentSubpart, (assetId) =>
+				AssetLibrary.resolveMeshEditableData(AssetLibrary.getMeshById(assetId, assets)),
+			);
+		}
+		return null;
+	}, [currentElement, currentSubpart]);
+
+	const materialOptions = useMemo(() => EditorCatalogOptions.getMaterialOptions(true), [geo, meta]);
+	const meshAssetOptions = useMemo(() => EditorCatalogOptions.getMeshAssetOptions(), [geo, meta]);
+	const routineOptions = useMemo(() => EditorCatalogOptions.getRoutineOptions(), [geo, meta]);
+	const signalOptions = useMemo(() => EditorCatalogOptions.getSignalOptions(meta.id), [meta.id, geo]);
 
 	const currentEdges = useMemo(
 		() => (currentEditableMesh ? MeshModelerCore.listUniqueEdges(currentEditableMesh) : []),
@@ -1397,8 +1439,12 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 			}
 		}
 
-		// Render Vertex / Edge / Face sub-object picking overlay for selected element
-		if (meshEditMode !== "object" && primaryKey?.startsWith("el:") && currentEditableMesh) {
+		// Render Vertex / Edge / Face sub-object picking overlay for selected element or mesh subpart
+		if (
+			meshEditMode !== "object" &&
+			(primaryKey?.startsWith("el:") || primaryKey?.startsWith("sub:")) &&
+			currentEditableMesh
+		) {
 			const elObj = ctx.objectMap.get(primaryKey);
 			if (elObj) {
 				ctx.partRoot.updateMatrixWorld(true);
@@ -1820,24 +1866,50 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 		mutator: (mesh: MeshModelerTypes.EditableMeshData) => MeshModelerTypes.EditableMeshData,
 		summary: string,
 	) => {
-		if (!primaryKey?.startsWith("el:")) return;
-		const idx = Number(primaryKey.slice(3));
-		const el = geo.elements[idx];
-		if (!el) return;
-		const baseMesh = MeshBakeCache.buildEditableFromElement(el, false);
-		const edited = mutator(baseMesh);
-		const bakedObj = ObjCodec.serializeToObj(edited, el.label ?? el.id ?? `${meta.id}_el_${idx}`);
-		setGeo((prev) => {
-			const next = structuredClone(prev);
-			const target = next.elements[idx];
-			if (target) {
-				target.shape = "baked_obj";
-				target.objData = bakedObj;
-				delete target.csgRecipe;
-			}
-			return next;
-		});
-		setStatusMsg(`${summary} (${edited.vertices.length} verts, ${edited.faces.length} faces).`);
+		if (primaryKey?.startsWith("el:")) {
+			const idx = Number(primaryKey.slice(3));
+			const el = geo.elements[idx];
+			if (!el) return;
+			const baseMesh = MeshBakeCache.buildEditableFromElement(el, false);
+			const edited = mutator(baseMesh);
+			const bakedObj = ObjCodec.serializeToObj(edited, el.label ?? el.id ?? `${meta.id}_el_${idx}`);
+			setGeo((prev) => {
+				const next = structuredClone(prev);
+				const target = next.elements[idx];
+				if (target) {
+					target.shape = "baked_obj";
+					target.editableMesh = edited;
+					target.objData = bakedObj;
+					delete target.csgRecipe;
+				}
+				return next;
+			});
+			setStatusMsg(`${summary} (${edited.vertices.length} verts, ${edited.faces.length} faces).`);
+			return;
+		}
+		if (primaryKey?.startsWith("sub:")) {
+			const path = primaryKey.slice(4);
+			const sp = getSubpartByPath(geo.subparts, path);
+			if (!sp) return;
+			const assets = DeveloperContentStore.getAssets();
+			const baseMesh = MeshBakeCache.buildEditableFromSubpart(sp, (assetId) =>
+				AssetLibrary.resolveMeshEditableData(AssetLibrary.getMeshById(assetId, assets)),
+			);
+			const edited = mutator(baseMesh);
+			setGeo((prev) => {
+				const next = structuredClone(prev);
+				const tgt = getSubpartByPath(next.subparts, path);
+				if (tgt) {
+					tgt.editableMesh = edited;
+					tgt.templateArgs = {
+						...tgt.templateArgs,
+						editableMesh: edited,
+					};
+				}
+				return next;
+			});
+			setStatusMsg(`${summary} on subpart (${edited.vertices.length}v, ${edited.faces.length}f).`);
+		}
 	};
 
 	const handleSpawnPrimitiveElement = (
@@ -1847,7 +1919,12 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 	) => {
 		const uid = Date.now().toString(36).slice(-4);
 		let newEl: PartCatalogLoaderTypes.PartGeometryElement;
-		if (params.kind === "triangle" || (params.scale && params.scale.some((s) => Math.abs(s - 1) > 1e-4))) {
+		if (
+			params.kind === "triangle" ||
+			params.kind === "plane" ||
+			params.kind === "crossed_planes" ||
+			(params.scale && params.scale.some((s) => Math.abs(s - 1) > 1e-4))
+		) {
 			const primMesh = MeshModelerCore.createPrimitive({ ...params, pos: [0, 0, 0] });
 			const objData = ObjCodec.serializeToObj(primMesh, `${params.kind}_${uid}`);
 			newEl = {
@@ -2054,15 +2131,15 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col gap-1">
+		<div className="flex h-full min-h-0 flex-col gap-0.5 text-[10px]">
 			{/* Top Toolbar */}
-			<div className="flex flex-wrap items-center justify-between gap-1 rounded border border-stone-700 bg-[#10141b] px-1.5 py-1">
-				<div className="flex flex-wrap items-center gap-1">
+			<div className="flex flex-wrap items-center justify-between gap-1 rounded-none border border-stone-700 bg-[#10141b] px-1 py-0.5">
+				<div className="flex flex-wrap items-center gap-0.5">
 					<select
 						data-testid="part-editor-select"
 						value={selectedChoiceKey}
 						onChange={(e) => selectPartFromKey(e.target.value)}
-						className="rounded border border-stone-600 bg-stone-900 px-1.5 py-0.5 text-[11px] font-semibold text-stone-100"
+						className="rounded-none border border-stone-600 bg-stone-950 px-1 py-0.5 text-[10px] font-semibold text-stone-100"
 					>
 						{choices.map((c) => (
 							<option key={`${c.kind}:${c.id}`} value={`${c.kind}:${c.id}`}>
@@ -2075,23 +2152,23 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 						type="button"
 						data-testid="btn-new-part"
 						onClick={handleCreateNewPart}
-						className="inline-flex items-center gap-1 rounded border border-emerald-500/50 bg-emerald-950/70 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900"
+						className="inline-flex items-center gap-0.5 rounded-none border border-emerald-500/50 bg-emerald-950/70 px-1 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-900"
 					>
 						<Plus className="h-3 w-3" />
-						<span>New Part</span>
+						<span>New</span>
 					</button>
 
 					<button
 						type="button"
 						data-testid="btn-clone-part"
 						onClick={handleCloneAsNew}
-						className="inline-flex items-center gap-1 rounded border border-sky-500/50 bg-sky-950/70 px-1.5 py-0.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-900"
+						className="inline-flex items-center gap-0.5 rounded-none border border-sky-500/50 bg-sky-950/70 px-1 py-0.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-900"
 					>
 						<Copy className="h-3 w-3" />
 						<span>Clone</span>
 					</button>
 
-					<div className="flex items-center gap-1 border-l border-stone-700 pl-1.5">
+					<div className="flex items-center gap-0.5 border-l border-stone-700 pl-1">
 						{(
 							[
 								["translate", Move, "Move [G]"],
@@ -2104,7 +2181,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								type="button"
 								data-testid={`part-btn-gizmo-${gm}`}
 								onClick={() => setGizmoMode(gm)}
-								className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-semibold ${
 									gizmoMode === gm
 										? "bg-amber-500 text-stone-950"
 										: "bg-stone-800 text-stone-300 hover:bg-stone-700"
@@ -2117,12 +2194,12 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 					</div>
 				</div>
 
-				<div className="flex flex-wrap items-center gap-1">
+				<div className="flex flex-wrap items-center gap-0.5">
 					<button
 						type="button"
 						data-testid="btn-save-part"
 						onClick={handleSavePart}
-						className="inline-flex items-center gap-1 rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-stone-950 hover:bg-amber-400"
+						className="inline-flex items-center gap-0.5 rounded-none bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-400"
 					>
 						<Save className="h-3 w-3" />
 						<span>Save Part</span>
@@ -2130,7 +2207,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 					<button
 						type="button"
 						onClick={() => setExportJson(JSON.stringify({ meta, geometry: geo }, null, "\t"))}
-						className="inline-flex items-center gap-1 rounded border border-stone-600 bg-stone-800 px-1.5 py-0.5 text-[11px] font-semibold text-stone-200 hover:bg-stone-700"
+						className="inline-flex items-center gap-0.5 rounded-none border border-stone-600 bg-stone-800 px-1 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
 					>
 						<Download className="h-3 w-3" />
 						<span>JSON</span>
@@ -2163,9 +2240,9 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 			/>
 
 			{/* Main Workbench Grid */}
-			<div className="flex min-h-0 flex-1 flex-col gap-1.5 lg:flex-row">
-				<div className="flex min-h-[360px] min-w-0 flex-1 flex-col gap-1">
-					<div className="relative flex-1 overflow-hidden rounded border border-stone-700 bg-[#0c1118]">
+			<div className="flex min-h-0 flex-1 flex-col gap-1 lg:flex-row">
+				<div className="flex min-h-[360px] min-w-0 flex-1 flex-col gap-0.5">
+					<div className="relative flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0c1118]">
 						<div ref={hostRef} data-testid="part-editor-canvas-host" className="h-full w-full" />
 
 						{marqueeRect && (
@@ -2180,37 +2257,36 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 							/>
 						)}
 
-						<div className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-stone-700/90 bg-black/80 px-2 py-0.5 font-mono text-[10px] text-stone-200">
-							<div className="flex items-center gap-1.5">
+						<div className="pointer-events-none absolute left-1 top-1 rounded-none border border-stone-700/90 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] text-stone-200">
+							<div className="flex items-center gap-1">
 								<span className="font-bold text-amber-300">
 									Sel ({selectedKeys.length}): {primaryKey ?? "none"}
 								</span>
 								<span>·</span>
 								<span className="text-sky-300">
 									Layer: {activeLayerId}
-									{limitSelectionToActiveLayer ? " [LOCKED]" : ""}
+									{limitSelectionToActiveLayer ? " [LOCK]" : ""}
 								</span>
 							</div>
 							{liveTransformReadout && (
-								<div className="text-[10px] text-emerald-300">
-									Pos: [{liveTransformReadout.pos.join(", ")}] · RotDeg: [
-									{liveTransformReadout.rotDeg.join(", ")}] · Axis:{" "}
+								<div className="text-[9px] text-emerald-300">
+									Pos:[{liveTransformReadout.pos.join(",")}] Rot°:[{liveTransformReadout.rotDeg.join(",")}] Axis:
 									{liveTransformReadout.activeAxis ?? axisConstraint}
-									{liveTransformReadout.dragging ? " (DRAGGING)" : ""}
+									{liveTransformReadout.dragging ? " (DRAG)" : ""}
 								</div>
 							)}
-							<div className="text-[10px] text-stone-400">{hoveredHudInfo}</div>
+							<div className="text-[9px] text-stone-400">{hoveredHudInfo}</div>
 						</div>
 
-						<div className="pointer-events-none absolute bottom-1.5 left-1.5 rounded border border-stone-700 bg-black/80 px-2 py-0.5 text-[10px] text-stone-300">
+						<div className="pointer-events-none absolute bottom-1 left-1 rounded-none border border-stone-700 bg-black/80 px-1.5 py-0.5 text-[9px] text-stone-300">
 							{statusMsg}
 						</div>
 					</div>
 
 					{/* Signal Test Bench */}
-					<div className="flex flex-wrap items-center justify-between gap-2 rounded border border-stone-700 bg-[#10141b] px-2 py-1 text-[11px]">
-						<label className="flex min-w-[160px] flex-1 items-center gap-1.5 text-stone-300">
-							<Lightbulb className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+					<div className="flex flex-wrap items-center justify-between gap-1 rounded-none border border-stone-700 bg-[#10141b] px-1.5 py-0.5 text-[10px]">
+						<label className="flex min-w-[140px] flex-1 items-center gap-1 text-stone-300">
+							<Lightbulb className="h-3 w-3 shrink-0 text-amber-400" />
 							<span className="whitespace-nowrap">Voltage:</span>
 							<input
 								type="range"
@@ -2222,7 +2298,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								onChange={(e) => setTestVoltageV(Number(e.target.value))}
 								className="flex-1 accent-amber-500"
 							/>
-							<span className="w-10 text-right font-mono text-amber-300">{testVoltageV}V</span>
+							<span className="w-9 text-right font-mono text-amber-300">{testVoltageV}V</span>
 						</label>
 
 						<label className="flex items-center gap-1 text-stone-200">
@@ -2242,19 +2318,19 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								onChange={(e) => setTestCoverOpen(e.target.checked)}
 								className="h-3 w-3 accent-amber-500"
 							/>
-							<span>Cover Removed [C]</span>
+							<span>Cover [C]</span>
 						</label>
 					</div>
 				</div>
 
-				{/* Right Panel: Hierarchy / Layers / Inspector / Metadata */}
-				<div className="flex min-h-0 w-full shrink-0 flex-col gap-1.5 overflow-y-auto rounded border border-stone-700 bg-[#10141b] p-1.5 lg:w-[355px] xl:w-[390px]">
-					<div className="flex flex-wrap items-center gap-1">
+				{/* Right Panel: Hierarchy / Layers / Inspector / Modeler / Metadata */}
+				<div className="flex min-h-0 w-full shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1 lg:w-[310px] xl:w-[335px]">
+					<div className="flex flex-wrap items-center gap-0.5">
 						{(
 							[
 								["hierarchy", ListTree, "Hierarchy"],
-								["layers", Layers, `Layers (${layers.length})`],
-								["inspector", Sliders, "Inspector"],
+								["layers", Layers, `Layers(${layers.length})`],
+								["inspector", Sliders, "Inspect"],
 								["modeler", Box, "Modeler"],
 								["meta", Copy, "Meta"],
 							] as const
@@ -2264,7 +2340,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								type="button"
 								data-testid={`part-side-tab-${tKey}`}
 								onClick={() => setInspectorTab(tKey)}
-								className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-bold ${
 									inspectorTab === tKey
 										? "bg-amber-500 text-stone-950"
 										: "bg-stone-800 text-stone-300 hover:bg-stone-700"
@@ -2277,11 +2353,12 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 					</div>
 
 					{/* Quick Add Row */}
-					<div className="flex flex-wrap items-center gap-1 rounded border border-stone-800 bg-[#0b0e14] p-1 text-[10px]">
+					<div className="flex flex-wrap items-center gap-0.5 rounded-none border border-stone-800 bg-[#0b0e14] p-0.5 text-[9px]">
 						<span className="px-0.5 font-bold text-stone-400">+Sub:</span>
 						{(
 							[
 								"empty",
+								"mesh",
 								"light_source",
 								"rocker_switch",
 								"indicator_bulb",
@@ -2295,27 +2372,29 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								type="button"
 								data-testid={`btn-add-subpart-${tpl}`}
 								onClick={() => handleAddSubpart(tpl)}
-								className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold ${
+								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[9px] font-semibold ${
 									tpl === "empty"
 										? "bg-cyan-700 text-white hover:bg-cyan-600"
-										: tpl === "collider"
-											? "bg-emerald-700 text-white hover:bg-emerald-600"
-											: tpl === "interactable"
-												? "bg-amber-600 text-stone-950 hover:bg-amber-500"
-												: "bg-sky-700 text-white hover:bg-sky-600"
+										: tpl === "mesh"
+											? "bg-indigo-700 text-white hover:bg-indigo-600"
+											: tpl === "collider"
+												? "bg-emerald-700 text-white hover:bg-emerald-600"
+												: tpl === "interactable"
+													? "bg-amber-600 text-stone-950 hover:bg-amber-500"
+													: "bg-sky-700 text-white hover:bg-sky-600"
 								}`}
 							>
 								<Plus className="h-2.5 w-2.5" />
 								<span>{tpl}</span>
 							</button>
 						))}
-						<span className="ml-0.5 px-0.5 font-bold text-stone-400">+Mesh:</span>
+						<span className="ml-0.5 px-0.5 font-bold text-stone-400">+El:</span>
 						{(["box", "cylinder", "dome"] as const).map((sh) => (
 							<button
 								key={sh}
 								type="button"
 								onClick={() => handleAddElement(sh)}
-								className="inline-flex items-center gap-0.5 rounded bg-stone-700 px-1 py-0.5 text-[10px] font-semibold text-stone-100 hover:bg-stone-600"
+								className="inline-flex items-center gap-0.5 rounded-none bg-stone-700 px-1 py-0.5 text-[9px] font-semibold text-stone-100 hover:bg-stone-600"
 							>
 								<Plus className="h-2.5 w-2.5" />
 								<span>{sh}</span>
@@ -2510,6 +2589,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 							geo={geo}
 							primaryKey={primaryKey}
 							currentElement={currentElement}
+							currentSubpart={currentSubpart}
 							currentEditableMesh={currentEditableMesh}
 							currentEdges={currentEdges}
 							meshEditMode={meshEditMode}
@@ -2526,6 +2606,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 							onRunCsgOperation={handleRunCsgOperation}
 							onBakeElementObj={handleBakeElementObj}
 							onBakeWholePartObj={handleBakeWholePartObj}
+							onMeshAssetsSaved={(msg) => setStatusMsg(msg)}
 						/>
 					)}
 
@@ -2644,8 +2725,8 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 									/>
 								</label>
 								{meta.interactable?.enabled && (
-									<div className="grid grid-cols-2 gap-1.5">
-										<label className="text-[10px] text-stone-400">
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
 											Hover Label
 											<input
 												type="text"
@@ -2656,22 +2737,24 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 														interactable: { ...meta.interactable!, label: e.target.value },
 													})
 												}
-												className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1.5 py-0.5 text-[10px] text-stone-100"
+												className="mt-0.5 w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 											/>
 										</label>
-										<label className="text-[10px] text-stone-400">
+										<label className="text-[9px] text-stone-400">
 											Routine ID
-											<input
-												type="text"
-												value={meta.interactable.routineId ?? ""}
-												onChange={(e) =>
-													setMeta({
-														...meta,
-														interactable: { ...meta.interactable!, routineId: e.target.value },
-													})
-												}
-												className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-stone-100"
-											/>
+											<div className="mt-0.5">
+												<ComboAutocomplete
+													value={meta.interactable.routineId ?? ""}
+													onChange={(v) =>
+														setMeta({
+															...meta,
+															interactable: { ...meta.interactable!, routineId: v },
+														})
+													}
+													options={routineOptions}
+													placeholder="Select routine..."
+												/>
+											</div>
 										</label>
 									</div>
 								)}
@@ -2939,6 +3022,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 										className="rounded border border-stone-600 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 									>
 										<option value="empty">empty (pivot)</option>
+										<option value="mesh">mesh (editable)</option>
 										<option value="rocker_switch">rocker_switch</option>
 										<option value="indicator_bulb">indicator_bulb</option>
 										<option value="light_source">light_source</option>
@@ -3061,43 +3145,43 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 										))}
 									</select>
 								</label>
-								<label className="text-[11px] text-stone-400">
+								<label className="text-[10px] text-stone-400">
 									Signal Out
-									<input
-										type="text"
-										value={currentSubpart.signalBindingOut ?? ""}
-										onChange={(e) => {
-											const val = e.target.value;
-											const path = primaryKey.slice(4);
-											setGeo((prev) => {
-												const next = structuredClone(prev);
-												const sp = getSubpartByPath(next.subparts, path);
-												if (sp) sp.signalBindingOut = val || undefined;
-												return next;
-											});
-										}}
-										placeholder="is_on"
-										className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1.5 py-1 font-mono text-stone-100"
-									/>
+									<div className="mt-0.5">
+										<ComboAutocomplete
+											value={currentSubpart.signalBindingOut ?? ""}
+											onChange={(val) => {
+												const path = primaryKey.slice(4);
+												setGeo((prev) => {
+													const next = structuredClone(prev);
+													const sp = getSubpartByPath(next.subparts, path);
+													if (sp) sp.signalBindingOut = val || undefined;
+													return next;
+												});
+											}}
+											options={signalOptions}
+											placeholder="is_on"
+										/>
+									</div>
 								</label>
-								<label className="text-[11px] text-stone-400">
+								<label className="text-[10px] text-stone-400">
 									Signal In
-									<input
-										type="text"
-										value={currentSubpart.signalBindingIn ?? ""}
-										onChange={(e) => {
-											const val = e.target.value;
-											const path = primaryKey.slice(4);
-											setGeo((prev) => {
-												const next = structuredClone(prev);
-												const sp = getSubpartByPath(next.subparts, path);
-												if (sp) sp.signalBindingIn = val || undefined;
-												return next;
-											});
-										}}
-										placeholder="voltage"
-										className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1.5 py-1 font-mono text-stone-100"
-									/>
+									<div className="mt-0.5">
+										<ComboAutocomplete
+											value={currentSubpart.signalBindingIn ?? ""}
+											onChange={(val) => {
+												const path = primaryKey.slice(4);
+												setGeo((prev) => {
+													const next = structuredClone(prev);
+													const sp = getSubpartByPath(next.subparts, path);
+													if (sp) sp.signalBindingIn = val || undefined;
+													return next;
+												});
+											}}
+											options={signalOptions}
+											placeholder="voltage"
+										/>
+									</div>
 								</label>
 							</div>
 							<div className="grid grid-cols-3 gap-1.5">
@@ -3225,15 +3309,23 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 								</div>
 							)}
 
-							{currentSubpart.template === "housing_panel" && (
-								<div className="space-y-1.5 border-t border-stone-800 pt-2">
-									<div className="grid grid-cols-2 gap-1.5">
-										<label className="text-[10px] text-stone-400">
-											Shape
+							{(currentSubpart.template === "housing_panel" || currentSubpart.template === "mesh") && (
+								<div className="space-y-1 border-t border-stone-800 pt-1">
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Base Shape
 											<select
 												value={currentSubpart.templateArgs?.shape ?? "box"}
 												onChange={(e) => {
-													const sh = e.target.value as "box" | "cylinder" | "dome";
+													const sh = e.target.value as
+														| "box"
+														| "cylinder"
+														| "dome"
+														| "sphere"
+														| "cone"
+														| "wedge"
+														| "plane"
+														| "crossed_planes";
 													const path = primaryKey.slice(4);
 													setGeo((prev) => {
 														const next = structuredClone(prev);
@@ -3242,40 +3334,78 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 														return next;
 													});
 												}}
-												className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1.5 py-1 text-stone-100"
+												className="mt-0.5 w-full rounded-none border border-stone-600 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 											>
 												<option value="box">box</option>
+												<option value="sphere">sphere</option>
 												<option value="cylinder">cylinder</option>
+												<option value="cone">cone</option>
+												<option value="wedge">wedge</option>
 												<option value="dome">dome</option>
+												<option value="plane">plane</option>
+												<option value="crossed_planes">crossed_planes</option>
 											</select>
 										</label>
-										<label className="text-[10px] text-stone-400">
-											Material
-											<select
-												value={currentSubpart.templateArgs?.material ?? "plasticCheap"}
-												onChange={(e) => {
-													const mat = e.target.value;
+										<label className="text-[9px] text-stone-400">
+											Material / Asset
+											<div className="mt-0.5">
+												<ComboAutocomplete
+													value={
+														currentSubpart.materialId ??
+														currentSubpart.templateArgs?.materialId ??
+														currentSubpart.templateArgs?.material ??
+														"plasticCheap"
+													}
+													onChange={(mat) => {
+														const path = primaryKey.slice(4);
+														setGeo((prev) => {
+															const next = structuredClone(prev);
+															const sp = getSubpartByPath(next.subparts, path);
+															if (sp) {
+																sp.materialId = mat;
+																sp.templateArgs = {
+																	...sp.templateArgs,
+																	material: mat,
+																	materialId: mat,
+																};
+															}
+															return next;
+														});
+													}}
+													options={materialOptions}
+													placeholder="Material ID..."
+												/>
+											</div>
+										</label>
+									</div>
+									<label className="block text-[9px] text-stone-400">
+										Mesh Asset Override (from Asset Library)
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={currentSubpart.meshAssetId ?? currentSubpart.templateArgs?.meshAssetId ?? ""}
+												onChange={(assetId) => {
 													const path = primaryKey.slice(4);
 													setGeo((prev) => {
 														const next = structuredClone(prev);
 														const sp = getSubpartByPath(next.subparts, path);
-														if (sp) sp.templateArgs = { ...sp.templateArgs, material: mat };
+														if (sp) {
+															sp.meshAssetId = assetId || undefined;
+															sp.templateArgs = {
+																...sp.templateArgs,
+																meshAssetId: assetId || undefined,
+															};
+														}
 														return next;
 													});
 												}}
-												className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1.5 py-1 text-stone-100"
-											>
-												{PART_MATERIALS.map((m) => (
-													<option key={m} value={m}>
-														{m}
-													</option>
-												))}
-											</select>
-										</label>
-									</div>
-									<div className="grid grid-cols-3 gap-1.5">
+												options={meshAssetOptions}
+												placeholder="Optional Mesh Asset ID..."
+											/>
+										</div>
+									</label>
+									<div className="grid grid-cols-3 gap-0.5">
 										{(["W", "H", "D"] as const).map((lbl, i) => (
-											<label key={lbl} className="text-[10px] text-stone-400">
+											<label key={lbl} className="text-[9px] text-stone-400">
 												Size {lbl}
 												<input
 													type="number"
@@ -3298,10 +3428,40 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 															return next;
 														});
 													}}
-													className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1.5 py-1 font-mono text-stone-100"
+													className="mt-0.5 w-full rounded-none border border-stone-600 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 												/>
 											</label>
 										))}
+									</div>
+									<div className="flex items-center gap-1">
+										<button
+											type="button"
+											onClick={() => setInspectorTab("modeler")}
+											className="flex-1 bg-indigo-700 px-1.5 py-0.5 text-[9px] font-bold text-white hover:bg-indigo-600"
+										>
+											Edit Vertices / Edges / Faces in Modeler
+										</button>
+										{currentSubpart.editableMesh && (
+											<button
+												type="button"
+												onClick={() => {
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) {
+															delete sp.editableMesh;
+															if (sp.templateArgs) delete sp.templateArgs.editableMesh;
+														}
+														return next;
+													});
+												}}
+												className="border border-stone-600 bg-stone-900 px-1 py-0.5 text-[9px] text-stone-300 hover:bg-stone-800"
+												title="Revert to parametric shape"
+											>
+												Reset Mesh
+											</button>
+										)}
 									</div>
 								</div>
 							)}
@@ -3498,36 +3658,37 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 												className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1.5 py-0.5 text-[10px] text-stone-100"
 											/>
 										</label>
-										<label className="text-[10px] text-stone-400">
+										<label className="text-[9px] text-stone-400">
 											Routine ID
-											<input
-												type="text"
-												value={
-													currentSubpart.interactable?.routineId ??
-													currentSubpart.templateArgs?.routineId ??
-													""
-												}
-												onChange={(e) => {
-													const val = e.target.value;
-													const path = primaryKey.slice(4);
-													setGeo((prev) => {
-														const next = structuredClone(prev);
-														const sp = getSubpartByPath(next.subparts, path);
-														if (sp) {
-															sp.interactable = {
-																enabled: true,
-																...sp.interactable,
-																routineId: val,
-															};
-															if (sp.template === "interactable") {
-																sp.templateArgs = { ...sp.templateArgs, routineId: val };
+											<div className="mt-0.5">
+												<ComboAutocomplete
+													value={
+														currentSubpart.interactable?.routineId ??
+														currentSubpart.templateArgs?.routineId ??
+														""
+													}
+													onChange={(val) => {
+														const path = primaryKey.slice(4);
+														setGeo((prev) => {
+															const next = structuredClone(prev);
+															const sp = getSubpartByPath(next.subparts, path);
+															if (sp) {
+																sp.interactable = {
+																	enabled: true,
+																	...sp.interactable,
+																	routineId: val,
+																};
+																if (sp.template === "interactable") {
+																	sp.templateArgs = { ...sp.templateArgs, routineId: val };
+																}
 															}
-														}
-														return next;
-													});
-												}}
-												className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1.5 py-0.5 font-mono text-[10px] text-stone-100"
-											/>
+															return next;
+														});
+													}}
+													options={routineOptions}
+													placeholder="Select routine..."
+												/>
+											</div>
 										</label>
 									</div>
 								)}

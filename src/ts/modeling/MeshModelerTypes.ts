@@ -1,7 +1,19 @@
 export namespace MeshModelerTypes {
 	export type MeshEditSelectionMode = "object" | "vertex" | "edge" | "face";
 
-	export type PrimitivePresetKind = "box" | "cylinder" | "cone" | "sphere" | "wedge" | "triangle";
+	export type PrimitivePresetKind =
+		| "box"
+		| "cylinder"
+		| "cone"
+		| "sphere"
+		| "wedge"
+		| "triangle"
+		| "plane"
+		| "crossed_planes";
+
+	export type MeshBuildingClass = "standard" | "exterior" | "interior" | "combined";
+
+	export type UvProjectionKind = "box" | "planar_xy" | "planar_xz" | "planar_yz" | "spherical";
 
 	export type CsgBooleanOp = "union" | "subtract" | "intersect" | "xor";
 
@@ -13,10 +25,14 @@ export namespace MeshModelerTypes {
 		indices: number[];
 		materialIndex?: number;
 		groupName?: string;
+		/** Optional explicit UV per corner matching indices length */
+		uvs?: Vec2Tuple[];
 	}
 
 	export interface EditableMeshData {
 		name: string;
+		meshClass?: MeshBuildingClass;
+		materialSlots?: string[];
 		vertices: Vec3Tuple[];
 		uvs?: Vec2Tuple[];
 		faces: MeshFace[];

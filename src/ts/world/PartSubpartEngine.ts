@@ -1,7 +1,11 @@
 import * as THREE from "three";
+import { AssetLibrary } from "../assets/AssetLibrary";
+import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
 import { PartSubpartUtils } from "../simulation/PartSubpartUtils";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
+import { MeshBakeCache } from "../modeling/MeshBakeCache";
+import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { HouseMaterialPalette } from "./HouseMaterials";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
 
@@ -45,18 +49,63 @@ function resolveColorMaterial(
 	roughness = 0.45,
 	metalness = 0.08,
 ): THREE.Material {
-	if (!matKeyOrColor) {
-		return palette.plasticCheap;
+	return AssetMaterialFactory.resolveMaterialFromAssetOrPalette(matKeyOrColor, palette, {
+		roughness,
+		metalness,
+	});
+}
+
+function buildSubpartMeshGeometry(
+	node: PartCatalogLoaderTypes.PartSubpartNode,
+	palette: HouseMaterialPalette,
+	matKey: string,
+	roughness: number,
+	metalness: number,
+): THREE.Mesh {
+	const args = node.templateArgs ?? {};
+	const assets = DeveloperContentStore.getAssets();
+	const customEditable =
+		node.editableMesh ??
+		args.editableMesh ??
+		((node.meshAssetId ?? args.meshAssetId)
+			? AssetLibrary.resolveMeshEditableData(AssetLibrary.getMeshById(node.meshAssetId ?? args.meshAssetId, assets))
+			: undefined);
+
+	if (customEditable) {
+		return AssetMaterialFactory.buildThreeMeshFromEditable(
+			customEditable,
+			palette,
+			matKey,
+		);
 	}
-	if (matKeyOrColor.startsWith("#")) {
-		return new THREE.MeshStandardMaterial({
-			color: matKeyOrColor,
-			roughness,
-			metalness,
-		});
+
+	const mat = resolveColorMaterial(matKey, palette, roughness, metalness);
+	const size = args.size ?? [0.14, 0.14, 0.04];
+	const shape = args.shape ?? "box";
+	let geo: THREE.BufferGeometry;
+	if (shape === "cylinder") {
+		const r = args.radius ?? size[0] * 0.5;
+		const h = args.height ?? size[2];
+		geo = new THREE.CylinderGeometry(r, r, h, args.segments ?? 20);
+	} else if (shape === "dome") {
+		const r = args.radius ?? size[0] * 0.5;
+		geo = new THREE.SphereGeometry(r, args.segments ?? 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+	} else if (shape === "sphere" || shape === "cone" || shape === "wedge" || shape === "plane" || shape === "crossed_planes") {
+		const baked = MeshBakeCache.buildEditableFromSubpart(node);
+		return AssetMaterialFactory.buildThreeMeshFromEditable(
+			baked,
+			palette,
+			matKey,
+			shape === "crossed_planes" || shape === "plane" ? "combined" : undefined,
+		);
+	} else {
+		geo = new THREE.BoxGeometry(size[0], size[1], size[2]);
 	}
-	const rec = palette as unknown as Record<string, THREE.Material | undefined>;
-	return rec[matKeyOrColor] ?? palette.plasticCheap;
+	const mesh = new THREE.Mesh(geo, mat);
+	if (shape === "cylinder" || shape === "dome") {
+		mesh.rotation.x = Math.PI / 2;
+	}
+	return mesh;
 }
 
 export const PartSubpartEngine = {
@@ -185,7 +234,7 @@ export const PartSubpartEngine = {
 			} else if (node.template === "rocker_switch") {
 				const size = args.size ?? [0.056, 0.068, 0.022];
 				const mat = resolveColorMaterial(
-					args.color ?? args.material ?? "#ebe6dc",
+					node.materialId ?? args.materialId ?? args.color ?? args.material ?? "#ebe6dc",
 					palette,
 					args.roughness ?? 0.42,
 					args.metalness ?? 0.06,
@@ -199,7 +248,16 @@ export const PartSubpartEngine = {
 				nodeGroup.add(bezel);
 				tagSubMesh(bezel);
 
-				const paddle = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+				const paddle =
+					node.editableMesh || args.editableMesh || node.meshAssetId || args.meshAssetId
+						? buildSubpartMeshGeometry(
+								node,
+								palette,
+								node.materialId ?? args.materialId ?? args.color ?? args.material ?? "#ebe6dc",
+								args.roughness ?? 0.42,
+								args.metalness ?? 0.06,
+						  )
+						: new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
 				nodeGroup.add(paddle);
 				tagSubMesh(paddle);
 
@@ -249,35 +307,31 @@ export const PartSubpartEngine = {
 					thresholdV: args.thresholdV ?? 25,
 					signalBindingIn: node.signalBindingIn ?? "is_on",
 				});
-			} else if (node.template === "housing_panel") {
-				const size = args.size ?? [0.14, 0.14, 0.02];
-				const mat = resolveColorMaterial(
-					args.color ?? args.material ?? "plasticCheap",
+			} else if (node.template === "housing_panel" || node.template === "mesh") {
+				const matKey =
+					node.materialId ??
+					args.materialId ??
+					args.textureId ??
+					args.color ??
+					args.material ??
+					"plasticCheap";
+				const panel = buildSubpartMeshGeometry(
+					node,
 					palette,
+					matKey,
 					args.roughness ?? 0.55,
 					args.metalness ?? 0.1,
 				);
-				let panelGeo: THREE.BufferGeometry;
-				if (args.shape === "cylinder") {
-					const r = args.radius ?? size[0] * 0.5;
-					const h = args.height ?? size[2];
-					panelGeo = new THREE.CylinderGeometry(r, r, h, 20);
-				} else if (args.shape === "dome") {
-					const r = args.radius ?? size[0] * 0.5;
-					panelGeo = new THREE.SphereGeometry(r, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
-				} else {
-					panelGeo = new THREE.BoxGeometry(size[0], size[1], size[2]);
-				}
-				const panel = new THREE.Mesh(panelGeo, mat);
-				if (args.shape === "cylinder" || args.shape === "dome") {
-					panel.rotation.x = Math.PI / 2;
-				}
 				nodeGroup.add(panel);
 				tagSubMesh(panel);
 			} else if (node.template === "terminal_block") {
-				const mat = resolveColorMaterial(args.color ?? args.material ?? "#1c2028", palette, 0.6, 0.05);
+				const matKey = node.materialId ?? args.materialId ?? args.color ?? args.material ?? "#1c2028";
+				const mat = resolveColorMaterial(matKey, palette, 0.6, 0.05);
 				const size = args.size ?? [0.06, 0.026, 0.022];
-				const block = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
+				const block =
+					node.editableMesh || args.editableMesh
+						? buildSubpartMeshGeometry(node, palette, matKey, 0.6, 0.05)
+						: new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat);
 				nodeGroup.add(block);
 				tagSubMesh(block);
 			} else if (node.template === "light_source") {

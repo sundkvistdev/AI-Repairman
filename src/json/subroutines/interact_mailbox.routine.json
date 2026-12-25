@@ -2,6 +2,11 @@
 	"id": "interact_mailbox",
 	"name": "Check Grandma's Mailbox",
 	"description": "Reads notices left in the front mailbox and tracks check count.",
+	"contextMode": "part_local",
+	"contextPartId": "mailbox_post",
+	"defaultSignals": {
+		"mailbox_checks": 0
+	},
 	"steps": [
 		{
 			"type": "math_op",
@@ -11,7 +16,7 @@
 		},
 		{
 			"type": "play_sound",
-			"soundId": "door"
+			"soundId": "door_open"
 		},
 		{
 			"type": "context_message",

@@ -13,6 +13,7 @@ export interface CachedBakedElementMesh {
 	normals: Float32Array;
 	uvs: Float32Array;
 	triangleCount: number;
+	groups: Array<{ start: number; count: number; materialIndex: number }>;
 }
 
 const bakedCache = new Map<string, CachedBakedElementMesh>();
@@ -42,6 +43,7 @@ function computeElementCacheKey(
 		height: el.height,
 		segments: el.segments,
 		radius: el.radius,
+		editableMesh: el.editableMesh,
 		csgRecipe: el.csgRecipe,
 	});
 	return `${partId}#${elIndex}#csg_${hashString(sig)}`;
@@ -61,7 +63,9 @@ export const MeshBakeCache = {
 		applyTransform = false,
 	): MeshModelerTypes.EditableMeshData {
 		let base: MeshModelerTypes.EditableMeshData;
-		if (el.shape === "baked_obj" && el.objData) {
+		if (el.editableMesh) {
+			base = MeshModelerCore.cloneMesh(el.editableMesh);
+		} else if (el.shape === "baked_obj" && el.objData) {
 			base = ObjCodec.parseFromObj(el.objData, el.label ?? el.id ?? "BakedPart");
 		} else if (el.shape === "cylinder") {
 			base = MeshModelerCore.createPrimitive({
@@ -110,12 +114,71 @@ export const MeshBakeCache = {
 		return base;
 	},
 
+	buildEditableFromSubpart(
+		node: PartCatalogLoaderTypes.PartSubpartNode,
+		meshAssetResolver?: (assetId: string) => MeshModelerTypes.EditableMeshData | undefined,
+	): MeshModelerTypes.EditableMeshData {
+		const args = node.templateArgs ?? {};
+		const directMesh = node.editableMesh ?? args.editableMesh;
+		if (directMesh) {
+			return MeshModelerCore.cloneMesh(directMesh);
+		}
+		const assetId = node.meshAssetId ?? args.meshAssetId;
+		if (assetId && meshAssetResolver) {
+			const resolved = meshAssetResolver(assetId);
+			if (resolved) return MeshModelerCore.cloneMesh(resolved);
+		}
+		const shape = args.shape ?? (node.template === "indicator_bulb" ? "sphere" : "box");
+		const size = args.size ?? (node.template === "rocker_switch" ? [0.056, 0.068, 0.022] : [0.16, 0.16, 0.04]);
+		const r = args.radius ?? size[0] * 0.5;
+		const h = args.height ?? size[1];
+		if (shape === "sphere" || shape === "dome") {
+			return MeshModelerCore.createPrimitive({
+				kind: "sphere",
+				radiusTop: r,
+				segments: args.segments ?? 12,
+			});
+		}
+		if (shape === "cylinder") {
+			return MeshModelerCore.createPrimitive({
+				kind: "cylinder",
+				radiusTop: r,
+				radiusBottom: r,
+				height: h,
+				segments: args.segments ?? 14,
+			});
+		}
+		if (shape === "cone") {
+			return MeshModelerCore.createPrimitive({
+				kind: "cone",
+				radiusBottom: r,
+				height: h,
+				segments: args.segments ?? 12,
+			});
+		}
+		if (shape === "wedge") {
+			return MeshModelerCore.createPrimitive({ kind: "wedge", size });
+		}
+		if (shape === "plane") {
+			return MeshModelerCore.createPrimitive({ kind: "plane", size });
+		}
+		if (shape === "crossed_planes") {
+			return MeshModelerCore.createPrimitive({ kind: "crossed_planes", size, segments: args.segments ?? 2 });
+		}
+		return MeshModelerCore.createPrimitive({ kind: "box", size });
+	},
+
 	bakeElement(
 		partId: string,
 		elIndex: number,
 		el: PartCatalogLoaderTypes.PartGeometryElement,
 	): CachedBakedElementMesh | null {
-		const needsBake = el.shape === "baked_obj" || Boolean(el.csgRecipe && el.csgRecipe.length > 0) || el.shape === "cone" || el.shape === "wedge";
+		const needsBake =
+			Boolean(el.editableMesh) ||
+			el.shape === "baked_obj" ||
+			Boolean(el.csgRecipe && el.csgRecipe.length > 0) ||
+			el.shape === "cone" ||
+			el.shape === "wedge";
 		if (!needsBake) {
 			return null;
 		}
@@ -137,6 +200,7 @@ export const MeshBakeCache = {
 			normals: arrays.normals,
 			uvs: arrays.uvs,
 			triangleCount: arrays.triangleCount,
+			groups: arrays.groups,
 		};
 		bakedCache.set(key, entry);
 		return entry;

@@ -1,3 +1,5 @@
+import { AssetLibrary } from "../assets/AssetLibrary";
+import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import switchOnWavUrl from "../../wav/switch_on.wav?url";
 import switchOffWavUrl from "../../wav/switch_off.wav?url";
 import screwTurnWavUrl from "../../wav/screw_turn.wav?url";
@@ -40,11 +42,25 @@ const CLIP_URLS: Record<SoundClipId, string> = {
 	cable_tag: cableTagWavUrl,
 };
 
+const SOUND_ID_ALIASES: Record<string, SoundClipId> = {
+	click: "switch_on",
+	switch_click: "switch_on",
+	breaker: "switch_off",
+	door: "door_open",
+	spark: "explosion",
+	thunder: "explosion",
+	buzz: "electric_shock",
+	short_zap: "electric_shock",
+	grandma_gasp: "electric_shock",
+	cash: "success_chime",
+	cash_register: "success_chime",
+};
+
 export class SoundEngine {
 	private ctx: AudioContext | null = null;
 	private muted = false;
-	private readonly bufferCache = new Map<SoundClipId, AudioBuffer>();
-	private readonly loadingPromises = new Map<SoundClipId, Promise<AudioBuffer | null>>();
+	private readonly bufferCache = new Map<string, AudioBuffer>();
+	private readonly loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
 	private preloadStarted = false;
 
 	private ensureContext(): AudioContext | null {
@@ -66,17 +82,17 @@ export class SoundEngine {
 		if (!this.preloadStarted) {
 			this.preloadStarted = true;
 			for (const id of Object.keys(CLIP_URLS) as SoundClipId[]) {
-				void this.loadClipBuffer(id);
+				void this.loadClipBuffer(id, CLIP_URLS[id]);
 			}
 		}
 		return this.ctx;
 	}
 
-	private async loadClipBuffer(id: SoundClipId): Promise<AudioBuffer | null> {
-		const cached = this.bufferCache.get(id);
+	private async loadClipBuffer(cacheKey: string, urlOrDataUrl: string): Promise<AudioBuffer | null> {
+		const cached = this.bufferCache.get(cacheKey);
 		if (cached) return cached;
 
-		const inflight = this.loadingPromises.get(id);
+		const inflight = this.loadingPromises.get(cacheKey);
 		if (inflight) return inflight;
 
 		const ctx = this.ctx;
@@ -84,22 +100,22 @@ export class SoundEngine {
 
 		const promise = (async () => {
 			try {
-				const res = await fetch(CLIP_URLS[id]);
+				const res = await fetch(urlOrDataUrl);
 				if (!res.ok) return null;
 				const arr = await res.arrayBuffer();
 				const decoded = await ctx.decodeAudioData(arr);
-				this.bufferCache.set(id, decoded);
+				this.bufferCache.set(cacheKey, decoded);
 				return decoded;
 			} catch {
 				return null;
 			}
 		})();
 
-		this.loadingPromises.set(id, promise);
+		this.loadingPromises.set(cacheKey, promise);
 		return promise;
 	}
 
-	private playWav(id: SoundClipId, volume = 0.72, pitchJitter = 0.04): void {
+	private playUrlOrClip(cacheKey: string, urlOrDataUrl: string, volume = 0.72, pitchJitter = 0.04): void {
 		const ctx = this.ensureContext();
 		if (!ctx) return;
 
@@ -117,16 +133,54 @@ export class SoundEngine {
 			src.start(0);
 		};
 
-		const existing = this.bufferCache.get(id);
+		const existing = this.bufferCache.get(cacheKey);
 		if (existing) {
 			fireBuffer(existing);
 			return;
 		}
-		void this.loadClipBuffer(id).then((loaded) => {
+		void this.loadClipBuffer(cacheKey, urlOrDataUrl).then((loaded) => {
 			if (loaded) {
 				fireBuffer(loaded);
 			}
 		});
+	}
+
+	private playWav(id: SoundClipId, volume = 0.72, pitchJitter = 0.04): void {
+		this.playUrlOrClip(id, CLIP_URLS[id], volume, pitchJitter);
+	}
+
+	public playSoundById(soundId: string, volume = 0.74, pitchJitter = 0.02): void {
+		const clean = soundId.trim();
+		if (!clean) return;
+		const customSound = AssetLibrary.getSoundById(clean, DeveloperContentStore.getAssets());
+		if (customSound?.dataUrl) {
+			this.playUrlOrClip(
+				`custom:${clean}:${customSound.dataUrl.slice(0, 24)}`,
+				customSound.dataUrl,
+				volume,
+				pitchJitter,
+			);
+			return;
+		}
+		if (clean in CLIP_URLS) {
+			this.playWav(clean as SoundClipId, volume, pitchJitter);
+			return;
+		}
+		const aliased = SOUND_ID_ALIASES[clean];
+		if (aliased) {
+			this.playWav(aliased, volume, pitchJitter);
+			return;
+		}
+		this.playWav("switch_on", volume, pitchJitter);
+	}
+
+	public invalidateCustomSound(soundId: string): void {
+		for (const key of Array.from(this.bufferCache.keys())) {
+			if (key.startsWith(`custom:${soundId}:`)) {
+				this.bufferCache.delete(key);
+				this.loadingPromises.delete(key);
+			}
+		}
 	}
 
 	public setMuted(muted: boolean): void {

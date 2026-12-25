@@ -1,7 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
+import { HouseLoader } from "../../simulation/HouseLoader";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
+import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { SoundEngine } from "../../audio/SoundEngine";
+import { ComboAutocomplete } from "./EditorUiPrimitives";
 import {
 	ArrowDown,
 	ArrowUp,
@@ -11,6 +15,7 @@ import {
 	Plus,
 	Save,
 	Trash2,
+	Volume2,
 	Workflow,
 } from "lucide-react";
 
@@ -23,15 +28,15 @@ const STEP_CATEGORIES: Array<{
 	steps: RoutineSystemTypes.RoutineStep["type"][];
 }> = [
 	{
-		label: "Transform & Scene",
+		label: "Transform",
 		steps: ["rotate_object", "move_object", "set_object_visible", "set_subpart_signal", "set_time_of_day"],
 	},
 	{
-		label: "Signals & Math",
+		label: "Signals",
 		steps: ["set_signal", "toggle_signal", "math_op", "random", "read_solver"],
 	},
 	{
-		label: "Electrical & FX",
+		label: "Electrical",
 		steps: ["set_breaker", "toggle_fixture_switch", "play_sound", "spawn_fx"],
 	},
 	{
@@ -54,24 +59,28 @@ function parseSignalInput(raw: string): RoutineSystemTypes.RoutineSignalValue {
 	return raw;
 }
 
-function createDefaultStep(kind: RoutineSystemTypes.RoutineStep["type"]): RoutineSystemTypes.RoutineStep {
+function createDefaultStep(
+	kind: RoutineSystemTypes.RoutineStep["type"],
+	contextMode: RoutineSystemTypes.RoutineContextMode = "global",
+): RoutineSystemTypes.RoutineStep {
+	const defaultTarget = contextMode === "part_local" ? "@self" : "prop_street_light";
 	switch (kind) {
 		case "rotate_object":
-			return { type: "rotate_object", targetId: "frontDoor", rotDeg: [0, 90, 0], mode: "set" };
+			return { type: "rotate_object", targetId: contextMode === "part_local" ? "@self" : "front_door", rotDeg: [0, 90, 0], mode: "set" };
 		case "move_object":
-			return { type: "move_object", targetId: "prop_garden_bench", pos: [0, 0.2, 0], mode: "add" };
+			return { type: "move_object", targetId: defaultTarget, pos: [0, 0.2, 0], mode: "add" };
 		case "set_object_visible":
-			return { type: "set_object_visible", targetId: "prop_mailbox", visible: true };
+			return { type: "set_object_visible", targetId: defaultTarget, visible: true };
 		case "set_signal":
-			return { type: "set_signal", signal: "door_open", value: true };
+			return { type: "set_signal", signal: "is_on", value: true, scope: "auto" };
 		case "toggle_signal":
-			return { type: "toggle_signal", signal: "street_light_on" };
+			return { type: "toggle_signal", signal: "is_on", scope: "auto" };
 		case "math_op":
-			return { type: "math_op", signal: "counter", op: "add", value: 1 };
+			return { type: "math_op", signal: "use_count", op: "add", value: 1, scope: "auto" };
 		case "random":
-			return { type: "random", signal: "roll", min: 1, max: 10, integer: true };
+			return { type: "random", signal: "roll", min: 1, max: 10, integer: true, scope: "auto" };
 		case "read_solver":
-			return { type: "read_solver", query: "total_watts", storeSignal: "live_watts" };
+			return { type: "read_solver", query: "total_watts", storeSignal: "live_watts", scope: "auto" };
 		case "repeat":
 			return { type: "repeat", count: 3, routineId: "" };
 		case "wait":
@@ -81,11 +90,11 @@ function createDefaultStep(kind: RoutineSystemTypes.RoutineStep["type"]): Routin
 		case "set_breaker":
 			return { type: "set_breaker", on: true };
 		case "set_subpart_signal":
-			return { type: "set_subpart_signal", targetId: "prop_street_light", signal: "street_light_on", value: true };
+			return { type: "set_subpart_signal", targetId: defaultTarget, signal: "is_on", value: true, scope: "auto" };
 		case "play_sound":
-			return { type: "play_sound", soundId: "switch_click" };
+			return { type: "play_sound", soundId: "switch_on" };
 		case "spawn_fx":
-			return { type: "spawn_fx", fxKind: "sparks", targetId: "prop_utility_meter" };
+			return { type: "spawn_fx", fxKind: "sparks", targetId: defaultTarget };
 		case "set_time_of_day":
 			return { type: "set_time_of_day", mode: "toggle" };
 		case "give_cash":
@@ -101,9 +110,10 @@ function createDefaultStep(kind: RoutineSystemTypes.RoutineStep["type"]): Routin
 		case "if":
 			return {
 				type: "if",
-				signal: "door_open",
+				signal: "is_on",
 				operator: "==",
 				operand: true,
+				scope: "auto",
 				thenRoutine: "",
 				elseRoutine: "",
 			};
@@ -134,7 +144,8 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				id: "custom_routine_1",
 				name: "Custom Routine",
 				description: "Interactable JSON subroutine",
-				steps: [createDefaultStep("hint")],
+				contextMode: "part_local",
+				steps: [createDefaultStep("hint", "part_local")],
 				isCustom: true,
 			}
 		);
@@ -142,16 +153,51 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	const [jsonMode, setJsonMode] = useState(false);
 	const [jsonText, setJsonText] = useState("");
 	const [statusMsg, setStatusMsg] = useState(
-		"Build gameplay & prop routines using solver queries, signals, math, transforms, sound, FX, UI & flow control.",
+		"Author part-local (@self) or global routines with autocomplete pickers and live sandbox runner.",
 	);
 
-	// Sandbox tester state
-	const [sandboxSignals, setSandboxSignals] = useState<Record<string, RoutineSystemTypes.RoutineSignalValue>>({});
+	// Sound preview helper
+	const soundEngineRef = useRef<SoundEngine | null>(null);
+	const previewSound = (soundId: string) => {
+		if (!soundEngineRef.current) {
+			soundEngineRef.current = new SoundEngine();
+		}
+		soundEngineRef.current.playSoundById(soundId);
+	};
+
+	// Sandbox tester state (supports separate local vs global signals + @self context target)
+	const [sandboxGlobalSignals, setSandboxGlobalSignals] = useState<Record<string, RoutineSystemTypes.RoutineSignalValue>>({});
+	const [sandboxLocalSignals, setSandboxLocalSignals] = useState<Record<string, RoutineSystemTypes.RoutineSignalValue>>({});
+	const [simTargetInstance, setSimTargetInstance] = useState<string>("prop_street_light");
 	const [sandboxLog, setSandboxLog] = useState<string[]>([]);
 	const [previewHint, setPreviewHint] = useState<RoutineSystemTypes.ActiveHintMessage | null>(null);
 	const [previewContextMsg, setPreviewContextMsg] = useState<RoutineSystemTypes.ActiveContextMessage | null>(null);
-	const [newSigName, setNewSigName] = useState("door_open");
+	const [newSigScope, setNewSigScope] = useState<"local" | "global">("local");
+	const [newSigName, setNewSigName] = useState("is_on");
 	const [newSigVal, setNewSigVal] = useState("true");
+
+	// Autocomplete option catalogs
+	const activeHouse = useMemo(() => {
+		try {
+			return HouseLoader.loadHouse();
+		} catch {
+			return null;
+		}
+	}, []);
+
+	const partOptions = useMemo(() => EditorCatalogOptions.getCatalogItemOptions(), []);
+	const targetOptions = useMemo(
+		() => EditorCatalogOptions.getTargetIdOptions(activeHouse, draft.contextPartId),
+		[activeHouse, draft.contextPartId],
+	);
+	const signalOptions = useMemo(
+		() => EditorCatalogOptions.getSignalOptions(draft.contextPartId, draft),
+		[draft.contextPartId, draft],
+	);
+	const routineOptions = useMemo(() => EditorCatalogOptions.getRoutineOptions(), [routines]);
+	const soundOptions = useMemo(() => EditorCatalogOptions.getSoundOptions(), []);
+	const fxOptions = useMemo(() => EditorCatalogOptions.getFxOptions(), []);
+	const solverOptions = useMemo(() => EditorCatalogOptions.getSolverMetricOptions(), []);
 
 	const customIds = useMemo(() => {
 		const b = DeveloperContentStore.loadBundle();
@@ -179,14 +225,19 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		const slug = `routine_${Date.now().toString(36).slice(-4)}`;
 		const next: RoutineSystemTypes.SubroutineDefinition = {
 			id: slug,
-			name: "New Subroutine",
-			description: "Triggered by an interactable component, prop, or solver event.",
-			steps: [createDefaultStep("read_solver"), createDefaultStep("hint")],
+			name: "New Part-Local Subroutine",
+			description: "Triggered by owning part/prop using @self.",
+			contextMode: "part_local",
+			contextPartId: "",
+			steps: [
+				createDefaultStep("toggle_signal", "part_local"),
+				createDefaultStep("set_subpart_signal", "part_local"),
+			],
 			isCustom: true,
 		};
 		setDraft(next);
 		setJsonText(JSON.stringify(next, null, "\t"));
-		setStatusMsg(`Created draft "${slug}". Click Save Routine to store it.`);
+		setStatusMsg(`Created draft "${slug}".`);
 	};
 
 	const handleCloneRoutine = () => {
@@ -274,7 +325,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	const handleAddStep = (kind: RoutineSystemTypes.RoutineStep["type"]) => {
 		setDraft((prev) => ({
 			...prev,
-			steps: [...prev.steps, createDefaultStep(kind)],
+			steps: [...prev.steps, createDefaultStep(kind, prev.contextMode ?? "global")],
 		}));
 	};
 
@@ -282,13 +333,25 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		const logs: string[] = [];
 		setPreviewHint(null);
 		setPreviewContextMsg(null);
+		const simContext: RoutineSystemTypes.RoutineExecutionContext = {
+			partInstanceId: simTargetInstance.trim() || "sim_instance",
+			partAssetId: draft.contextPartId || undefined,
+		};
+		const scopeKey = RoutineSystem.resolveScopeKey(simContext) ?? "sim_instance";
+
 		const sys = new RoutineSystem({
-			rotateObject: (targetId, rotDeg, mode) =>
-				logs.push(`rotate_object -> "${targetId}" [${rotDeg[0]}°, ${rotDeg[1]}°, ${rotDeg[2]}°] (${mode})`),
-			moveObject: (targetId, pos, mode) =>
-				logs.push(`move_object -> "${targetId}" [${pos.join(", ")}] (${mode})`),
-			setObjectVisible: (targetId, visible) =>
-				logs.push(`set_object_visible -> "${targetId}" = ${visible}`),
+			rotateObject: (targetId, rotDeg, mode, ctx) =>
+				logs.push(
+					`rotate_object -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} [${rotDeg[0]}°, ${rotDeg[1]}°, ${rotDeg[2]}°] (${mode})`,
+				),
+			moveObject: (targetId, pos, mode, ctx) =>
+				logs.push(
+					`move_object -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} [${pos.join(", ")}] (${mode})`,
+				),
+			setObjectVisible: (targetId, visible, ctx) =>
+				logs.push(
+					`set_object_visible -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} = ${visible}`,
+				),
 			querySolver: (query, targetId) => {
 				const mockMap: Record<RoutineSystemTypes.SolverQueryKind, RoutineSystemTypes.RoutineSignalValue> = {
 					mains_on: true,
@@ -324,7 +387,8 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			openUi: (screen) => logs.push(`open_ui -> ${screen}`),
 			startGrandmaInspection: () => logs.push("start_grandma_inspection"),
 			teleportPlayer: (pos) => logs.push(`teleport_player -> [${pos.join(", ")}]`),
-			onSignalChange: (signal, value) => logs.push(`signal -> ${signal} = ${JSON.stringify(value)}`),
+			onSignalChange: (signal, value, scope) =>
+				logs.push(`${scope ? `[local:${scope}] ` : "[global] "}${signal} = ${JSON.stringify(value)}`),
 			onHint: (hint) => {
 				logs.push(`hint (${hint.timeoutSec}s) -> "${hint.message}"`);
 				setPreviewHint(hint);
@@ -334,38 +398,61 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				setPreviewContextMsg(msg);
 			},
 		});
-		for (const [k, v] of Object.entries(sandboxSignals)) {
+
+		for (const [k, v] of Object.entries(sandboxGlobalSignals)) {
 			sys.setSignal(k, v);
 		}
+		for (const [k, v] of Object.entries(sandboxLocalSignals)) {
+			sys.setScopedSignal(scopeKey, k, v, simContext);
+		}
 		sys.registerInlineRoutine(draft);
-		const result = sys.executeRoutine(draft.id);
-		setSandboxSignals(sys.getAllSignals());
+		const result = sys.executeRoutine(draft.id, undefined, 0, simContext);
+		setSandboxGlobalSignals(sys.getAllSignals());
+		setSandboxLocalSignals(sys.getAllScopedSignals(scopeKey));
 		logs.push(
 			result.ok
-				? `Completed "${draft.id}" (${result.stepsExecuted} step(s)).`
+				? `Completed "${draft.id}" (context="${scopeKey}", ${result.stepsExecuted} step(s)).`
 				: `Error: ${result.error ?? "Failed"}`,
 		);
 		setSandboxLog(logs);
 		sys.disposePendingWaits();
 	};
 
+	const renderScopeSelect = (
+		scopeVal: RoutineSystemTypes.RoutineSignalScope | undefined,
+		onChangeScope: (next: RoutineSystemTypes.RoutineSignalScope) => void,
+	) => (
+		<label>
+			<span className="block text-[9px] text-stone-400">Scope</span>
+			<select
+				value={scopeVal ?? "auto"}
+				onChange={(e) => onChangeScope(e.target.value as RoutineSystemTypes.RoutineSignalScope)}
+				className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+			>
+				<option value="auto">auto</option>
+				<option value="local">local</option>
+				<option value="global">global</option>
+			</select>
+		</label>
+	);
+
 	const renderStepBody = (step: RoutineSystemTypes.RoutineStep, idx: number) => {
 		switch (step.type) {
 			case "rotate_object":
 				return (
-					<div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-						<label className="sm:col-span-2">
-							<span className="block text-[10px] text-stone-400">Target ID</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-6">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
 								value={step.targetId}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+								placeholder="@self or object ID..."
 							/>
-						</label>
+						</div>
 						{(["X°", "Y°", "Z°"] as const).map((lbl, i) => (
 							<label key={lbl}>
-								<span className="block text-[10px] text-stone-400">Rot {lbl}</span>
+								<span className="block text-[9px] text-stone-400">Rot {lbl}</span>
 								<input
 									type="number"
 									step={5}
@@ -375,16 +462,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										nextRot[i] = Number(e.target.value) || 0;
 										updateStep(idx, { rotDeg: nextRot });
 									}}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 								/>
 							</label>
 						))}
 						<label>
-							<span className="block text-[10px] text-stone-400">Mode</span>
+							<span className="block text-[9px] text-stone-400">Mode</span>
 							<select
 								value={step.mode ?? "set"}
 								onChange={(e) => updateStep(idx, { mode: e.target.value as "set" | "add" })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								<option value="set">set</option>
 								<option value="add">add</option>
@@ -395,19 +482,19 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "move_object":
 				return (
-					<div className="grid grid-cols-1 gap-2 sm:grid-cols-6">
-						<label className="sm:col-span-2">
-							<span className="block text-[10px] text-stone-400">Target ID</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-6">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
 								value={step.targetId}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+								placeholder="@self or ID..."
 							/>
-						</label>
+						</div>
 						{(["X", "Y", "Z"] as const).map((lbl, i) => (
 							<label key={lbl}>
-								<span className="block text-[10px] text-stone-400">Pos {lbl}</span>
+								<span className="block text-[9px] text-stone-400">Pos {lbl}</span>
 								<input
 									type="number"
 									step={0.1}
@@ -417,16 +504,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										nextPos[i] = Number(e.target.value) || 0;
 										updateStep(idx, { pos: nextPos });
 									}}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 								/>
 							</label>
 						))}
 						<label>
-							<span className="block text-[10px] text-stone-400">Mode</span>
+							<span className="block text-[9px] text-stone-400">Mode</span>
 							<select
 								value={step.mode ?? "set"}
 								onChange={(e) => updateStep(idx, { mode: e.target.value as "set" | "add" })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-1 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								<option value="set">set</option>
 								<option value="add">add</option>
@@ -437,22 +524,21 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "set_object_visible":
 				return (
-					<div className="grid grid-cols-2 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Target ID</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-2 gap-1">
+						<div>
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
 								value={step.targetId}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
 							/>
-						</label>
-						<label className="flex items-end gap-2 pb-1 text-stone-200">
+						</div>
+						<label className="flex items-end gap-1.5 pb-0.5 text-[10px] text-stone-200">
 							<input
 								type="checkbox"
 								checked={step.visible}
 								onChange={(e) => updateStep(idx, { visible: e.target.checked })}
-								className="h-3.5 w-3.5 accent-amber-500"
+								className="h-3 w-3 accent-amber-500"
 							/>
 							<span>Visible</span>
 						</label>
@@ -461,61 +547,62 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "set_signal":
 				return (
-					<div className="grid grid-cols-2 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Signal Name</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-5">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
 								value={step.signal}
-								onChange={(e) => updateStep(idx, { signal: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
 							/>
-						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Value (bool/num/str)</span>
+						</div>
+						<label className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Value (bool/num/str)</span>
 							<input
 								type="text"
 								value={String(step.value)}
 								onChange={(e) => updateStep(idx, { value: parseSignalInput(e.target.value) })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
 					</div>
 				);
 
 			case "toggle_signal":
 				return (
-					<label className="block">
-						<span className="block text-[10px] text-stone-400">Boolean Signal Name</span>
-						<input
-							type="text"
-							value={step.signal}
-							onChange={(e) => updateStep(idx, { signal: e.target.value })}
-							className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
-						/>
-					</label>
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-4">
+						<div className="sm:col-span-3">
+							<span className="block text-[9px] text-stone-400">Boolean Signal</span>
+							<ComboAutocomplete
+								value={step.signal}
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
+							/>
+						</div>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
+					</div>
 				);
 
 			case "math_op":
 				return (
-					<div className="grid grid-cols-3 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Signal</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
 								value={step.signal}
-								onChange={(e) => updateStep(idx, { signal: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
 							/>
-						</label>
+						</div>
 						<label>
-							<span className="block text-[10px] text-stone-400">Op</span>
+							<span className="block text-[9px] text-stone-400">Op</span>
 							<select
 								value={step.op}
 								onChange={(e) =>
 									updateStep(idx, { op: e.target.value as RoutineSystemTypes.MathOperationKind })
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								{(["add", "sub", "mul", "div", "mod", "round", "abs", "clamp"] as const).map((op) => (
 									<option key={op} value={op}>
@@ -525,150 +612,124 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 							</select>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Value</span>
+							<span className="block text-[9px] text-stone-400">Value</span>
 							<input
 								type="number"
 								step={0.1}
 								value={step.value ?? 0}
 								onChange={(e) => updateStep(idx, { value: Number(e.target.value) || 0 })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
 					</div>
 				);
 
 			case "random":
 				return (
-					<div className="grid grid-cols-4 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Signal</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-6">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
 								value={step.signal}
-								onChange={(e) => updateStep(idx, { signal: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
 							/>
-						</label>
+						</div>
 						<label>
-							<span className="block text-[10px] text-stone-400">Min</span>
+							<span className="block text-[9px] text-stone-400">Min</span>
 							<input
 								type="number"
 								value={step.min}
 								onChange={(e) => updateStep(idx, { min: Number(e.target.value) || 0 })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Max</span>
+							<span className="block text-[9px] text-stone-400">Max</span>
 							<input
 								type="number"
 								value={step.max}
 								onChange={(e) => updateStep(idx, { max: Number(e.target.value) || 1 })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
-						<label className="flex items-end gap-1.5 pb-1 text-stone-200">
+						<label className="flex items-end gap-1 pb-0.5 text-[10px] text-stone-200">
 							<input
 								type="checkbox"
 								checked={step.integer !== false}
 								onChange={(e) => updateStep(idx, { integer: e.target.checked })}
-								className="h-3.5 w-3.5 accent-amber-500"
+								className="h-3 w-3 accent-amber-500"
 							/>
 							<span>Int</span>
 						</label>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
 					</div>
 				);
 
 			case "read_solver":
 				return (
-					<div className="grid grid-cols-3 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Solver Metric</span>
-							<select
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-4">
+						<div>
+							<span className="block text-[9px] text-stone-400">Solver Metric</span>
+							<ComboAutocomplete
 								value={step.query}
-								onChange={(e) =>
-									updateStep(idx, { query: e.target.value as RoutineSystemTypes.SolverQueryKind })
-								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
-							>
-								{(
-									[
-										"mains_on",
-										"total_watts",
-										"total_amps",
-										"short_circuit",
-										"hazard_count",
-										"fixture_voltage",
-										"fixture_current",
-										"fixture_lit",
-										"fixture_switch_on",
-										"fixture_cover_removed",
-										"room_name",
-										"player_cash",
-										"tasks_completed",
-										"time_of_day",
-									] as const
-								).map((q) => (
-									<option key={q} value={q}>
-										{q}
-									</option>
-								))}
-							</select>
-						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Target Fixture (optional)</span>
-							<input
-								type="text"
+								options={solverOptions}
+								onChange={(q) => updateStep(idx, { query: q as RoutineSystemTypes.SolverQueryKind })}
+							/>
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
 								value={step.targetId ?? ""}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value || undefined })}
-								placeholder="lamp_vestibule"
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(val) => updateStep(idx, { targetId: val || undefined })}
+								placeholder="@self or fixture..."
 							/>
-						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Store Signal</span>
-							<input
-								type="text"
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Store Signal</span>
+							<ComboAutocomplete
 								value={step.storeSignal}
-								onChange={(e) => updateStep(idx, { storeSignal: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={signalOptions}
+								onChange={(storeSignal) => updateStep(idx, { storeSignal })}
 							/>
-						</label>
+						</div>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
 					</div>
 				);
 
 			case "repeat":
 				return (
-					<div className="grid grid-cols-2 gap-2">
+					<div className="grid grid-cols-2 gap-1">
 						<label>
-							<span className="block text-[10px] text-stone-400">Count</span>
+							<span className="block text-[9px] text-stone-400">Count</span>
 							<input
 								type="number"
 								min={1}
 								max={50}
 								value={step.count}
 								onChange={(e) => updateStep(idx, { count: Math.max(1, Number(e.target.value) || 1) })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Routine ID to Repeat</span>
-							<input
-								type="text"
+						<div>
+							<span className="block text-[9px] text-stone-400">Routine ID to Repeat</span>
+							<ComboAutocomplete
 								value={step.routineId ?? ""}
-								onChange={(e) => updateStep(idx, { routineId: e.target.value || undefined })}
-								placeholder="routine_id"
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={routineOptions}
+								onChange={(val) => updateStep(idx, { routineId: val || undefined })}
+								placeholder="Select routine..."
 							/>
-						</label>
+						</div>
 					</div>
 				);
 
 			case "wait":
 				return (
-					<div className="grid grid-cols-2 gap-2">
+					<div className="grid grid-cols-2 gap-1">
 						<label>
-							<span className="block text-[10px] text-stone-400">Delay (sec)</span>
+							<span className="block text-[9px] text-stone-400">Delay (sec)</span>
 							<input
 								type="number"
 								min={0.1}
@@ -677,41 +738,40 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								onChange={(e) =>
 									updateStep(idx, { durationSec: Math.max(0.1, Number(e.target.value) || 0.5) })
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Then Routine ID</span>
-							<input
-								type="text"
+						<div>
+							<span className="block text-[9px] text-stone-400">Then Routine</span>
+							<ComboAutocomplete
 								value={step.thenRoutine ?? ""}
-								onChange={(e) => updateStep(idx, { thenRoutine: e.target.value || undefined })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={routineOptions}
+								onChange={(val) => updateStep(idx, { thenRoutine: val || undefined })}
+								placeholder="Select routine..."
 							/>
-						</label>
+						</div>
 					</div>
 				);
 
 			case "toggle_fixture_switch":
 				return (
-					<div className="grid grid-cols-3 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Fixture ID</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-3 gap-1">
+						<div>
+							<span className="block text-[9px] text-stone-400">Fixture / @self</span>
+							<ComboAutocomplete
 								value={step.fixtureId}
-								onChange={(e) => updateStep(idx, { fixtureId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(fixtureId) => updateStep(idx, { fixtureId })}
 							/>
-						</label>
+						</div>
 						<label>
-							<span className="block text-[10px] text-stone-400">Rocker</span>
+							<span className="block text-[9px] text-stone-400">Rocker</span>
 							<select
 								value={step.rocker ?? "left"}
 								onChange={(e) =>
 									updateStep(idx, { rocker: e.target.value as "left" | "right" | "both" })
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								<option value="left">left</option>
 								<option value="right">right</option>
@@ -719,7 +779,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 							</select>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Force State</span>
+							<span className="block text-[9px] text-stone-400">Force State</span>
 							<select
 								value={step.state === undefined ? "toggle" : step.state ? "on" : "off"}
 								onChange={(e) =>
@@ -727,7 +787,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										state: e.target.value === "toggle" ? undefined : e.target.value === "on",
 									})
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								<option value="toggle">toggle</option>
 								<option value="on">force ON</option>
@@ -739,12 +799,12 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "set_breaker":
 				return (
-					<label className="flex items-center gap-2 text-stone-200">
+					<label className="flex items-center gap-1.5 text-[10px] text-stone-200">
 						<input
 							type="checkbox"
 							checked={step.on}
 							onChange={(e) => updateStep(idx, { on: e.target.checked })}
-							className="h-3.5 w-3.5 accent-amber-500"
+							className="h-3 w-3 accent-amber-500"
 						/>
 						<span>Main Breaker ON</span>
 					</label>
@@ -752,108 +812,92 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "set_subpart_signal":
 				return (
-					<div className="grid grid-cols-3 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">Target Prop/Fixture ID</span>
-							<input
-								type="text"
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-4">
+						<div>
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
 								value={step.targetId}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
 							/>
-						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Subpart Signal</span>
-							<input
-								type="text"
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Subpart Signal</span>
+							<ComboAutocomplete
 								value={step.signal}
-								onChange={(e) => updateStep(idx, { signal: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
 							/>
-						</label>
+						</div>
 						<label>
-							<span className="block text-[10px] text-stone-400">Value</span>
+							<span className="block text-[9px] text-stone-400">Value</span>
 							<input
 								type="text"
 								value={String(step.value)}
 								onChange={(e) => updateStep(idx, { value: parseSignalInput(e.target.value) })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
 					</div>
 				);
 
 			case "play_sound":
 				return (
-					<label className="block">
-						<span className="block text-[10px] text-stone-400">Sound ID</span>
-						<select
-							value={step.soundId}
-							onChange={(e) => updateStep(idx, { soundId: e.target.value })}
-							className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+					<div className="flex items-end gap-1">
+						<div className="min-w-0 flex-1">
+							<span className="block text-[9px] text-stone-400">Sound Asset ID</span>
+							<ComboAutocomplete
+								value={step.soundId}
+								options={soundOptions}
+								onChange={(soundId) => updateStep(idx, { soundId })}
+								placeholder="Select sound..."
+							/>
+						</div>
+						<button
+							type="button"
+							onClick={() => previewSound(step.soundId)}
+							className="inline-flex items-center gap-0.5 rounded-none border border-sky-500/50 bg-sky-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-900"
+							title="Audition sound"
 						>
-							{(
-								[
-									"switch_click",
-									"switch_off",
-									"screw_turn",
-									"wire_snap",
-									"multimeter_beep",
-									"spark",
-									"short_zap",
-									"cash_register",
-									"success_chime",
-									"grandma_gasp",
-									"footstep",
-								] as const
-							).map((s) => (
-								<option key={s} value={s}>
-									{s}
-								</option>
-							))}
-						</select>
-					</label>
+							<Volume2 className="h-3 w-3" />
+							<span>Play</span>
+						</button>
+					</div>
 				);
 
 			case "spawn_fx":
 				return (
-					<div className="grid grid-cols-2 gap-2">
-						<label>
-							<span className="block text-[10px] text-stone-400">FX Kind</span>
-							<select
+					<div className="grid grid-cols-2 gap-1">
+						<div>
+							<span className="block text-[9px] text-stone-400">FX Kind</span>
+							<ComboAutocomplete
 								value={step.fxKind}
-								onChange={(e) =>
-									updateStep(idx, { fxKind: e.target.value as "sparks" | "smoke" | "flash" })
-								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
-							>
-								<option value="sparks">sparks</option>
-								<option value="smoke">smoke</option>
-								<option value="flash">flash</option>
-							</select>
-						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Target ID (optional)</span>
-							<input
-								type="text"
-								value={step.targetId ?? ""}
-								onChange={(e) => updateStep(idx, { targetId: e.target.value || undefined })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={fxOptions}
+								onChange={(fxKind) => updateStep(idx, { fxKind: fxKind as "sparks" | "smoke" | "flash" })}
 							/>
-						</label>
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
+								value={step.targetId ?? ""}
+								options={targetOptions}
+								onChange={(val) => updateStep(idx, { targetId: val || undefined })}
+							/>
+						</div>
 					</div>
 				);
 
 			case "set_time_of_day":
 				return (
 					<label className="block">
-						<span className="block text-[10px] text-stone-400">Time Mode</span>
+						<span className="block text-[9px] text-stone-400">Time Mode</span>
 						<select
 							value={step.mode}
 							onChange={(e) =>
 								updateStep(idx, { mode: e.target.value as "day" | "night" | "toggle" })
 							}
-							className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+							className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 						>
 							<option value="day">day</option>
 							<option value="night">night</option>
@@ -864,23 +908,23 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "give_cash":
 				return (
-					<div className="grid grid-cols-2 gap-2">
+					<div className="grid grid-cols-2 gap-1">
 						<label>
-							<span className="block text-[10px] text-stone-400">Amount ($)</span>
+							<span className="block text-[9px] text-stone-400">Amount ($)</span>
 							<input
 								type="number"
 								value={step.amount}
 								onChange={(e) => updateStep(idx, { amount: Number(e.target.value) || 0 })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Reason</span>
+							<span className="block text-[9px] text-stone-400">Reason</span>
 							<input
 								type="text"
 								value={step.reason ?? ""}
 								onChange={(e) => updateStep(idx, { reason: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 					</div>
@@ -888,9 +932,9 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "give_item":
 				return (
-					<div className="grid grid-cols-3 gap-2">
+					<div className="grid grid-cols-4 gap-1">
 						<label>
-							<span className="block text-[10px] text-stone-400">Kind</span>
+							<span className="block text-[9px] text-stone-400">Kind</span>
 							<select
 								value={step.kind}
 								onChange={(e) =>
@@ -898,7 +942,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										kind: e.target.value as "bulb" | "switch" | "lamp_base" | "outlet" | "appliance",
 									})
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
 								<option value="bulb">bulb</option>
 								<option value="switch">switch</option>
@@ -907,17 +951,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								<option value="appliance">appliance</option>
 							</select>
 						</label>
-						<label>
-							<span className="block text-[10px] text-stone-400">Item ID</span>
-							<input
-								type="text"
+						<div className="col-span-2">
+							<span className="block text-[9px] text-stone-400">Item ID</span>
+							<ComboAutocomplete
 								value={step.itemId}
-								onChange={(e) => updateStep(idx, { itemId: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								options={EditorCatalogOptions.getCatalogItemOptions(step.kind)}
+								onChange={(itemId) => updateStep(idx, { itemId })}
 							/>
-						</label>
+						</div>
 						<label>
-							<span className="block text-[10px] text-stone-400">Qty</span>
+							<span className="block text-[9px] text-stone-400">Qty</span>
 							<input
 								type="number"
 								min={1}
@@ -925,7 +968,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								onChange={(e) =>
 									updateStep(idx, { quantity: Math.max(1, Number(e.target.value) || 1) })
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
 					</div>
@@ -934,7 +977,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			case "open_ui":
 				return (
 					<label className="block">
-						<span className="block text-[10px] text-stone-400">Screen</span>
+						<span className="block text-[9px] text-stone-400">Screen</span>
 						<select
 							value={step.screen}
 							onChange={(e) =>
@@ -942,7 +985,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 									screen: e.target.value as "shop" | "settings" | "missions" | "developer" | "none",
 								})
 							}
-							className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+							className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 						>
 							<option value="shop">shop</option>
 							<option value="settings">settings</option>
@@ -955,17 +998,17 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "start_grandma_inspection":
 				return (
-					<div className="text-[11px] text-stone-400">
-						Triggers Grandma's inspection cutscene &amp; automated house walkthrough.
+					<div className="text-[10px] text-stone-400">
+						Triggers Grandma's inspection cutscene &amp; automated walkthrough.
 					</div>
 				);
 
 			case "teleport_player":
 				return (
-					<div className="grid grid-cols-3 gap-2">
+					<div className="grid grid-cols-3 gap-1">
 						{(["X", "Y", "Z"] as const).map((lbl, i) => (
 							<label key={lbl}>
-								<span className="block text-[10px] text-stone-400">Target {lbl}</span>
+								<span className="block text-[9px] text-stone-400">Target {lbl}</span>
 								<input
 									type="number"
 									step={0.25}
@@ -975,7 +1018,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										nextPos[i] = Number(e.target.value) || 0;
 										updateStep(idx, { pos: nextPos });
 									}}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 								/>
 							</label>
 						))}
@@ -984,19 +1027,18 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "if":
 				return (
-					<div className="space-y-2">
-						<div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-							<label>
-								<span className="block text-[10px] text-stone-400">Signal</span>
-								<input
-									type="text"
+					<div className="space-y-1">
+						<div className="grid grid-cols-2 gap-1 sm:grid-cols-6">
+							<div className="sm:col-span-2">
+								<span className="block text-[9px] text-stone-400">Signal</span>
+								<ComboAutocomplete
 									value={step.signal}
-									onChange={(e) => updateStep(idx, { signal: e.target.value })}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									options={signalOptions}
+									onChange={(signal) => updateStep(idx, { signal })}
 								/>
-							</label>
+							</div>
 							<label>
-								<span className="block text-[10px] text-stone-400">Op</span>
+								<span className="block text-[9px] text-stone-400">Op</span>
 								<select
 									value={step.operator}
 									onChange={(e) =>
@@ -1004,7 +1046,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 											operator: e.target.value as RoutineSystemTypes.RoutineCompareOperator,
 										})
 									}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 								>
 									<option value="==">==</option>
 									<option value="!=">!=</option>
@@ -1016,105 +1058,93 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								</select>
 							</label>
 							<label>
-								<span className="block text-[10px] text-stone-400">Operand</span>
+								<span className="block text-[9px] text-stone-400">Operand</span>
 								<input
 									type="text"
 									value={String(step.operand)}
 									onChange={(e) => updateStep(idx, { operand: parseSignalInput(e.target.value) })}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 								/>
 							</label>
-							<label>
-								<span className="block text-[10px] text-stone-400">Then Routine</span>
-								<input
-									type="text"
+							{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
+							<div>
+								<span className="block text-[9px] text-stone-400">Then Routine</span>
+								<ComboAutocomplete
 									value={step.thenRoutine ?? ""}
-									onChange={(e) => updateStep(idx, { thenRoutine: e.target.value || undefined })}
-									placeholder={step.thenSteps?.length ? `(${step.thenSteps.length} inline)` : "routine_id"}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+									options={routineOptions}
+									onChange={(val) => updateStep(idx, { thenRoutine: val || undefined })}
+									placeholder={step.thenSteps?.length ? `(${step.thenSteps.length})` : "routine"}
 								/>
-							</label>
-							<label>
-								<span className="block text-[10px] text-stone-400">Else Routine</span>
-								<input
-									type="text"
-									value={step.elseRoutine ?? ""}
-									onChange={(e) => updateStep(idx, { elseRoutine: e.target.value || undefined })}
-									placeholder={step.elseSteps?.length ? `(${step.elseSteps.length} inline)` : "routine_id"}
-									className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
-								/>
-							</label>
-						</div>
-						{(Boolean(step.thenSteps?.length) || Boolean(step.elseSteps?.length)) && (
-							<div className="grid grid-cols-1 gap-2 rounded border border-stone-800 bg-stone-950/70 p-2 font-mono text-[10px] sm:grid-cols-2">
-								<div>
-									<div className="mb-1 font-bold text-emerald-300">
-										THEN ({step.thenSteps?.length ?? 0} inline steps)
-									</div>
-									{(step.thenSteps ?? []).map((sub, sIdx) => (
-										<div key={sIdx} className="truncate text-stone-300">
-											{sIdx + 1}. {sub.type}
-										</div>
-									))}
-								</div>
-								<div>
-									<div className="mb-1 font-bold text-sky-300">
-										ELSE ({step.elseSteps?.length ?? 0} inline steps)
-									</div>
-									{(step.elseSteps ?? []).map((sub, sIdx) => (
-										<div key={sIdx} className="truncate text-stone-300">
-											{sIdx + 1}. {sub.type}
-										</div>
-									))}
-								</div>
 							</div>
-						)}
+						</div>
+						<div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+							<div>
+								<span className="block text-[9px] text-stone-400">Else Routine (optional)</span>
+								<ComboAutocomplete
+									value={step.elseRoutine ?? ""}
+									options={routineOptions}
+									onChange={(val) => updateStep(idx, { elseRoutine: val || undefined })}
+									placeholder={step.elseSteps?.length ? `(${step.elseSteps.length} inline)` : "routine_id"}
+								/>
+							</div>
+							{(Boolean(step.thenSteps?.length) || Boolean(step.elseSteps?.length)) && (
+								<div className="grid grid-cols-2 gap-1 rounded-none border border-stone-800 bg-stone-950/70 p-1 font-mono text-[9px]">
+									<div>
+										<span className="font-bold text-emerald-300">THEN ({step.thenSteps?.length ?? 0}): </span>
+										{(step.thenSteps ?? []).map((s) => s.type).join(", ")}
+									</div>
+									<div>
+										<span className="font-bold text-sky-300">ELSE ({step.elseSteps?.length ?? 0}): </span>
+										{(step.elseSteps ?? []).map((s) => s.type).join(", ")}
+									</div>
+								</div>
+							)}
+						</div>
 					</div>
 				);
 
 			case "call_subroutine":
 				return (
-					<label className="block">
-						<span className="block text-[10px] text-stone-400">Subroutine ID</span>
-						<input
-							type="text"
+					<div>
+						<span className="block text-[9px] text-stone-400">Subroutine ID</span>
+						<ComboAutocomplete
 							value={step.routineId}
-							onChange={(e) => updateStep(idx, { routineId: e.target.value })}
-							className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+							options={routineOptions}
+							onChange={(routineId) => updateStep(idx, { routineId })}
 						/>
-					</label>
+					</div>
 				);
 
 			case "context_message":
 				return (
-					<div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
 						<label>
-							<span className="block text-[10px] text-stone-400">Dialog Title</span>
+							<span className="block text-[9px] text-stone-400">Title</span>
 							<input
 								type="text"
 								value={step.title ?? ""}
 								onChange={(e) => updateStep(idx, { title: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Button Label</span>
+							<span className="block text-[9px] text-stone-400">Button Label</span>
 							<input
 								type="text"
 								value={step.buttonLabel ?? ""}
 								onChange={(e) => updateStep(idx, { buttonLabel: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 						<label className="sm:col-span-3">
-							<span className="block text-[10px] text-stone-400">
-								Message (Supports {"{{signal}}"} interpolation)
+							<span className="block text-[9px] text-stone-400">
+								Message (Supports {"{{@self}}"}, {"{{signal}}"}, {"{{global:signal}}"})
 							</span>
 							<input
 								type="text"
 								value={step.message}
 								onChange={(e) => updateStep(idx, { message: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 					</div>
@@ -1122,20 +1152,20 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 			case "hint":
 				return (
-					<div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-4">
 						<label className="sm:col-span-3">
-							<span className="block text-[10px] text-stone-400">
-								Hint Text (Supports {"{{signal}}"})
+							<span className="block text-[9px] text-stone-400">
+								Hint Text (Supports {"{{signal}}"} &amp; {"{{@self}}"})
 							</span>
 							<input
 								type="text"
 								value={step.message}
 								onChange={(e) => updateStep(idx, { message: e.target.value })}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 						<label>
-							<span className="block text-[10px] text-stone-400">Timeout (sec)</span>
+							<span className="block text-[9px] text-stone-400">Timeout (s)</span>
 							<input
 								type="number"
 								min={0.5}
@@ -1144,7 +1174,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								onChange={(e) =>
 									updateStep(idx, { timeoutSec: Math.max(0.5, Number(e.target.value) || 4) })
 								}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
 					</div>
@@ -1153,20 +1183,20 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	};
 
 	return (
-		<div className="grid h-full grid-cols-1 gap-4 lg:grid-cols-12">
+		<div className="grid h-full grid-cols-1 gap-1 lg:grid-cols-12">
 			{/* Left Column: Routine Catalog */}
-			<div className="flex min-h-0 flex-col rounded-xl border border-stone-700 bg-[#121720] p-3 lg:col-span-3">
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400">
-						<Workflow className="h-3.5 w-3.5" />
+			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-3">
+				<div className="mb-1 flex items-center justify-between gap-1">
+					<h3 className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+						<Workflow className="h-3 w-3" />
 						<span>Subroutines ({routines.length})</span>
 					</h3>
-					<div className="flex items-center gap-1">
+					<div className="flex items-center gap-0.5">
 						<button
 							type="button"
 							data-testid="routine-new-btn"
 							onClick={handleNewRoutine}
-							className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/60 px-2 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-900"
+							className="inline-flex items-center gap-0.5 rounded-none border border-emerald-500/40 bg-emerald-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-900"
 						>
 							<Plus className="h-3 w-3" />
 							<span>New</span>
@@ -1174,7 +1204,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 						<button
 							type="button"
 							onClick={handleCloneRoutine}
-							className="inline-flex items-center gap-1 rounded border border-stone-600 bg-stone-800 px-2 py-1 text-[11px] font-semibold text-stone-200 hover:bg-stone-700"
+							className="inline-flex items-center rounded-none border border-stone-600 bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-200 hover:bg-stone-700"
 							title="Clone selected routine"
 						>
 							<Copy className="h-3 w-3" />
@@ -1182,17 +1212,18 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					</div>
 				</div>
 
-				<div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+				<div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
 					{routines.map((r) => {
 						const active = draft.id === r.id;
 						const isCustom = customIds.has(r.id);
+						const isLocal = r.contextMode === "part_local";
 						return (
 							<div
 								key={r.id}
-								className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
+								className={`flex items-center justify-between gap-1 rounded-none border px-1.5 py-1 text-[10px] ${
 									active
 										? "border-amber-400 bg-amber-950/35 text-amber-100"
-										: "border-stone-700 bg-stone-900/70 text-stone-300 hover:bg-stone-800/80"
+										: "border-stone-800 bg-stone-900/70 text-stone-300 hover:bg-stone-800/80"
 								}`}
 							>
 								<button
@@ -1200,15 +1231,20 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 									onClick={() => handleSelectRoutine(r)}
 									className="min-w-0 flex-1 text-left"
 								>
-									<div className="flex items-center gap-1.5 truncate font-semibold">
+									<div className="flex items-center gap-1 truncate font-semibold">
 										<span className="truncate">{r.name}</span>
+										{isLocal && (
+											<span className="rounded-none border border-sky-500/40 bg-sky-950/60 px-0.5 font-mono text-[8px] text-sky-300">
+												@SELF
+											</span>
+										)}
 										{isCustom && (
-											<span className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] text-amber-300">
+											<span className="rounded-none bg-amber-500/20 px-0.5 font-mono text-[8px] text-amber-300">
 												CUSTOM
 											</span>
 										)}
 									</div>
-									<div className="truncate font-mono text-[10px] text-stone-400">
+									<div className="truncate font-mono text-[9px] text-stone-400">
 										{r.id} · {r.steps.length} step{r.steps.length === 1 ? "" : "s"}
 									</div>
 								</button>
@@ -1216,10 +1252,10 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 									<button
 										type="button"
 										onClick={() => handleDelete(r.id)}
-										className="rounded p-1 text-rose-400 hover:bg-rose-950/60 hover:text-rose-200"
+										className="rounded-none p-0.5 text-rose-400 hover:bg-rose-950/60 hover:text-rose-200"
 										title="Delete custom routine"
 									>
-										<Trash2 className="h-3.5 w-3.5" />
+										<Trash2 className="h-3 w-3" />
 									</button>
 								)}
 							</div>
@@ -1229,46 +1265,67 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			</div>
 
 			{/* Center Column: Step Pipeline / JSON Editor */}
-			<div className="flex min-h-0 flex-col rounded-xl border border-stone-700 bg-[#121720] p-3 lg:col-span-6">
-				<div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
-					<div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-6">
+				<div className="mb-1 space-y-1 border-b border-stone-800 pb-1">
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
 						<label className="block">
-							<span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-								Routine ID
-							</span>
+							<span className="block text-[9px] font-bold uppercase text-stone-400">Routine ID</span>
 							<input
 								type="text"
 								data-testid="routine-id-input"
 								value={draft.id}
 								onChange={(e) => setDraft((prev) => ({ ...prev, id: e.target.value }))}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-900 px-2 py-1 font-mono text-xs text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
 						<label className="block">
-							<span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-								Name
-							</span>
+							<span className="block text-[9px] font-bold uppercase text-stone-400">Name</span>
 							<input
 								type="text"
 								value={draft.name}
 								onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-900 px-2 py-1 text-xs text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
 						<label className="block">
-							<span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-								Description
-							</span>
+							<span className="block text-[9px] font-bold uppercase text-stone-400">Context Mode</span>
+							<select
+								data-testid="routine-context-mode"
+								value={draft.contextMode ?? "global"}
+								onChange={(e) =>
+									setDraft((prev) => ({
+										...prev,
+										contextMode: e.target.value as RoutineSystemTypes.RoutineContextMode,
+									}))
+								}
+								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[10px] text-sky-200"
+							>
+								<option value="part_local">part_local (@self)</option>
+								<option value="global">global (shared)</option>
+							</select>
+						</label>
+						<div>
+							<span className="block text-[9px] font-bold uppercase text-stone-400">Target Part Spec</span>
+							<ComboAutocomplete
+								testId="routine-context-part"
+								value={draft.contextPartId ?? ""}
+								options={partOptions}
+								onChange={(val) => setDraft((prev) => ({ ...prev, contextPartId: val || undefined }))}
+								placeholder="Optional part ID..."
+							/>
+						</div>
+					</div>
+					<div className="flex items-end gap-1">
+						<label className="block min-w-0 flex-1">
+							<span className="block text-[9px] font-bold uppercase text-stone-400">Description</span>
 							<input
 								type="text"
 								value={draft.description ?? ""}
 								onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
-								className="mt-0.5 w-full rounded border border-stone-700 bg-stone-900 px-2 py-1 text-xs text-stone-100"
+								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
-					</div>
-
-					<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 						<button
 							type="button"
 							onClick={() => {
@@ -1284,42 +1341,43 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								}
 								setJsonMode((m) => !m);
 							}}
-							className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 text-xs font-semibold ${
+							className={`inline-flex items-center gap-0.5 rounded-none border px-1.5 py-0.5 text-[10px] font-semibold ${
 								jsonMode
 									? "border-sky-400 bg-sky-950/60 text-sky-200"
 									: "border-stone-600 bg-stone-800 text-stone-200 hover:bg-stone-700"
 							}`}
 						>
-							<Code2 className="h-3.5 w-3.5" />
-							<span>{jsonMode ? "Visual Steps" : "JSON"}</span>
+							<Code2 className="h-3 w-3" />
+							<span>{jsonMode ? "Visual" : "JSON"}</span>
 						</button>
 						<button
 							type="button"
 							data-testid="routine-save-btn"
 							onClick={handleSave}
-							className="inline-flex items-center gap-1 rounded bg-amber-500 px-3 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
+							className="inline-flex items-center gap-0.5 rounded-none bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-400"
 						>
-							<Save className="h-3.5 w-3.5" />
-							<span>Save Routine</span>
+							<Save className="h-3 w-3" />
+							<span>Save</span>
 						</button>
+						</div>
 					</div>
 				</div>
 
-				<div className="mb-2 text-[11px] text-amber-200/90">{statusMsg}</div>
+				<div className="mb-1 text-[10px] text-amber-200/90">{statusMsg}</div>
 
 				{jsonMode ? (
 					<textarea
 						value={jsonText}
 						onChange={(e) => setJsonText(e.target.value)}
-						className="min-h-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 p-3 font-mono text-xs text-stone-200"
+						className="min-h-0 flex-1 rounded-none border border-stone-700 bg-stone-950 p-1.5 font-mono text-[10px] text-stone-200"
 						spellCheck={false}
 					/>
 				) : (
 					<>
-						<div className="mb-2 space-y-1 rounded-lg border border-stone-800 bg-stone-950/70 p-2">
+						<div className="mb-1 space-y-0.5 rounded-none border border-stone-800 bg-stone-950/70 p-1">
 							{STEP_CATEGORIES.map((grp) => (
-								<div key={grp.label} className="flex flex-wrap items-center gap-1">
-									<span className="w-28 shrink-0 text-[9px] font-bold uppercase tracking-wider text-stone-400">
+								<div key={grp.label} className="flex flex-wrap items-center gap-0.5">
+									<span className="w-16 shrink-0 text-[9px] font-bold uppercase text-stone-400">
 										{grp.label}:
 									</span>
 									{grp.steps.map((kind) => (
@@ -1328,36 +1386,36 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 											type="button"
 											data-testid={`routine-add-${kind}`}
 											onClick={() => handleAddStep(kind)}
-											className="rounded border border-stone-700 bg-stone-800/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-200 hover:border-amber-400/60 hover:bg-stone-700"
+											className="rounded-none border border-stone-700 bg-stone-800/90 px-1 py-0 font-mono text-[9px] font-semibold text-stone-200 hover:border-amber-400/60 hover:bg-stone-700"
 										>
-											+ {kind}
+											+{kind}
 										</button>
 									))}
 								</div>
 							))}
 						</div>
 
-						<div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+						<div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
 							{draft.steps.map((step, idx) => (
 								<div
 									key={idx}
-									className="rounded-lg border border-stone-700 bg-stone-900/75 p-2.5 text-xs"
+									className="rounded-none border border-stone-700 bg-stone-900/75 p-1 text-[10px]"
 								>
-									<div className="mb-2 flex items-center justify-between gap-2">
-										<div className="flex items-center gap-2">
-											<span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+									<div className="mb-1 flex items-center justify-between gap-1">
+										<div className="flex items-center gap-1">
+											<span className="rounded-none bg-stone-800 px-1 py-0 font-mono text-[9px] text-stone-400">
 												#{idx + 1}
 											</span>
-											<span className="font-mono text-xs font-bold text-amber-300">
+											<span className="font-mono text-[10px] font-bold text-amber-300">
 												{step.type}
 											</span>
 										</div>
-										<div className="flex items-center gap-1">
+										<div className="flex items-center gap-0.5">
 											<button
 												type="button"
 												onClick={() => moveStep(idx, -1)}
 												disabled={idx === 0}
-												className="rounded border border-stone-700 bg-stone-800 p-1 text-stone-300 disabled:opacity-40"
+												className="rounded-none border border-stone-700 bg-stone-800 p-0.5 text-stone-300 disabled:opacity-40"
 											>
 												<ArrowUp className="h-3 w-3" />
 											</button>
@@ -1365,14 +1423,14 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 												type="button"
 												onClick={() => moveStep(idx, 1)}
 												disabled={idx === draft.steps.length - 1}
-												className="rounded border border-stone-700 bg-stone-800 p-1 text-stone-300 disabled:opacity-40"
+												className="rounded-none border border-stone-700 bg-stone-800 p-0.5 text-stone-300 disabled:opacity-40"
 											>
 												<ArrowDown className="h-3 w-3" />
 											</button>
 											<button
 												type="button"
 												onClick={() => removeStep(idx)}
-												className="rounded border border-rose-500/40 bg-rose-950/60 p-1 text-rose-300 hover:bg-rose-900"
+												className="rounded-none border border-rose-500/40 bg-rose-950/60 p-0.5 text-rose-300 hover:bg-rose-900"
 											>
 												<Trash2 className="h-3 w-3" />
 											</button>
@@ -1383,7 +1441,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								</div>
 							))}
 							{draft.steps.length === 0 && (
-								<div className="rounded-lg border border-dashed border-stone-700 p-6 text-center text-xs text-stone-500">
+								<div className="rounded-none border border-dashed border-stone-700 p-4 text-center text-[10px] text-stone-500">
 									No steps yet. Add a step above.
 								</div>
 							)}
@@ -1393,68 +1451,116 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			</div>
 
 			{/* Right Column: Sandbox Tester */}
-			<div className="flex min-h-0 flex-col rounded-xl border border-stone-700 bg-[#121720] p-3 lg:col-span-3">
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-3">
+				<div className="mb-1 flex items-center justify-between gap-1">
+					<h3 className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
 						Sandbox Runner
 					</h3>
 					<button
 						type="button"
 						data-testid="routine-test-run-btn"
 						onClick={handleRunSandbox}
-						className="inline-flex items-center gap-1 rounded bg-sky-500 px-2.5 py-1 text-xs font-bold text-stone-950 hover:bg-sky-400"
+						className="inline-flex items-center gap-0.5 rounded-none bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-sky-400"
 					>
 						<Play className="h-3 w-3" />
 						<span>Run Test</span>
 					</button>
 				</div>
 
-				<div className="mb-3 rounded-lg border border-stone-700 bg-stone-900/70 p-2">
-					<div className="mb-1 text-[10px] font-bold uppercase text-stone-400">
-						Initial Signals
+				<div className="mb-1 rounded-none border border-stone-700 bg-stone-900/70 p-1">
+					<div className="mb-0.5 text-[9px] font-bold uppercase text-sky-300">
+						Simulated @self Target
 					</div>
-					<div className="flex gap-1">
-						<input
-							type="text"
-							value={newSigName}
-							onChange={(e) => setNewSigName(e.target.value)}
-							placeholder="signal"
-							className="min-w-0 flex-1 rounded border border-stone-700 bg-stone-950 px-1.5 py-1 font-mono text-[10px] text-stone-100"
-						/>
+					<ComboAutocomplete
+						testId="routine-sandbox-target"
+						value={simTargetInstance}
+						options={targetOptions}
+						onChange={setSimTargetInstance}
+						placeholder="Simulated part instance..."
+					/>
+				</div>
+
+				<div className="mb-1 rounded-none border border-stone-700 bg-stone-900/70 p-1">
+					<div className="mb-0.5 flex items-center justify-between text-[9px] font-bold uppercase text-stone-400">
+						<span>Initial Signals</span>
+						<select
+							value={newSigScope}
+							onChange={(e) => setNewSigScope(e.target.value as "local" | "global")}
+							className="rounded-none border border-stone-700 bg-stone-950 px-1 py-0 font-mono text-[9px] text-amber-200"
+						>
+							<option value="local">Local (@self)</option>
+							<option value="global">Global</option>
+						</select>
+					</div>
+					<div className="flex gap-0.5">
+						<div className="min-w-0 flex-1">
+							<ComboAutocomplete
+								value={newSigName}
+								options={signalOptions}
+								onChange={setNewSigName}
+								placeholder="signal"
+							/>
+						</div>
 						<input
 							type="text"
 							value={newSigVal}
 							onChange={(e) => setNewSigVal(e.target.value)}
 							placeholder="val"
-							className="w-16 rounded border border-stone-700 bg-stone-950 px-1.5 py-1 font-mono text-[10px] text-stone-100"
+							className="w-14 rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 						/>
 						<button
 							type="button"
 							onClick={() => {
 								if (!newSigName.trim()) return;
-								setSandboxSignals((prev) => ({
-									...prev,
-									[newSigName.trim()]: parseSignalInput(newSigVal),
-								}));
+								const parsed = parseSignalInput(newSigVal);
+								if (newSigScope === "local") {
+									setSandboxLocalSignals((prev) => ({ ...prev, [newSigName.trim()]: parsed }));
+								} else {
+									setSandboxGlobalSignals((prev) => ({ ...prev, [newSigName.trim()]: parsed }));
+								}
 							}}
-							className="rounded bg-stone-800 px-2 py-1 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
+							className="rounded-none bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
 						>
 							Set
 						</button>
 					</div>
-					<div className="mt-2 max-h-28 space-y-1 overflow-y-auto">
-						{Object.entries(sandboxSignals).map(([k, v]) => (
+
+					<div className="mt-1 max-h-24 space-y-0.5 overflow-y-auto">
+						{Object.entries(sandboxLocalSignals).map(([k, v]) => (
 							<div
-								key={k}
-								className="flex items-center justify-between rounded bg-stone-950 px-2 py-1 font-mono text-[10px] text-stone-300"
+								key={`loc:${k}`}
+								className="flex items-center justify-between bg-sky-950/40 px-1 py-0.5 font-mono text-[9px] text-sky-200"
 							>
-								<span>
-									{k} = {JSON.stringify(v)}
+								<span className="truncate">
+									[local] {k} = {JSON.stringify(v)}
 								</span>
 								<button
 									type="button"
 									onClick={() =>
-										setSandboxSignals((prev) => {
+										setSandboxLocalSignals((prev) => {
+											const copy = { ...prev };
+											delete copy[k];
+											return copy;
+										})
+									}
+									className="text-rose-400 hover:text-rose-200"
+								>
+									x
+								</button>
+							</div>
+						))}
+						{Object.entries(sandboxGlobalSignals).map(([k, v]) => (
+							<div
+								key={`glb:${k}`}
+								className="flex items-center justify-between bg-stone-950 px-1 py-0.5 font-mono text-[9px] text-stone-300"
+							>
+								<span className="truncate">
+									[global] {k} = {JSON.stringify(v)}
+								</span>
+								<button
+									type="button"
+									onClick={() =>
+										setSandboxGlobalSignals((prev) => {
 											const copy = { ...prev };
 											delete copy[k];
 											return copy;
@@ -1470,26 +1576,26 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				</div>
 
 				{previewHint && (
-					<div className="mb-2 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2.5 py-2 text-xs text-sky-100">
-						<div className="font-mono text-[9px] uppercase text-sky-300">
-							Hint Preview ({previewHint.timeoutSec}s)
+					<div className="mb-1 rounded-none border border-sky-500/40 bg-sky-950/60 px-1.5 py-1 text-[10px] text-sky-100">
+						<div className="font-mono text-[8px] uppercase text-sky-300">
+							Hint ({previewHint.timeoutSec}s)
 						</div>
 						<div>{previewHint.message}</div>
 					</div>
 				)}
 
 				{previewContextMsg && (
-					<div className="mb-2 rounded-lg border border-amber-500/50 bg-amber-950/50 px-2.5 py-2 text-xs text-amber-100">
+					<div className="mb-1 rounded-none border border-amber-500/50 bg-amber-950/50 px-1.5 py-1 text-[10px] text-amber-100">
 						<div className="font-bold text-amber-300">{previewContextMsg.title}</div>
-						<div className="mt-0.5 text-[11px]">{previewContextMsg.message}</div>
+						<div className="text-[10px]">{previewContextMsg.message}</div>
 					</div>
 				)}
 
-				<div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-stone-700 bg-stone-950 p-2 font-mono text-[10px] text-stone-300">
+				<div className="min-h-0 flex-1 overflow-y-auto rounded-none border border-stone-700 bg-stone-950 p-1 font-mono text-[9px] text-stone-300">
 					{sandboxLog.length === 0 ? (
 						<span className="text-stone-500">Click Run Test to simulate execution.</span>
 					) : (
-						<div className="space-y-1">
+						<div className="space-y-0.5">
 							{sandboxLog.map((line, i) => (
 								<div key={i}>{line}</div>
 							))}
@@ -1500,3 +1606,4 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		</div>
 	);
 };
+

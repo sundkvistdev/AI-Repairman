@@ -1,3 +1,5 @@
+import { AssetLibrary } from "../assets/AssetLibrary";
+import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { DeveloperContentStoreTypes } from "./DeveloperContentStoreTypes";
 import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { MissionCatalogTypes } from "./MissionCatalogTypes";
@@ -15,6 +17,7 @@ function createEmptyBundle(): DeveloperContentStoreTypes.StoredCustomBundle {
 		missions: {},
 		routines: {},
 		bakedObjs: {},
+		assets: AssetLibrary.createEmptyAssetSection(),
 	};
 }
 
@@ -28,6 +31,7 @@ function normalizeBundle(
 		missions: raw?.missions ?? {},
 		routines: raw?.routines ?? {},
 		bakedObjs: raw?.bakedObjs ?? {},
+		assets: AssetLibrary.normalizeAssetSection(raw?.assets),
 	};
 }
 
@@ -64,7 +68,7 @@ export const DeveloperContentStore = {
 	saveBundle(bundle: DeveloperContentStoreTypes.StoredCustomBundle): void {
 		const normalized = normalizeBundle(bundle);
 		inMemoryOverride = normalized;
-		// Primary persistent backing: IndexedDB (handles large baked OBJs without 5MB localStorage caps)
+		// Primary persistent backing: IndexedDB (handles large baked OBJs, textures, and sounds without 5MB localStorage caps)
 		void IndexedDbContentStore.writeBundle(normalized);
 		// Lightweight sync mirror to localStorage when size fits comfortably (< 3.5MB)
 		try {
@@ -83,19 +87,34 @@ export const DeveloperContentStore = {
 		const idbBundle = await IndexedDbContentStore.readBundle();
 		if (idbBundle) {
 			inMemoryOverride = normalizeBundle(idbBundle);
-			const summary = DeveloperContentStore.getSummary();
+			const s = DeveloperContentStore.getSummary();
 			const hasContent =
-				summary.partCount + summary.houseCount + summary.missionCount + summary.routineCount > 0;
+				s.partCount +
+					s.houseCount +
+					s.missionCount +
+					s.routineCount +
+					(s.textureAssetCount ?? 0) +
+					(s.materialAssetCount ?? 0) +
+					(s.meshAssetCount ?? 0) +
+					(s.soundAssetCount ?? 0) >
+				0;
 			return { hydrated: true, hasContent };
 		}
-		// Migrate legacy localStorage bundle into IndexedDB on first load
 		const legacy = readLegacyLocalStorage();
 		if (legacy) {
 			inMemoryOverride = legacy;
 			await IndexedDbContentStore.writeBundle(legacy);
-			const summary = DeveloperContentStore.getSummary();
+			const s = DeveloperContentStore.getSummary();
 			const hasContent =
-				summary.partCount + summary.houseCount + summary.missionCount + summary.routineCount > 0;
+				s.partCount +
+					s.houseCount +
+					s.missionCount +
+					s.routineCount +
+					(s.textureAssetCount ?? 0) +
+					(s.materialAssetCount ?? 0) +
+					(s.meshAssetCount ?? 0) +
+					(s.soundAssetCount ?? 0) >
+				0;
 			return { hydrated: true, hasContent };
 		}
 		return { hydrated: true, hasContent: false };
@@ -178,14 +197,83 @@ export const DeveloperContentStore = {
 		DeveloperContentStore.saveBundle(bundle);
 	},
 
+	getAssets(): AssetLibraryTypes.AssetBundleSection {
+		return AssetLibrary.normalizeAssetSection(DeveloperContentStore.loadBundle().assets);
+	},
+
+	saveCustomTexture(tex: AssetLibraryTypes.TextureAssetDef): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.assets) bundle.assets = AssetLibrary.createEmptyAssetSection();
+		bundle.assets.textures[tex.id] = structuredClone({ ...tex, isCustom: true });
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteCustomTexture(id: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.assets?.textures[id]) {
+			delete bundle.assets.textures[id];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
+	saveCustomMaterial(mat: AssetLibraryTypes.MaterialAssetDef): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.assets) bundle.assets = AssetLibrary.createEmptyAssetSection();
+		bundle.assets.materials[mat.id] = structuredClone({ ...mat, isCustom: true });
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteCustomMaterial(id: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.assets?.materials[id]) {
+			delete bundle.assets.materials[id];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
+	saveCustomMeshAsset(meshAsset: AssetLibraryTypes.MeshAssetDef): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.assets) bundle.assets = AssetLibrary.createEmptyAssetSection();
+		bundle.assets.meshes[meshAsset.id] = structuredClone({ ...meshAsset, isCustom: true });
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteCustomMeshAsset(id: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.assets?.meshes[id]) {
+			delete bundle.assets.meshes[id];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
+	saveCustomSound(sound: AssetLibraryTypes.SoundAssetDef): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.assets) bundle.assets = AssetLibrary.createEmptyAssetSection();
+		bundle.assets.sounds[sound.id] = structuredClone({ ...sound, isCustom: true });
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteCustomSound(id: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.assets?.sounds[id]) {
+			delete bundle.assets.sounds[id];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
 	getSummary(): DeveloperContentStoreTypes.ExportSummary {
 		const b = DeveloperContentStore.loadBundle();
+		const assets = b.assets ?? AssetLibrary.createEmptyAssetSection();
 		return {
 			partCount: Object.keys(b.parts).length,
 			houseCount: Object.keys(b.houses).length,
 			missionCount: Object.keys(b.missions).length,
 			routineCount: Object.keys(b.routines ?? {}).length,
 			bakedObjCount: Object.keys(b.bakedObjs ?? {}).length,
+			textureAssetCount: Object.keys(assets.textures ?? {}).length,
+			materialAssetCount: Object.keys(assets.materials ?? {}).length,
+			meshAssetCount: Object.keys(assets.meshes ?? {}).length,
+			soundAssetCount: Object.keys(assets.sounds ?? {}).length,
 		};
 	},
 

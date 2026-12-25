@@ -2,6 +2,7 @@
 	"id": "sample_door_toggle",
 	"name": "Sample Hinged Door Toggle",
 	"description": "Demonstrates if branching, rotate_object in 3-axis degrees, set_signal, and transient HUD hint.",
+	"contextMode": "part_local",
 	"steps": [
 		{
 			"type": "if",
@@ -16,7 +17,7 @@
 				},
 				{
 					"type": "rotate_object",
-					"targetId": "door_pivot",
+					"targetId": "@subpart:door_pivot",
 					"rotDeg": [0, 0, 0],
 					"mode": "set"
 				},
@@ -34,7 +35,7 @@
 				},
 				{
 					"type": "rotate_object",
-					"targetId": "door_pivot",
+					"targetId": "@subpart:door_pivot",
 					"rotDeg": [0, 85, 0],
 					"mode": "set"
 				},

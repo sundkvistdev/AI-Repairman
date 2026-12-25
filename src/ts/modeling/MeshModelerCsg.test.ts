@@ -201,3 +201,51 @@ test("ZipArchiveCodec exports and re-imports parts, baked .obj meshes, houses, m
 	assert.equal(imported.bundle.parts.zip_test_prop.meta.name, "ZIP Test Wedge");
 	assert.ok(imported.bundle.bakedObjs?.["zip_test_prop__el_0.obj"]?.includes("o wedge_part"));
 });
+
+test("MeshModelerCore supports loop cut, edge dissolve, normal-based movement, UV editing, material slots, and shell pairs", () => {
+	const box = MeshModelerCore.createPrimitive({ kind: "box", size: [1, 1, 1] });
+	const edges = MeshModelerCore.listUniqueEdges(box);
+
+	// Loop cut splits quad ring cleanly and adds vertices/faces
+	const cut = MeshModelerCore.loopCutEdgeRing(box, edges[0], 0.5);
+	assert.ok(cut.newVertexIndices.length >= 4);
+	assert.ok(cut.mesh.vertices.length > box.vertices.length);
+	assert.ok(cut.mesh.faces.length > box.faces.length);
+
+	// Dissolve a middle edge created by the loop cut reduces face count back cleanly
+	const cutEdges = MeshModelerCore.listUniqueEdges(cut.mesh);
+	const ringEdge = cutEdges.find(
+		([a, b]) => cut.newVertexIndices.includes(a) && cut.newVertexIndices.includes(b),
+	);
+	assert.ok(ringEdge);
+	const dissolved = MeshModelerCore.dissolveEdge(cut.mesh, ringEdge!);
+	assert.ok(dissolved.faces.length < cut.mesh.faces.length);
+
+	// Normal-based face translation expands outward along face normal
+	const movedNormal = MeshModelerCore.translateAlongNormals(box, "face", [4], 0.25);
+	const movedBounds = computeBounds(movedNormal.vertices);
+	assert.ok(Math.abs(movedBounds.max[1] - 0.75) < 1e-4);
+
+	// UV projection + transform + face material slots + OBJ vt/usemtl round-trip
+	let uvd = MeshModelerCore.projectUVs(box, "box", [1, 1], [0, 0], 0);
+	uvd = MeshModelerCore.transformUVs(uvd, [2, 2], [0.1, 0.2], 0, [0, 1]);
+	uvd = MeshModelerCore.setFaceMaterialSlot(uvd, [0, 1], 1, ["mat_plaster_interior", "mat_brick_exterior"]);
+	const objStr = ObjCodec.serializeToObj(uvd, "SlottedBox");
+	assert.ok(objStr.includes("vt "));
+	assert.ok(objStr.includes("usemtl mat_brick_exterior"));
+
+	const roundTripped = ObjCodec.parseFromObj(objStr, "SlottedBox");
+	assert.deepEqual(roundTripped.materialSlots, ["mat_plaster_interior", "mat_brick_exterior"]);
+	assert.equal(roundTripped.faces[0].materialIndex, 1);
+	assert.ok(roundTripped.faces[0].uvs && roundTripped.faces[0].uvs.length === 4);
+
+	// Exterior/Interior gap-padded building shell pair
+	const pair = MeshModelerCore.createExteriorInteriorShellPair(box, 0.15);
+	assert.equal(pair.exterior.meshClass, "exterior");
+	assert.equal(pair.interior.meshClass, "interior");
+	const extBounds = computeBounds(pair.exterior.vertices);
+	const intBounds = computeBounds(pair.interior.vertices);
+	assert.ok(extBounds.max[0] > intBounds.max[0] + 0.05);
+	assert.deepEqual(pair.interior.faces[0].indices, [...box.faces[0].indices].reverse());
+});
+

@@ -75,24 +75,24 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 	}, [layers, filteredItems]);
 
 	return (
-		<div className="flex flex-col gap-1 text-xs">
+		<div className="flex flex-col gap-0.5 text-[10px]">
 			{/* Search & Multi-Select Utility Strip */}
-			<div className="flex flex-wrap items-center gap-1">
-				<div className="relative min-w-[120px] flex-1">
-					<Search className="pointer-events-none absolute left-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-stone-400" />
+			<div className="flex flex-wrap items-center gap-0.5">
+				<div className="relative min-w-[100px] flex-1">
+					<Search className="pointer-events-none absolute left-1 top-1/2 h-3 w-3 -translate-y-1/2 text-stone-400" />
 					<input
 						type="text"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						placeholder="Filter hierarchy..."
-						className="w-full rounded border border-stone-700 bg-stone-900 py-0.5 pl-5 pr-1.5 text-[11px] text-stone-100"
+						className="w-full rounded-none border border-stone-700 bg-stone-950 py-0.5 pl-4 pr-1 text-[10px] text-stone-100 focus:border-amber-500 focus:outline-none"
 					/>
 				</div>
 
 				<button
 					type="button"
 					onClick={onSelectAll}
-					className="rounded border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
+					className="rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[9px] font-bold text-stone-200 hover:bg-stone-800"
 					title="Select all unlocked items (respects layer filter)"
 				>
 					All
@@ -100,7 +100,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 				<button
 					type="button"
 					onClick={onInvertSelection}
-					className="rounded border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
+					className="rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[9px] font-bold text-stone-200 hover:bg-stone-800"
 					title="Invert selection"
 				>
 					Inv
@@ -108,7 +108,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 				<button
 					type="button"
 					onClick={onDeselectAll}
-					className="rounded border border-stone-700 bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
+					className="rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[9px] font-bold text-stone-200 hover:bg-stone-800"
 					title="Clear selection"
 				>
 					None
@@ -117,7 +117,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 					type="button"
 					disabled={selectedKeys.length === 0}
 					onClick={onFocusSelected}
-					className="rounded border border-sky-600/50 bg-sky-950/60 p-0.5 text-sky-200 hover:bg-sky-900 disabled:opacity-35"
+					className="rounded-none border border-sky-600/50 bg-sky-950/60 p-0.5 text-sky-200 hover:bg-sky-900 disabled:opacity-35"
 					title="Focus camera on selection [F]"
 				>
 					<Crosshair className="h-3 w-3" />
@@ -126,7 +126,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 					type="button"
 					disabled={selectedKeys.length === 0}
 					onClick={onDuplicateSelected}
-					className="rounded border border-emerald-600/50 bg-emerald-950/60 p-0.5 text-emerald-200 hover:bg-emerald-900 disabled:opacity-35"
+					className="rounded-none border border-emerald-600/50 bg-emerald-950/60 p-0.5 text-emerald-200 hover:bg-emerald-900 disabled:opacity-35"
 					title="Duplicate selected [Shift+D]"
 				>
 					<Copy className="h-3 w-3" />
@@ -135,7 +135,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 					type="button"
 					disabled={selectedKeys.length === 0}
 					onClick={onDeleteSelected}
-					className="rounded border border-rose-600/50 bg-rose-950/60 p-0.5 text-rose-200 hover:bg-rose-900 disabled:opacity-35"
+					className="rounded-none border border-rose-600/50 bg-rose-950/60 p-0.5 text-rose-200 hover:bg-rose-900 disabled:opacity-35"
 					title="Delete selected [Del]"
 				>
 					<Trash2 className="h-3 w-3" />
@@ -143,20 +143,20 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 			</div>
 
 			{/* Layer-Grouped Tree */}
-			<div className="max-h-52 space-y-1 overflow-y-auto rounded border border-stone-800 bg-[#0b0e14] p-1">
+			<div className="max-h-48 space-y-0.5 overflow-y-auto rounded-none border border-stone-800 bg-[#0b0e14] p-0.5">
 				{layers.map((layer) => {
 					const layerItems = grouped.get(layer.id) ?? [];
 					const isCollapsed = Boolean(collapsedLayers[layer.id]);
 					const blockedByFilter = limitSelectionToActiveLayer && layer.id !== activeLayerId;
 
 					return (
-						<div key={layer.id} className="rounded border border-stone-800/80 bg-[#10141c]">
+						<div key={layer.id} className="rounded-none border border-stone-800/80 bg-[#10141c]">
 							<button
 								type="button"
 								onClick={() =>
 									setCollapsedLayers((prev) => ({ ...prev, [layer.id]: !prev[layer.id] }))
 								}
-								className="flex w-full items-center gap-1 px-1.5 py-0.5 text-left text-[11px] font-bold text-stone-200 hover:bg-stone-800/70"
+								className="flex w-full items-center gap-1 px-1 py-0.5 text-left text-[10px] font-bold text-stone-200 hover:bg-stone-800/70"
 							>
 								{isCollapsed ? (
 									<ChevronRight className="h-3 w-3 text-stone-400" />
@@ -164,39 +164,39 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 									<ChevronDown className="h-3 w-3 text-stone-400" />
 								)}
 								<span
-									className="h-2 w-2 shrink-0 rounded-full"
+									className="h-2 w-2 shrink-0 rounded-none"
 									style={{ backgroundColor: layer.color }}
 								/>
 								<span className="truncate">{layer.label}</span>
-								<span className="ml-auto flex items-center gap-1 font-mono text-[10px] text-stone-400">
-									{!layer.visible && <EyeOff className="h-3 w-3 text-stone-500" />}
-									{layer.locked && <Lock className="h-3 w-3 text-rose-400" />}
-									{blockedByFilter && <span className="text-stone-500">FILTERED</span>}
+								<span className="ml-auto flex items-center gap-1 font-mono text-[9px] text-stone-400">
+									{!layer.visible && <EyeOff className="h-2.5 w-2.5 text-stone-500" />}
+									{layer.locked && <Lock className="h-2.5 w-2.5 text-rose-400" />}
+									{blockedByFilter && <span className="text-stone-500">FILTER</span>}
 									<span>({layerItems.length})</span>
 								</span>
 							</button>
 
 							{!isCollapsed && (
-								<div className="space-y-0.5 px-1 pb-1">
+								<div className="space-y-px px-0.5 pb-0.5">
 									{layerItems.length === 0 ? (
-										<div className="px-3 py-0.5 text-[10px] italic text-stone-500">Empty</div>
+										<div className="px-2 py-0.2 text-[9px] italic text-stone-500">Empty</div>
 									) : (
 										layerItems.map((it) => {
 											const isSel = selectedSet.has(it.key);
 											const isPrimary = it.key === primaryKey;
-											const indentPx = (it.depth ?? 0) * 12;
+											const indentPx = (it.depth ?? 0) * 10;
 											return (
 												<div
 													key={it.key}
 													data-hierarchy-key={it.key}
-													style={{ paddingLeft: `${5 + indentPx}px` }}
+													style={{ paddingLeft: `${4 + indentPx}px` }}
 													onClick={(e) =>
 														onSelectItem(it.key, {
 															ctrl: e.ctrlKey || e.metaKey,
 															shift: e.shiftKey,
 														})
 													}
-													className={`flex cursor-pointer items-center justify-between gap-1.5 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
+													className={`flex cursor-pointer items-center justify-between gap-1 rounded-none px-1 py-0.5 text-[10px] transition-colors ${
 														isPrimary
 															? "border border-amber-400/70 bg-amber-500/20 text-amber-100 font-semibold"
 															: isSel
@@ -223,7 +223,7 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 														)}
 														<span className="truncate">{it.label}</span>
 													</div>
-													<span className="shrink-0 rounded bg-stone-900/90 px-1.5 py-0.2 font-mono text-[9px] text-stone-400">
+													<span className="shrink-0 rounded-none border border-stone-800 bg-stone-950 px-1 py-0 font-mono text-[8px] text-stone-400">
 														{it.typeLabel}
 													</span>
 												</div>
@@ -239,3 +239,4 @@ export const EditorHierarchyPanel: React.FC<EditorHierarchyPanelProps> = ({
 		</div>
 	);
 };
+

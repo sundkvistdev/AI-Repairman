@@ -4,7 +4,8 @@
 	:root {
 		--font-display: "Bricolage Grotesque", system-ui, sans-serif;
 		--font-sans: "Public Sans", system-ui, sans-serif;
-		--font-mono: "JetBrains Mono", monospace;
+		--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		--font-pixel: "Silkscreen", "Press Start 2P", "JetBrains Mono", ui-monospace, monospace;
 	}
 
 	body {
@@ -24,4 +25,33 @@
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
 	}
+}
+
+.studio-shell,
+.studio-shell * {
+	scrollbar-width: thin;
+	scrollbar-color: #3a4252 #0c0f15;
+}
+
+.studio-shell ::-webkit-scrollbar {
+	width: 5px;
+	height: 5px;
+}
+
+.studio-shell ::-webkit-scrollbar-track {
+	background: #0c0f15;
+}
+
+.studio-shell ::-webkit-scrollbar-thumb {
+	background: #333b4a;
+}
+
+.studio-shell ::-webkit-scrollbar-thumb:hover {
+	background: #525d73;
+}
+
+.font-pixel {
+	font-family: var(--font-pixel);
+	letter-spacing: 0.02em;
+	font-variant-numeric: tabular-nums;
 }

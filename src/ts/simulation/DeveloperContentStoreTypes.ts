@@ -1,4 +1,4 @@
-import { ElectricalCatalogTypes } from "./ElectricalCatalogTypes";
+import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { MissionCatalogTypes } from "./MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
@@ -19,6 +19,7 @@ export namespace DeveloperContentStoreTypes {
 		missions: Record<string, MissionCatalogTypes.MissionDefinition>;
 		routines?: Record<string, RoutineSystemTypes.SubroutineDefinition>;
 		bakedObjs?: Record<string, string>;
+		assets?: AssetLibraryTypes.AssetBundleSection;
 	}
 
 	export interface ExportSummary {
@@ -27,5 +28,9 @@ export namespace DeveloperContentStoreTypes {
 		missionCount: number;
 		routineCount: number;
 		bakedObjCount?: number;
+		textureAssetCount?: number;
+		materialAssetCount?: number;
+		meshAssetCount?: number;
+		soundAssetCount?: number;
 	}
 }

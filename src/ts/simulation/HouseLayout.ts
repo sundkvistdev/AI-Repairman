@@ -4,6 +4,7 @@ import { HouseLoader } from "./HouseLoader";
 import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { PartSubpartUtils } from "./PartSubpartUtils";
 import { RotationDegreesUtils } from "./RotationDegreesUtils";
+import { TerrainCore } from "../terrain/TerrainCore";
 
 export namespace HouseLayoutTypes {
 	export interface BoxCollider {
@@ -224,6 +225,19 @@ export const HouseLayout = {
 			}
 		}
 
+		const terrainH = TerrainCore.getHighestTerrainHeightAtWorld(
+			ACTIVE_HOUSE.geometry.terrains,
+			x,
+			z,
+		);
+		if (terrainH !== null) {
+			// Outside interior rooms/floors (where indoor floor sits at y=0), follow terrain elevation
+			const room = HouseLayout.getRoomAt({ x, y: Math.max(0.5, currentY + 0.5), z });
+			if (room === "exterior") {
+				return terrainH;
+			}
+		}
+
 		return 0;
 	},
 
@@ -258,6 +272,25 @@ export const HouseLayout = {
 			for (const pc of propCols) {
 				extra.push({ ...pc, enabled: true });
 			}
+		}
+
+		for (const tree of geo.trees ?? []) {
+			if (tree.colliderEnabled === false || tree.mode !== "local_mesh" || coveredSourceIds.has(tree.id)) {
+				continue;
+			}
+			const r = Math.max(0.15, (tree.trunkRadius || 0.22) * (tree.scale?.[0] ?? 1));
+			const h = Math.max(1.5, (tree.trunkHeight || 2.8) * (tree.scale?.[1] ?? 1));
+			extra.push({
+				id: `tree_col_${tree.id}`,
+				label: tree.label ?? tree.id,
+				minX: tree.pos[0] - r,
+				maxX: tree.pos[0] + r,
+				minY: tree.pos[1],
+				maxY: tree.pos[1] + h,
+				minZ: tree.pos[2] - r,
+				maxZ: tree.pos[2] + r,
+				enabled: true,
+			});
 		}
 
 		return extra.length > 0 ? [...baseColliders, ...extra] : baseColliders;

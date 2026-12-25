@@ -9,6 +9,7 @@ import { HouseGeometryEditor } from "./editor/HouseGeometryEditor";
 import { PartAssetEditor } from "./editor/PartAssetEditor";
 import { MissionEditorPanel } from "./editor/MissionEditorPanel";
 import { SubroutineEditorPanel } from "./editor/SubroutineEditorPanel";
+import { AssetLibraryPanel } from "./editor/AssetLibraryPanel";
 import {
 	Archive,
 	Building2,
@@ -16,6 +17,7 @@ import {
 	Cpu,
 	Database,
 	Download,
+	FolderOpen,
 	Keyboard,
 	Navigation,
 	Trash2,
@@ -47,7 +49,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	onClearCustomContent,
 	onClose,
 }) => {
-	const [workspace, setWorkspace] = useState<"house" | "navmesh" | "parts" | "missions" | "routines">("house");
+	const [workspace, setWorkspace] = useState<"house" | "navmesh" | "parts" | "assets" | "missions" | "routines">("house");
 	const [activeKeybindGroup, setActiveKeybindGroup] = useState(() => KeybindManager.getActiveGroupId());
 	const [idbStatus, setIdbStatus] = useState(() => IndexedDbContentStore.getStatus());
 	const [revision, setRevision] = useState(0);
@@ -138,8 +140,13 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			setRevision((r) => r + 1);
 			setResetKey((k) => k + 1);
 			onBundleImported?.();
+			const importedAssetsCount =
+				(res.importedTextures ?? 0) +
+				(res.importedMaterials ?? 0) +
+				(res.importedMeshAssets ?? 0) +
+				(res.importedSounds ?? 0);
 			setZipStatus(
-				`Imported ZIP: ${res.importedParts} parts, ${res.importedHouses} houses, ${res.importedMissions} missions, ${res.importedRoutines} routines, ${res.importedBakedObjs} OBJs.`,
+				`Imported ZIP: ${res.importedParts} parts, ${res.importedHouses} houses, ${res.importedMissions} missions, ${res.importedRoutines} routines, ${importedAssetsCount} assets, ${res.importedBakedObjs} OBJs.`,
 			);
 		} catch (err) {
 			setZipStatus(`ZIP import error: ${err instanceof Error ? err.message : "read error"}`);
@@ -151,47 +158,51 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	};
 
 	const kbStored = (idbStatus.storageBytesApprox / 1024).toFixed(1);
+	const assetCountTotal =
+		(summary.textureAssetCount ?? 0) +
+		(summary.materialAssetCount ?? 0) +
+		(summary.meshAssetCount ?? 0) +
+		(summary.soundAssetCount ?? 0);
 
 	return (
 		<div
 			data-testid="developer-editor-modal"
-			className="fixed inset-0 z-50 flex flex-col bg-[#0b0e13] text-stone-100"
+			className="studio-shell fixed inset-0 z-50 flex flex-col bg-[#0b0e13] text-stone-100"
 			role="dialog"
 			aria-modal="true"
 			aria-label="Developer Editor"
 		>
 			{/* Header Bar */}
-			<div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-stone-700 bg-[#121720] px-2.5 py-1">
-				<div className="flex flex-wrap items-center gap-2">
-					<div className="flex items-baseline gap-2">
-						<h2 className="text-xs font-extrabold tracking-tight text-stone-100">
-							Developer Studio
+			<div className="flex flex-wrap items-center justify-between gap-1 border-b border-stone-700 bg-[#121720] px-1.5 py-0.5">
+				<div className="flex flex-wrap items-center gap-1.5">
+					<div className="flex items-baseline gap-1.5">
+						<h2 className="font-pixel text-[11px] font-bold tracking-tight text-amber-300">
+							DEV STUDIO
 						</h2>
-						<span className="hidden 2xl:inline text-[10px] text-stone-400">
-							{summary.houseCount}H · {summary.partCount}P · {summary.missionCount}M ·{" "}
-							{summary.routineCount}R · {bakeTotals.bakedElements} OBJ ({bakeTotals.totalTris}t)
+						<span className="hidden 2xl:inline font-mono text-[9px] text-stone-400">
+							{summary.houseCount}H·{summary.partCount}P·{summary.missionCount}M·{summary.routineCount}R·{assetCountTotal}A·{bakeTotals.bakedElements} OBJ ({bakeTotals.totalTris}t)
 						</span>
 					</div>
 
-					<div className="flex flex-wrap items-center gap-1 border-l border-stone-700 pl-2">
+					<div className="flex flex-wrap items-center gap-0.5 border-l border-stone-700 pl-1.5">
 						<button
 							type="button"
 							data-testid="dev-tab-house"
 							onClick={() => setWorkspace("house")}
-							className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
 								workspace === "house"
 									? "bg-amber-500 text-stone-950"
 									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
 							}`}
 						>
 							<Building2 className="h-3 w-3" />
-							<span>House &amp; Props</span>
+							<span>House &amp; Terrain</span>
 						</button>
 						<button
 							type="button"
 							data-testid="dev-tab-navmesh"
 							onClick={() => setWorkspace("navmesh")}
-							className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
 								workspace === "navmesh"
 									? "bg-amber-500 text-stone-950"
 									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
@@ -204,20 +215,33 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 							type="button"
 							data-testid="dev-tab-parts"
 							onClick={() => setWorkspace("parts")}
-							className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
 								workspace === "parts"
 									? "bg-amber-500 text-stone-950"
 									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
 							}`}
 						>
 							<Cpu className="h-3 w-3" />
-							<span>Parts &amp; CSG</span>
+							<span>Parts &amp; Mesh</span>
+						</button>
+						<button
+							type="button"
+							data-testid="dev-tab-assets"
+							onClick={() => setWorkspace("assets")}
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+								workspace === "assets"
+									? "bg-amber-500 text-stone-950"
+									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+							}`}
+						>
+							<FolderOpen className="h-3 w-3" />
+							<span>Assets</span>
 						</button>
 						<button
 							type="button"
 							data-testid="dev-tab-missions"
 							onClick={() => setWorkspace("missions")}
-							className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
 								workspace === "missions"
 									? "bg-amber-500 text-stone-950"
 									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
@@ -230,7 +254,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 							type="button"
 							data-testid="dev-tab-routines"
 							onClick={() => setWorkspace("routines")}
-							className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold transition-colors ${
+							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
 								workspace === "routines"
 									? "bg-amber-500 text-stone-950"
 									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
@@ -242,19 +266,19 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 					</div>
 				</div>
 
-				<div className="flex flex-wrap items-center gap-1.5">
+				<div className="flex flex-wrap items-center gap-1">
 					<div
 						data-testid="dev-idb-status"
-						className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 font-mono text-[10px] text-emerald-200"
-						title={`IndexedDB storage (${summary.houseCount} Houses, ${summary.partCount} Parts, ${summary.missionCount} Missions, ${summary.routineCount} Routines, ${bakeTotals.bakedElements} Baked Meshes / ${bakeTotals.totalTris} tris)`}
+						className="inline-flex items-center gap-1 rounded-none border border-emerald-500/40 bg-emerald-950/50 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200"
+						title={`IndexedDB storage (${summary.houseCount} Houses, ${summary.partCount} Parts, ${summary.missionCount} Missions, ${summary.routineCount} Routines, ${assetCountTotal} Assets, ${bakeTotals.bakedElements} Baked Meshes)`}
 					>
 						<Database className="h-3 w-3 text-emerald-400" />
 						<span>
 							{idbStatus.supported
 								? idbStatus.hydrated
-									? `IDB · ${kbStored} KB`
+									? `IDB·${kbStored}KB`
 									: "IDB..."
-								: "Memory/LS"}
+								: "Mem/LS"}
 						</span>
 					</div>
 
@@ -262,12 +286,12 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						type="button"
 						data-testid="dev-export-zip-btn"
 						onClick={handleExportZip}
-						className="inline-flex items-center gap-1 rounded border border-indigo-500/50 bg-indigo-950/70 px-2 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-900"
-						title="Export custom parts, houses, missions, routines, and baked .obj meshes to ZIP"
+						className="inline-flex items-center gap-1 rounded-none border border-indigo-500/50 bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200 hover:bg-indigo-900"
+						title="Export custom parts, houses, missions, routines, assets, and baked .obj meshes to ZIP"
 					>
 						<Archive className="h-3 w-3" />
 						<Download className="h-3 w-3" />
-						<span>Export ZIP</span>
+						<span>ZIP</span>
 					</button>
 
 					<input
@@ -284,15 +308,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						type="button"
 						data-testid="dev-import-zip-btn"
 						onClick={() => zipInputRef.current?.click()}
-						className="inline-flex items-center gap-1 rounded border border-teal-500/50 bg-teal-950/70 px-2 py-1 text-[11px] font-semibold text-teal-200 hover:bg-teal-900"
+						className="inline-flex items-center gap-1 rounded-none border border-teal-500/50 bg-teal-950/70 px-1.5 py-0.5 text-[10px] font-bold text-teal-200 hover:bg-teal-900"
 						title="Import studio bundle archive (.zip)"
 					>
 						<Upload className="h-3 w-3" />
-						<span>Import ZIP</span>
+						<span>Import</span>
 					</button>
 
 					<div
-						className="hidden 2xl:inline-flex items-center gap-1 rounded border border-sky-500/40 bg-sky-950/50 px-2 py-0.5 font-mono text-[10px] text-sky-200"
+						className="hidden 2xl:inline-flex items-center gap-1 rounded-none border border-sky-500/40 bg-sky-950/50 px-1.5 py-0.5 font-mono text-[9px] text-sky-200"
 						title="Single active keybind group; open Settings [O] -> Keybinds to inspect layers & rebind"
 					>
 						<Keyboard className="h-3 w-3 text-sky-400" />
@@ -303,6 +327,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						summary.partCount > 0 ||
 						summary.missionCount > 0 ||
 						summary.routineCount > 0 ||
+						assetCountTotal > 0 ||
 						(summary.bakedObjCount ?? 0) > 0) && (
 						<button
 							type="button"
@@ -312,7 +337,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 								setResetKey((k) => k + 1);
 								setZipStatus("Cleared custom IndexedDB/local content.");
 							}}
-							className="inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-950/70 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900"
+							className="inline-flex items-center gap-1 rounded-none border border-rose-500/50 bg-rose-950/70 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-900"
 							title="Reset custom local edits"
 						>
 							<Trash2 className="h-3 w-3" />
@@ -323,7 +348,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						type="button"
 						data-testid="dev-editor-close"
 						onClick={onClose}
-						className="inline-flex items-center gap-1 rounded border border-stone-600 bg-stone-800 px-2.5 py-1 text-[11px] font-semibold text-stone-100 hover:bg-stone-700"
+						className="inline-flex items-center gap-1 rounded-none border border-stone-600 bg-stone-800 px-2 py-0.5 text-[10px] font-bold text-stone-100 hover:bg-stone-700"
 					>
 						<X className="h-3.5 w-3.5" />
 						<span>Close [Esc]</span>
@@ -334,13 +359,13 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			{zipStatus && (
 				<div
 					data-testid="dev-zip-status"
-					className="flex items-center justify-between border-b border-indigo-500/40 bg-indigo-950/60 px-3 py-1 text-[11px] text-indigo-100"
+					className="flex items-center justify-between border-b border-indigo-500/40 bg-indigo-950/60 px-2 py-0.5 text-[10px] text-indigo-100"
 				>
 					<span>{zipStatus}</span>
 					<button
 						type="button"
 						onClick={() => setZipStatus(null)}
-						className="rounded px-1.5 py-0.5 text-[10px] text-indigo-300 hover:bg-indigo-900"
+						className="rounded-none px-1 py-0.5 text-[9px] text-indigo-300 hover:bg-indigo-900"
 					>
 						Dismiss
 					</button>
@@ -348,7 +373,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			)}
 
 			{/* Active Workspace */}
-			<div className="min-h-0 flex-1 p-1.5">
+			<div className="min-h-0 flex-1 p-1">
 				{(workspace === "house" || workspace === "navmesh") && (
 					<HouseGeometryEditor
 						key={`house_${resetKey}`}
@@ -366,6 +391,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						onPartSaved={(id) => {
 							setRevision((r) => r + 1);
 							onPartSaved(id);
+						}}
+					/>
+				)}
+				{workspace === "assets" && (
+					<AssetLibraryPanel
+						key={`assets_${resetKey}`}
+						onAssetsChanged={() => {
+							setRevision((r) => r + 1);
+							onBundleImported?.();
 						}}
 					/>
 				)}

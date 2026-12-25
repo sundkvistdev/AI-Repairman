@@ -2,6 +2,8 @@
 	"id": "interact_street_light",
 	"name": "Street Lamp Service Switch",
 	"description": "Toggles the exterior cast-iron street lamp mantle and point illumination.",
+	"contextMode": "part_local",
+	"contextPartId": "street_light",
 	"steps": [
 		{
 			"type": "toggle_signal",
@@ -9,7 +11,7 @@
 		},
 		{
 			"type": "play_sound",
-			"soundId": "click"
+			"soundId": "switch_on"
 		},
 		{
 			"type": "if",
@@ -19,7 +21,7 @@
 			"thenSteps": [
 				{
 					"type": "set_subpart_signal",
-					"targetId": "prop_street_light",
+					"targetId": "@self",
 					"signal": "street_light_on",
 					"value": true
 				},
@@ -32,7 +34,7 @@
 			"elseSteps": [
 				{
 					"type": "set_subpart_signal",
-					"targetId": "prop_street_light",
+					"targetId": "@self",
 					"signal": "street_light_on",
 					"value": false
 				},

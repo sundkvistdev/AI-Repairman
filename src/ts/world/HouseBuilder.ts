@@ -4,6 +4,7 @@ import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { FixtureMeshes, PropVisualHandle } from "./FixtureMeshes";
 import { HouseMaterialPalette } from "./HouseMaterials";
+import { SkyboxRuntimeHandle, TerrainRuntimeEntry, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
 
 export interface HouseBuildResult {
 	root: THREE.Group;
@@ -12,6 +13,9 @@ export interface HouseBuildResult {
 	slotRings: Map<string, THREE.Mesh>;
 	frontDoorPivot: THREE.Group;
 	propHandles: PropVisualHandle[];
+	billboardObjects: THREE.Object3D[];
+	terrainEntries: TerrainRuntimeEntry[];
+	skyboxHandle: SkyboxRuntimeHandle | null;
 }
 
 function getPaletteMat(palette: HouseMaterialPalette, name: string): THREE.Material {
@@ -150,34 +154,58 @@ export const HouseBuilder = {
 		const surfaceMeshes: THREE.Mesh[] = [];
 		const interactableHouseMeshes: THREE.Object3D[] = [];
 		const propHandles: PropVisualHandle[] = [];
+		const billboardObjects: THREE.Object3D[] = [];
+		const terrainEntries: TerrainRuntimeEntry[] = [];
 		const slotRings = new Map<string, THREE.Mesh>();
 		const bundle = bundleOverride ?? HouseLayout.getHouseBundle();
 		const geo = bundle.geometry;
 
-		// 1. Exterior Night Lawn & Porch Path (Trees, streetlight & props are real modular parts in geo.props)
-		const lawnFront = new THREE.Mesh(new THREE.PlaneGeometry(60, 26), palette.nightLawn);
-		lawnFront.rotation.x = -Math.PI / 2;
-		lawnFront.position.set(0, -0.05, 16.0);
-		lawnFront.receiveShadow = true;
-		root.add(lawnFront);
+		// 0. Resizable Skybox (when configured or enabled)
+		const skyboxHandle = geo.skybox ? TerrainVegetationBuilder.buildSkybox(geo.skybox) : null;
+		if (skyboxHandle) {
+			root.add(skyboxHandle.mesh);
+		}
 
-		const lawnWest = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
-		lawnWest.rotation.x = -Math.PI / 2;
-		lawnWest.position.set(-15.5, -0.05, -14.0);
-		lawnWest.receiveShadow = true;
-		root.add(lawnWest);
+		// 1. Deformable Terrains or Legacy Exterior Night Lawn & Porch Path
+		if (geo.terrains && geo.terrains.length > 0) {
+			geo.terrains.forEach((terrain, idx) => {
+				const entry = TerrainVegetationBuilder.buildTerrainEntry(
+					terrain,
+					idx,
+					palette,
+					Boolean(terrain.mount),
+				);
+				terrainEntries.push(entry);
+				root.add(entry.mesh);
+				if (terrain.mount) {
+					surfaceMeshes.push(entry.mesh);
+				}
+			});
+		} else {
+			const lawnFront = new THREE.Mesh(new THREE.PlaneGeometry(60, 26), palette.nightLawn);
+			lawnFront.rotation.x = -Math.PI / 2;
+			lawnFront.position.set(0, -0.05, 16.0);
+			lawnFront.receiveShadow = true;
+			root.add(lawnFront);
 
-		const lawnEast = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
-		lawnEast.rotation.x = -Math.PI / 2;
-		lawnEast.position.set(15.5, -0.05, -14.0);
-		lawnEast.receiveShadow = true;
-		root.add(lawnEast);
+			const lawnWest = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
+			lawnWest.rotation.x = -Math.PI / 2;
+			lawnWest.position.set(-15.5, -0.05, -14.0);
+			lawnWest.receiveShadow = true;
+			root.add(lawnWest);
 
-		const lawnBack = new THREE.Mesh(new THREE.PlaneGeometry(14, 20), palette.nightLawn);
-		lawnBack.rotation.x = -Math.PI / 2;
-		lawnBack.position.set(0, -0.05, -17.5);
-		lawnBack.receiveShadow = true;
-		root.add(lawnBack);
+			const lawnEast = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
+			lawnEast.rotation.x = -Math.PI / 2;
+			lawnEast.position.set(15.5, -0.05, -14.0);
+			lawnEast.receiveShadow = true;
+			root.add(lawnEast);
+
+			const lawnBack = new THREE.Mesh(new THREE.PlaneGeometry(14, 20), palette.nightLawn);
+			lawnBack.rotation.x = -Math.PI / 2;
+			lawnBack.position.set(0, -0.05, -17.5);
+			lawnBack.receiveShadow = true;
+			root.add(lawnBack);
+		}
 
 		const stonePath = new THREE.Mesh(
 			new THREE.BoxGeometry(2.2, 0.04, 7.5),
@@ -186,6 +214,27 @@ export const HouseBuilder = {
 		stonePath.position.set(0, -0.02, 10.8);
 		stonePath.receiveShadow = true;
 		root.add(stonePath);
+
+		// 1b. Vegetation Clusters (Billboards & Preferred Crossed Planes)
+		(geo.vegetations ?? []).forEach((veg, idx) => {
+			const vegObj = TerrainVegetationBuilder.buildVegetation(veg, idx, geo.terrains, billboardObjects);
+			root.add(vegObj);
+		});
+
+		// 1c. Distant Crossed-Plane Trees & Local Detailed Mesh Trees
+		(geo.trees ?? []).forEach((tree, idx) => {
+			const treeGroup = TerrainVegetationBuilder.buildTree(tree, idx, palette);
+			root.add(treeGroup);
+		});
+
+		// 1d. Exterior / Interior / Combined Building Meshes
+		(geo.buildingMeshes ?? []).forEach((bm, idx) => {
+			const bmMesh = TerrainVegetationBuilder.buildBuildingMesh(bm, idx, palette);
+			root.add(bmMesh);
+			if (bm.mount) {
+				surfaceMeshes.push(bmMesh);
+			}
+		});
 
 		(geo.props ?? []).forEach((prop, index) => {
 			const handle = FixtureMeshes.buildPropVisual(prop, palette, allowPropLights, index);
@@ -422,6 +471,16 @@ export const HouseBuilder = {
 			slotRings.set(slot.id, ring);
 		}
 
-		return { root, surfaceMeshes, interactableHouseMeshes, slotRings, frontDoorPivot, propHandles };
+		return {
+			root,
+			surfaceMeshes,
+			interactableHouseMeshes,
+			slotRings,
+			frontDoorPivot,
+			propHandles,
+			billboardObjects,
+			terrainEntries,
+			skyboxHandle,
+		};
 	},
 };

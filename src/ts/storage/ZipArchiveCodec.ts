@@ -1,4 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { AssetLibrary } from "../assets/AssetLibrary";
+import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { DeveloperContentStoreTypes } from "../simulation/DeveloperContentStoreTypes";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { MissionCatalogTypes } from "../simulation/MissionCatalogTypes";
@@ -16,6 +18,7 @@ export const ZipArchiveCodec = {
 			...(bundle.bakedObjs ?? {}),
 			...extraBakedObjs,
 		};
+		const assets = AssetLibrary.normalizeAssetSection(bundle.assets);
 
 		const manifest: ZipArchiveCodecTypes.BundleZipManifest = {
 			format: "ghr_studio_bundle_v1",
@@ -25,6 +28,10 @@ export const ZipArchiveCodec = {
 			missions: Object.keys(bundle.missions ?? {}).length,
 			routines: Object.keys(bundle.routines ?? {}).length,
 			bakedObjs: Object.keys(allBakedObjs).length,
+			textures: Object.keys(assets.textures).length,
+			materials: Object.keys(assets.materials).length,
+			meshes: Object.keys(assets.meshes).length,
+			sounds: Object.keys(assets.sounds).length,
 		};
 		entries["manifest.json"] = strToU8(JSON.stringify(manifest, null, "\t") + "\n");
 
@@ -51,6 +58,22 @@ export const ZipArchiveCodec = {
 			entries[`meshes/${cleanName}`] = strToU8(objText);
 		}
 
+		for (const [texId, tex] of Object.entries(assets.textures)) {
+			entries[`assets/textures/${texId}.texture.json`] = strToU8(JSON.stringify(tex, null, "\t") + "\n");
+		}
+
+		for (const [matId, mat] of Object.entries(assets.materials)) {
+			entries[`assets/materials/${matId}.material.json`] = strToU8(JSON.stringify(mat, null, "\t") + "\n");
+		}
+
+		for (const [meshId, meshAsset] of Object.entries(assets.meshes)) {
+			entries[`assets/meshes/${meshId}.mesh.json`] = strToU8(JSON.stringify(meshAsset, null, "\t") + "\n");
+		}
+
+		for (const [soundId, soundAsset] of Object.entries(assets.sounds)) {
+			entries[`assets/sounds/${soundId}.sound.json`] = strToU8(JSON.stringify(soundAsset, null, "\t") + "\n");
+		}
+
 		return zipSync(entries, { level: 6 });
 	},
 
@@ -68,15 +91,21 @@ export const ZipArchiveCodec = {
 					missions: {},
 					routines: {},
 					bakedObjs: {},
+					assets: AssetLibrary.createEmptyAssetSection(),
 			  };
 		if (!out.routines) out.routines = {};
 		if (!out.bakedObjs) out.bakedObjs = {};
+		out.assets = AssetLibrary.normalizeAssetSection(out.assets);
 
 		let importedParts = 0;
 		let importedHouses = 0;
 		let importedMissions = 0;
 		let importedRoutines = 0;
 		let importedBakedObjs = 0;
+		let importedTextures = 0;
+		let importedMaterials = 0;
+		let importedMeshAssets = 0;
+		let importedSounds = 0;
 
 		try {
 			const unpacked = unzipSync(zipBytes);
@@ -142,6 +171,30 @@ export const ZipArchiveCodec = {
 						out.routines[routine.id] = { ...routine, isCustom: true };
 						importedRoutines++;
 					}
+				} else if (cleanPath.startsWith("assets/textures/")) {
+					const tex = parsed as AssetLibraryTypes.TextureAssetDef;
+					if (tex?.id) {
+						out.assets.textures[tex.id] = { ...tex, isCustom: true };
+						importedTextures++;
+					}
+				} else if (cleanPath.startsWith("assets/materials/")) {
+					const mat = parsed as AssetLibraryTypes.MaterialAssetDef;
+					if (mat?.id) {
+						out.assets.materials[mat.id] = { ...mat, isCustom: true };
+						importedMaterials++;
+					}
+				} else if (cleanPath.startsWith("assets/meshes/")) {
+					const meshAsset = parsed as AssetLibraryTypes.MeshAssetDef;
+					if (meshAsset?.id) {
+						out.assets.meshes[meshAsset.id] = { ...meshAsset, isCustom: true };
+						importedMeshAssets++;
+					}
+				} else if (cleanPath.startsWith("assets/sounds/")) {
+					const soundAsset = parsed as AssetLibraryTypes.SoundAssetDef;
+					if (soundAsset?.id) {
+						out.assets.sounds[soundAsset.id] = { ...soundAsset, isCustom: true };
+						importedSounds++;
+					}
 				}
 			}
 
@@ -183,6 +236,10 @@ export const ZipArchiveCodec = {
 				importedMissions,
 				importedRoutines,
 				importedBakedObjs,
+				importedTextures,
+				importedMaterials,
+				importedMeshAssets,
+				importedSounds,
 				warnings,
 			};
 		} catch (err) {
@@ -195,6 +252,10 @@ export const ZipArchiveCodec = {
 				importedMissions,
 				importedRoutines,
 				importedBakedObjs,
+				importedTextures,
+				importedMaterials,
+				importedMeshAssets,
+				importedSounds,
 				warnings,
 			};
 		}

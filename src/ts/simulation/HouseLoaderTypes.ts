@@ -1,5 +1,6 @@
 import { ElectricalCatalogTypes } from "./ElectricalCatalogTypes";
 import { EditorCoreTypes } from "../editor/EditorCoreTypes";
+import { TerrainCoreTypes } from "../terrain/TerrainCoreTypes";
 
 export namespace HouseLoaderTypes {
 	export interface InteractableComponentDef {
@@ -226,6 +227,11 @@ export namespace HouseLoaderTypes {
 		furnishings: HouseBoxElement[];
 		props?: HousePropPlacementDef[];
 		colliders: HouseColliderDef[];
+		terrains?: TerrainCoreTypes.TerrainDef[];
+		vegetations?: TerrainCoreTypes.VegetationDef[];
+		trees?: TerrainCoreTypes.TreeDef[];
+		buildingMeshes?: TerrainCoreTypes.BuildingMeshDef[];
+		skybox?: TerrainCoreTypes.SkyboxDef;
 	}
 
 	export interface LoadedHouseBundle {
