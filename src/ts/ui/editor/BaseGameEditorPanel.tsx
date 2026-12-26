@@ -1,20 +1,55 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { BaseGameOverrides } from "../../simulation/BaseGameOverrides";
 import { BaseGameOverridesTypes } from "../../simulation/BaseGameOverridesTypes";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { ComboAutocomplete, CompactSection } from "./EditorUiPrimitives";
 import { Download, RotateCcw, Save, Sliders, Upload } from "lucide-react";
 
 export interface BaseGameEditorPanelProps {
+	history?: EditorHistoryManager;
 	onOverridesSaved?: () => void;
 }
 
 export const BaseGameEditorPanel: React.FC<BaseGameEditorPanelProps> = ({
+	history,
 	onOverridesSaved,
 }) => {
-	const [draft, setDraft] = useState<BaseGameOverridesTypes.BaseGameOverrideConfig>(() =>
+	const [draft, setDraftRaw] = useState<BaseGameOverridesTypes.BaseGameOverrideConfig>(() =>
 		DeveloperContentStore.getEffectiveBaseGameOverrides(),
+	);
+	const draftRef = useRef(draft);
+	draftRef.current = draft;
+	const historyRef = useRef(history);
+	historyRef.current = history;
+	const setDraft = useCallback(
+		(updater: React.SetStateAction<BaseGameOverridesTypes.BaseGameOverrideConfig>) => {
+			const prev = draftRef.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			draftRef.current = next;
+			setDraftRaw(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const before = prev;
+				const after = next;
+				h.push({
+					tab: "baseGameEditor",
+					label: "Edit Base Game Override",
+					mergeKey: "baseGameEditor:draft",
+					undo: () => {
+						draftRef.current = before;
+						setDraftRaw(before);
+					},
+					redo: () => {
+						draftRef.current = after;
+						setDraftRaw(after);
+					},
+				});
+			}
+		},
+		[],
 	);
 	const [statusMsg, setStatusMsg] = useState<string>(
 		"Override base-game starting economy, mains voltage, lighting/skybox defaults, materials, and audio refs.",

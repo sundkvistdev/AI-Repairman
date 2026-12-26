@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { MissionCatalog } from "../../simulation/MissionCatalog";
 import { MissionCatalogTypes } from "../../simulation/MissionCatalogTypes";
 import { HouseLoader } from "../../simulation/HouseLoader";
@@ -6,15 +6,18 @@ import { ElectricalCatalog } from "../../simulation/ElectricalCatalog";
 import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
 import { Download, Play, Plus, Save, Trash2 } from "lucide-react";
 
 export interface MissionEditorPanelProps {
+	history?: EditorHistoryManager;
 	onMissionSaved: (missionId: string) => void;
 	onPlaytestMission: (missionId: string) => void;
 }
 
 export const MissionEditorPanel: React.FC<MissionEditorPanelProps> = ({
+	history,
 	onMissionSaved,
 	onPlaytestMission,
 }) => {
@@ -22,8 +25,40 @@ export const MissionEditorPanel: React.FC<MissionEditorPanelProps> = ({
 		MissionCatalog.getAll(),
 	);
 	const houseIds = useMemo(() => HouseLoader.listHouseIds(), []);
-	const [mission, setMission] = useState<MissionCatalogTypes.MissionDefinition>(() =>
+	const [mission, setMissionRaw] = useState<MissionCatalogTypes.MissionDefinition>(() =>
 		structuredClone(MissionCatalog.getAll()[0]),
+	);
+	const missionRef = useRef(mission);
+	missionRef.current = mission;
+	const historyRef = useRef(history);
+	historyRef.current = history;
+	const setMission = useCallback(
+		(updater: React.SetStateAction<MissionCatalogTypes.MissionDefinition>) => {
+			const prev = missionRef.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			missionRef.current = next;
+			setMissionRaw(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const before = prev;
+				const after = next;
+				h.push({
+					tab: "missions",
+					label: `Edit Mission (${after.missionId})`,
+					mergeKey: `missions:${before.missionId}`,
+					undo: () => {
+						missionRef.current = before;
+						setMissionRaw(before);
+					},
+					redo: () => {
+						missionRef.current = after;
+						setMissionRaw(after);
+					},
+				});
+			}
+		},
+		[],
 	);
 	const [statusMsg, setStatusMsg] = useState<string>("Edit or create missions and launch directly into playtest.");
 	const [exportJson, setExportJson] = useState<string | null>(null);

@@ -25,6 +25,7 @@ export namespace PartSubpartEngineTypes {
 		flipAxis: "x" | "y" | "z";
 		maxAngleRad: number;
 		signalBindingOut: string;
+		subpartIdPath?: string;
 	}
 
 	export interface IndicatorSubpartHandle {
@@ -32,9 +33,11 @@ export namespace PartSubpartEngineTypes {
 		lensMat: THREE.MeshStandardMaterial;
 		offColor: THREE.Color;
 		onColor: THREE.Color;
+		domeOpacity: number;
 		emissiveIntensity: number;
 		thresholdV: number;
 		signalBindingIn: string;
+		subpartIdPath?: string;
 		microPointLight?: THREE.PointLight | null;
 	}
 
@@ -53,6 +56,7 @@ export namespace PartSubpartEngineTypes {
 		flareEnabledRequested: boolean;
 		flareSize: number;
 		signalBindingIn: string;
+		subpartIdPath?: string;
 		worldPosition: THREE.Vector3;
 	}
 

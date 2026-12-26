@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { AssetLibrary } from "../../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../../assets/AssetLibraryTypes";
 import { MediaCompression } from "../../assets/MediaCompression";
 import { MediaCompressionTypes } from "../../assets/MediaCompressionTypes";
 import { SoundEngine } from "../../audio/SoundEngine";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { EditorSettings } from "../../editor/EditorSettings";
 import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { MeshModelerTypes } from "../../modeling/MeshModelerTypes";
@@ -17,6 +18,7 @@ import { TexturePainterPanel } from "./TexturePainterPanel";
 import { Box, Brush, Download, Image, Layers, Music, Play, Plus, Save, Shrink, Trash2, Upload } from "lucide-react";
 
 export interface AssetLibraryPanelProps {
+	history?: EditorHistoryManager;
 	onAssetsChanged?: () => void;
 }
 
@@ -44,13 +46,15 @@ function downloadTextFile(filename: string, content: string, mime = "application
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsChanged }) => {
+export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ history, onAssetsChanged }) => {
 	const [subTab, setSubTab] = useState<AssetSubTab>("textures");
 	const [textureInspectorView, setTextureInspectorView] = useState<"studio" | "props">("studio");
 	const [revision, setRevision] = useState(0);
 	const [statusMsg, setStatusMsg] = useState<string | null>(null);
 	const [search, setSearch] = useState("");
 	const soundEngineRef = useRef<SoundEngine | null>(null);
+	const historyRef = useRef(history);
+	historyRef.current = history;
 
 	const textureUploadRef = useRef<HTMLInputElement | null>(null);
 	const objUploadRef = useRef<HTMLInputElement | null>(null);
@@ -77,24 +81,86 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 	}, [revision]);
 
 	const [selectedTexId, setSelectedTexId] = useState<string>(textures[0]?.id ?? "tex_grass");
-	const [texDraft, setTexDraft] = useState<AssetLibraryTypes.TextureAssetDef>(
+	const [texDraft, setTexDraftRaw] = useState<AssetLibraryTypes.TextureAssetDef>(
 		() => structuredClone(textures[0] ?? AssetLibrary.getBuiltinTextures().tex_grass),
 	);
+	const texDraftRef = useRef(texDraft);
+	texDraftRef.current = texDraft;
 
 	const [selectedMatId, setSelectedMatId] = useState<string>(materials[0]?.id ?? "mat_grass_terrain");
-	const [matDraft, setMatDraft] = useState<AssetLibraryTypes.MaterialAssetDef>(
+	const [matDraft, setMatDraftRaw] = useState<AssetLibraryTypes.MaterialAssetDef>(
 		() => structuredClone(materials[0] ?? AssetLibrary.getBuiltinMaterials().mat_grass_terrain),
 	);
+	const matDraftRef = useRef(matDraft);
+	matDraftRef.current = matDraft;
 
 	const [selectedMeshId, setSelectedMeshId] = useState<string>(meshes[0]?.id ?? "mesh_cube");
-	const [meshDraft, setMeshDraft] = useState<AssetLibraryTypes.MeshAssetDef>(
+	const [meshDraft, setMeshDraftRaw] = useState<AssetLibraryTypes.MeshAssetDef>(
 		() => structuredClone(meshes[0] ?? AssetLibrary.getBuiltinMeshes().mesh_cube),
 	);
+	const meshDraftRef = useRef(meshDraft);
+	meshDraftRef.current = meshDraft;
 	const [shellGapPadding, setShellGapPadding] = useState<number>(0.14);
 
 	const [selectedSoundId, setSelectedSoundId] = useState<string>(sounds[0]?.id ?? "switch_on");
-	const [soundDraft, setSoundDraft] = useState<AssetLibraryTypes.SoundAssetDef>(
+	const [soundDraft, setSoundDraftRaw] = useState<AssetLibraryTypes.SoundAssetDef>(
 		() => structuredClone(sounds[0] ?? AssetLibrary.getBuiltinSounds().switch_on),
+	);
+	const soundDraftRef = useRef(soundDraft);
+	soundDraftRef.current = soundDraft;
+
+	const trackAssetDraft = useCallback(
+		<T extends { id: string }>(
+			ref: React.MutableRefObject<T>,
+			setter: React.Dispatch<React.SetStateAction<T>>,
+			updater: React.SetStateAction<T>,
+			kindLabel: string,
+		) => {
+			const prev = ref.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			ref.current = next;
+			setter(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const before = prev;
+				const after = next;
+				h.push({
+					tab: "assets",
+					label: `Edit ${kindLabel} (${after.id})`,
+					mergeKey: `assets:${kindLabel}:${before.id}`,
+					undo: () => {
+						ref.current = before;
+						setter(before);
+					},
+					redo: () => {
+						ref.current = after;
+						setter(after);
+					},
+				});
+			}
+		},
+		[],
+	);
+	const setTexDraft = useCallback(
+		(u: React.SetStateAction<AssetLibraryTypes.TextureAssetDef>) =>
+			trackAssetDraft(texDraftRef, setTexDraftRaw, u, "Texture"),
+		[trackAssetDraft],
+	);
+	const setMatDraft = useCallback(
+		(u: React.SetStateAction<AssetLibraryTypes.MaterialAssetDef>) =>
+			trackAssetDraft(matDraftRef, setMatDraftRaw, u, "Material"),
+		[trackAssetDraft],
+	);
+	const setMeshDraft = useCallback(
+		(u: React.SetStateAction<AssetLibraryTypes.MeshAssetDef>) =>
+			trackAssetDraft(meshDraftRef, setMeshDraftRaw, u, "Mesh"),
+		[trackAssetDraft],
+	);
+	const setSoundDraft = useCallback(
+		(u: React.SetStateAction<AssetLibraryTypes.SoundAssetDef>) =>
+			trackAssetDraft(soundDraftRef, setSoundDraftRaw, u, "Sound"),
+		[trackAssetDraft],
 	);
 
 	// Compression & OBJ Import Correction State

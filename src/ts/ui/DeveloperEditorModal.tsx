@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import { ElectricalCatalog } from "../simulation/ElectricalCatalog";
 import { IndexedDbContentStore } from "../storage/IndexedDbContentStore";
+import { RuntimeZipPackageTypes } from "../storage/RuntimeZipPackageTypes";
 import { ZipArchiveCodec } from "../storage/ZipArchiveCodec";
 import { KeybindManager } from "../input/KeybindManager";
+import { EditorHistoryManager } from "../editor/EditorHistoryManager";
 import { EditorSettings } from "../editor/EditorSettings";
 import { EditorSettingsTypes } from "../editor/EditorSettingsTypes";
+import { BitmapPixelFont } from "./BitmapPixelFont";
 import { HouseGeometryEditor } from "./editor/HouseGeometryEditor";
 import { PartAssetEditor } from "./editor/PartAssetEditor";
 import { MissionEditorPanel } from "./editor/MissionEditorPanel";
@@ -22,12 +25,15 @@ import {
 	Database,
 	Download,
 	FolderOpen,
+	History,
 	Keyboard,
 	Map as MapIcon,
 	MousePointer,
 	Move,
 	Mountain,
 	Navigation,
+	Package,
+	Redo2,
 	RotateCw,
 	Scale,
 	Scissors,
@@ -35,6 +41,7 @@ import {
 	Sliders,
 	Sparkles,
 	Trash2,
+	Undo2,
 	Upload,
 	Workflow,
 	X,
@@ -150,8 +157,39 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	const [idbStatus, setIdbStatus] = useState(() => IndexedDbContentStore.getStatus());
 	const [revision, setRevision] = useState(0);
 	const [resetKey, setResetKey] = useState(0);
+	const [exportMode, setExportMode] = useState<RuntimeZipPackageTypes.ModPackageType>("addon");
+	const [showHistoryStack, setShowHistoryStack] = useState<boolean>(false);
 	const [zipStatus, setZipStatus] = useState<{ text: string; isWarn?: boolean } | null>(null);
 	const zipInputRef = useRef<HTMLInputElement | null>(null);
+
+	const historyManager = useMemo(() => new EditorHistoryManager(120, 450), []);
+	const [historySnapshot, setHistorySnapshot] = useState(() => historyManager.getSnapshot());
+	const workspaceRef = useRef<StudioWorkspace>(workspace);
+	workspaceRef.current = workspace;
+
+	useEffect(() => {
+		return historyManager.subscribe(setHistorySnapshot);
+	}, [historyManager]);
+
+	useEffect(() => {
+		if (editorSettings.useBitmapPixelFont) {
+			BitmapPixelFont.ensureInstalled();
+		}
+	}, [editorSettings.useBitmapPixelFont]);
+
+	const handleGlobalUndo = useCallback(() => {
+		const entry = historyManager.undo();
+		if (entry && entry.tab !== workspaceRef.current) {
+			setWorkspace(entry.tab);
+		}
+	}, [historyManager]);
+
+	const handleGlobalRedo = useCallback(() => {
+		const entry = historyManager.redo();
+		if (entry && entry.tab !== workspaceRef.current) {
+			setWorkspace(entry.tab);
+		}
+	}, [historyManager]);
 
 	const summary = useMemo(() => {
 		void revision;
@@ -192,18 +230,35 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 		});
 	}, []);
 
-	// F10 toggles Editor Settings overlay inside Studio
+	// F10 toggles Editor Settings & Global Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y Undo/Redo
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "F10") {
 				e.preventDefault();
 				e.stopPropagation();
 				setShowEditorSettings((v) => !v);
+				return;
+			}
+			const mod = e.ctrlKey || e.metaKey;
+			if (!mod || e.altKey) return;
+			const k = e.key.toLowerCase();
+			if (k === "z" && !e.shiftKey) {
+				if (historyManager.canUndo()) {
+					e.preventDefault();
+					e.stopPropagation();
+					handleGlobalUndo();
+				}
+			} else if ((k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey)) {
+				if (historyManager.canRedo()) {
+					e.preventDefault();
+					e.stopPropagation();
+					handleGlobalRedo();
+				}
 			}
 		};
 		window.addEventListener("keydown", onKeyDown, true);
 		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, []);
+	}, [historyManager, handleGlobalUndo, handleGlobalRedo]);
 
 	useEffect(() => {
 		if (workspace === "missions" || workspace === "routines") {
@@ -228,28 +283,59 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 		setToolSeq((s) => s + 1);
 	};
 
+	const triggerZipDownload = (bytes: Uint8Array, filename: string) => {
+		const copy = new Uint8Array(bytes.byteLength);
+		copy.set(bytes);
+		const blob = new Blob([copy], { type: "application/zip" });
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement("a");
+		link.href = url;
+		link.download = filename;
+		document.body.appendChild(link);
+		link.click();
+		document.body.removeChild(link);
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+	};
+
 	const handleExportZip = () => {
 		try {
 			const bundle = DeveloperContentStore.loadBundle();
 			const bakedObjs = ElectricalCatalog.exportAllBakedObjs();
-			const bytes = ZipArchiveCodec.exportBundleToZipBytes(bundle, bakedObjs);
-			const copy = new Uint8Array(bytes.byteLength);
-			copy.set(bytes);
-			const blob = new Blob([copy], { type: "application/zip" });
-			const url = URL.createObjectURL(blob);
-			const link = document.createElement("a");
-			link.href = url;
-			link.download = `grandma-studio-bundle-${new Date().toISOString().slice(0, 10)}.zip`;
-			document.body.appendChild(link);
-			link.click();
-			document.body.removeChild(link);
-			window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+			const bytes = ZipArchiveCodec.exportBundleToZipBytes(bundle, bakedObjs, {
+				packageType: exportMode,
+			});
+			triggerZipDownload(
+				bytes,
+				`grandma-studio-${exportMode}-${new Date().toISOString().slice(0, 10)}.zip`,
+			);
 			setZipStatus({
-				text: `Exported ZIP (${Object.keys(bakedObjs).length} baked OBJs, ${summary.partCount} parts, ${summary.houseCount} maps, ${summary.routineCount} routines).`,
+				text: `Exported [${exportMode}] ZIP (${Object.keys(bakedObjs).length} baked OBJs, ${summary.partCount} parts, ${summary.houseCount} maps, ${summary.routineCount} routines).`,
 			});
 		} catch (err) {
 			setZipStatus({
 				text: `ZIP export failed: ${err instanceof Error ? err.message : "unknown error"}`,
+				isWarn: true,
+			});
+		}
+	};
+
+	const handleExportCorePackZip = () => {
+		try {
+			const bundle = DeveloperContentStore.loadBundle();
+			const bakedObjs = ElectricalCatalog.exportAllBakedObjs();
+			const bytes = ZipArchiveCodec.exportCoreBundleToZipBytes(bundle, bakedObjs, {
+				packageType: exportMode,
+			});
+			triggerZipDownload(
+				bytes,
+				`grandma-core-pack-${exportMode}-${new Date().toISOString().slice(0, 10)}.zip`,
+			);
+			setZipStatus({
+				text: `Exported Full Core Asset Pack [${exportMode}] ZIP (${bakeTotals.partCount} parts, builtins + custom assets, overrides & baked OBJs).`,
+			});
+		} catch (err) {
+			setZipStatus({
+				text: `Core Pack ZIP export failed: ${err instanceof Error ? err.message : "unknown error"}`,
 				isWarn: true,
 			});
 		}
@@ -313,7 +399,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	return (
 		<div
 			data-testid="developer-editor-modal"
-			className="studio-shell fixed inset-0 z-50 flex flex-col bg-[#0b0e13] text-stone-100"
+			className={`studio-shell fixed inset-0 z-50 flex flex-col bg-[#0b0e13] text-stone-100 ${
+				editorSettings.useBitmapPixelFont ? "studio-bitmap-font" : ""
+			}`}
+			style={
+				{
+					"--studio-ui-scale": String(editorSettings.uiScale),
+					zoom: editorSettings.uiScale,
+				} as React.CSSProperties
+			}
 			role="dialog"
 			aria-modal="true"
 			aria-label="Developer Editor"
@@ -361,6 +455,99 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 				</div>
 
 				<div className="flex flex-wrap items-center gap-1">
+					{/* Global Undo / Redo / Action Stack */}
+					<div className="relative flex items-center gap-0.5 border-r border-stone-700 pr-1">
+						<button
+							type="button"
+							data-testid="dev-undo-btn"
+							disabled={!historySnapshot.canUndo}
+							onClick={handleGlobalUndo}
+							title={historySnapshot.undoLabel ? `Undo: ${historySnapshot.undoLabel} (Ctrl+Z)` : "Nothing to undo"}
+							className="inline-flex items-center gap-0.5 rounded-none border border-stone-600 bg-stone-800 px-1 py-0.5 text-[10px] font-bold text-stone-200 hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-40"
+						>
+							<Undo2 className="h-3 w-3" />
+							<span className="hidden xl:inline">Undo</span>
+						</button>
+						<button
+							type="button"
+							data-testid="dev-redo-btn"
+							disabled={!historySnapshot.canRedo}
+							onClick={handleGlobalRedo}
+							title={historySnapshot.redoLabel ? `Redo: ${historySnapshot.redoLabel} (Ctrl+Shift+Z)` : "Nothing to redo"}
+							className="inline-flex items-center gap-0.5 rounded-none border border-stone-600 bg-stone-800 px-1 py-0.5 text-[10px] font-bold text-stone-200 hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-40"
+						>
+							<Redo2 className="h-3 w-3" />
+							<span className="hidden xl:inline">Redo</span>
+						</button>
+						<button
+							type="button"
+							data-testid="dev-history-stack-btn"
+							onClick={() => setShowHistoryStack((v) => !v)}
+							title="Open Global Action History Stack"
+							className={`inline-flex items-center gap-0.5 rounded-none border px-1 py-0.5 font-mono text-[9px] font-bold ${
+								showHistoryStack
+									? "border-amber-400 bg-amber-500/20 text-amber-200"
+									: "border-stone-600 bg-stone-900 text-stone-300 hover:bg-stone-800"
+							}`}
+						>
+							<History className="h-2.5 w-2.5" />
+							<span>
+								{historySnapshot.undoCount}/{historySnapshot.redoCount}
+							</span>
+						</button>
+						{showHistoryStack && (
+							<div
+								data-testid="dev-history-stack-popover"
+								className="absolute right-0 top-full z-50 mt-0.5 w-64 border border-stone-600 bg-[#121720] p-1 text-[9px] shadow-2xl"
+							>
+								<div className="mb-1 flex items-center justify-between border-b border-stone-700 pb-0.5">
+									<span className="font-bold text-amber-300">Global Action Stack</span>
+									<button
+										type="button"
+										onClick={() => historyManager.clear()}
+										className="text-stone-400 hover:text-rose-300"
+									>
+										Clear
+									</button>
+								</div>
+								<div className="max-h-48 space-y-0.5 overflow-y-auto">
+									{historySnapshot.undoStack.length === 0 && historySnapshot.redoStack.length === 0 && (
+										<div className="py-1 text-stone-500">No actions recorded yet.</div>
+									)}
+									{historySnapshot.redoStack
+										.slice()
+										.reverse()
+										.map((item) => (
+											<div
+												key={item.id}
+												className="flex items-center justify-between border border-stone-800 bg-stone-950/60 px-1 py-0.5 text-stone-500 line-through"
+											>
+												<span className="truncate">{item.label}</span>
+												<span className="ml-1 shrink-0 font-mono text-[8px] text-stone-600">
+													{item.tab}
+												</span>
+											</div>
+										))}
+									{historySnapshot.undoStack.map((item, idx) => (
+										<div
+											key={item.id}
+											className={`flex items-center justify-between border px-1 py-0.5 ${
+												idx === 0
+													? "border-amber-500/60 bg-amber-950/40 text-amber-100"
+													: "border-stone-800 bg-stone-900/70 text-stone-200"
+											}`}
+										>
+											<span className="truncate">{item.label}</span>
+											<span className="ml-1 shrink-0 font-mono text-[8px] text-sky-300">
+												{item.tab}
+											</span>
+										</div>
+									))}
+								</div>
+							</div>
+						)}
+					</div>
+
 					<button
 						type="button"
 						data-testid="dev-editor-settings-btn"
@@ -391,6 +578,17 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						</span>
 					</div>
 
+					<select
+						data-testid="dev-export-mode-select"
+						value={exportMode}
+						onChange={(e) => setExportMode(e.target.value as RuntimeZipPackageTypes.ModPackageType)}
+						title="Package Manifest Export Mode (addon or replace)"
+						className="rounded-none border border-indigo-500/50 bg-stone-950 px-1 py-0.5 text-[9px] font-bold text-indigo-200"
+					>
+						<option value="addon">Mode: addon</option>
+						<option value="replace">Mode: replace</option>
+					</select>
+
 					<button
 						type="button"
 						data-testid="dev-export-zip-btn"
@@ -401,6 +599,17 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						<Archive className="h-3 w-3" />
 						<Download className="h-3 w-3" />
 						<span>ZIP</span>
+					</button>
+
+					<button
+						type="button"
+						data-testid="dev-export-core-zip-btn"
+						onClick={handleExportCorePackZip}
+						className="inline-flex items-center gap-1 rounded-none border border-amber-500/50 bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-900"
+						title="Export complete default Core Asset Pack (all builtin textures, materials, meshes, audio, parts, houses, missions, routines & overrides) as ZIP"
+					>
+						<Package className="h-3 w-3" />
+						<span>Core Pack ZIP</span>
 					</button>
 
 					<input
@@ -663,16 +872,53 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 								className="ml-1 w-14 border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
+						<label className="inline-flex items-center gap-1 border border-stone-800 bg-stone-950/70 px-1.5 py-1">
+							<input
+								type="checkbox"
+								data-testid="editor-pref-pixel-font"
+								checked={editorSettings.useBitmapPixelFont}
+								onChange={(e) =>
+									EditorSettings.update({ useBitmapPixelFont: e.target.checked })
+								}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Bitmap Pixel Font</span>
+						</label>
+						<label className="flex items-center gap-1 border border-stone-800 bg-stone-950/70 px-1.5 py-1 text-[9px] text-stone-300">
+							<span>UI Scale ({Math.round(editorSettings.uiScale * 100)}%)</span>
+							<input
+								type="range"
+								data-testid="editor-pref-ui-scale"
+								min={0.75}
+								max={1.25}
+								step={0.05}
+								value={editorSettings.uiScale}
+								onChange={(e) =>
+									EditorSettings.update({
+										uiScale: Math.max(0.75, Math.min(1.25, Number(e.target.value) || 1)),
+									})
+								}
+								className="w-16 accent-amber-500"
+							/>
+						</label>
 					</div>
 				</div>
 			)}
 
-			{/* Active Workspace */}
-			<div className="min-h-0 flex-1 p-1">
-				{(workspace === "house" || workspace === "navmesh") && (
+			{/* Active Workspaces — kept permanently mounted so switching tabs NEVER loses draft state */}
+			<div className="min-h-0 flex flex-1 flex-col p-1">
+				<div
+					className={
+						workspace === "house" || workspace === "navmesh"
+							? "flex h-full min-h-0 flex-1 flex-col"
+							: "hidden"
+					}
+				>
 					<HouseGeometryEditor
 						key={`house_${resetKey}`}
-						mode={workspace}
+						mode={workspace === "navmesh" ? "navmesh" : "house"}
+						isActive={workspace === "house" || workspace === "navmesh"}
+						history={historyManager}
 						initialHouseId={activeHouseId}
 						externalToolCmd={{ tool: activeStudioTool, seq: toolSeq }}
 						onHouseSaved={(b) => {
@@ -680,54 +926,60 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 							onHouseSaved(b);
 						}}
 					/>
-				)}
-				{workspace === "parts" && (
+				</div>
+				<div className={workspace === "parts" ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"}>
 					<PartAssetEditor
 						key={`parts_${resetKey}`}
+						isActive={workspace === "parts"}
+						history={historyManager}
 						externalToolCmd={{ tool: activeStudioTool, seq: toolSeq }}
 						onPartSaved={(id) => {
 							setRevision((r) => r + 1);
 							onPartSaved(id);
 						}}
 					/>
-				)}
-				{workspace === "assets" && (
+				</div>
+				<div className={workspace === "assets" ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"}>
 					<AssetLibraryPanel
 						key={`assets_${resetKey}`}
+						history={historyManager}
 						onAssetsChanged={() => {
 							setRevision((r) => r + 1);
 							onBundleImported?.();
 						}}
 					/>
-				)}
-				{workspace === "missions" && (
+				</div>
+				<div className={workspace === "missions" ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"}>
 					<MissionEditorPanel
 						key={`missions_${resetKey}`}
+						history={historyManager}
 						onMissionSaved={(id) => {
 							setRevision((r) => r + 1);
 							onMissionSaved(id);
 						}}
 						onPlaytestMission={onPlaytestMission}
 					/>
-				)}
-				{workspace === "routines" && (
+				</div>
+				<div className={workspace === "routines" ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"}>
 					<SubroutineEditorPanel
 						key={`routines_${resetKey}`}
+						history={historyManager}
 						onRoutineSaved={(id) => {
 							setRevision((r) => r + 1);
 							onRoutineSaved?.(id);
 						}}
 					/>
-				)}
-				{workspace === "baseGameEditor" && (
+				</div>
+				<div className={workspace === "baseGameEditor" ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"}>
 					<BaseGameEditorPanel
 						key={`base_game_${resetKey}`}
+						history={historyManager}
 						onOverridesSaved={() => {
 							setRevision((r) => r + 1);
 							onBundleImported?.();
 						}}
 					/>
-				)}
+				</div>
 			</div>
 		</div>
 	);

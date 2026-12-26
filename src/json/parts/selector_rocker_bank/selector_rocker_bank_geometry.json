@@ -1,0 +1,95 @@
+{
+	"hitboxSize": [0.42, 0.32, 0.18],
+	"terminalPostMode": "none",
+	"colliders": [
+		{
+			"id": "bank_col",
+			"label": "Rocker Bank Collider",
+			"enabled": true,
+			"pos": [0, 0.15, 0],
+			"size": [0.38, 0.28, 0.14]
+		}
+	],
+	"elements": [
+		{
+			"id": "bank_housing",
+			"label": "Anodized Bank Chassis",
+			"role": "base",
+			"shape": "box",
+			"material": "ironRustic",
+			"pos": [0, 0.15, -0.02],
+			"size": [0.36, 0.26, 0.075],
+			"castShadow": true
+		}
+	],
+	"subparts": [
+		{
+			"id": "rocker_a",
+			"label": "Channel A Rocker",
+			"type": "subpart",
+			"template": "rocker_switch",
+			"pos": [-0.085, 0.12, 0.028],
+			"signalBindingOut": "left_rocker",
+			"templateArgs": {
+				"paddleColor": "#ef4444",
+				"paddleMaterial": "plasticCheap",
+				"bezelColor": "#3b4252",
+				"bezelMaterial": "steelBrushed",
+				"size": [0.064, 0.086, 0.024],
+				"rockerIndex": 0
+			}
+		},
+		{
+			"id": "rocker_b",
+			"label": "Channel B Rocker",
+			"type": "subpart",
+			"template": "rocker_switch",
+			"pos": [0.085, 0.12, 0.028],
+			"signalBindingOut": "right_rocker",
+			"templateArgs": {
+				"paddleColor": "#10b981",
+				"paddleMaterial": "plasticCheap",
+				"bezelColor": "#3b4252",
+				"bezelMaterial": "steelBrushed",
+				"size": [0.064, 0.086, 0.024],
+				"rockerIndex": 1
+			}
+		},
+		{
+			"id": "ind_a",
+			"label": "Channel A Pilot Dome",
+			"type": "subpart",
+			"template": "indicator_bulb",
+			"pos": [-0.085, 0.215, 0.026],
+			"signalBindingIn": "left_rocker",
+			"templateArgs": {
+				"radius": 0.02,
+				"bezelMaterial": "brassPolished",
+				"bezelColor": "#e5c158",
+				"domeColor": "#f87171",
+				"onColor": "#f87171",
+				"offColor": "#451212",
+				"domeOpacity": 0.72,
+				"emissiveIntensity": 2.0
+			}
+		},
+		{
+			"id": "ind_b",
+			"label": "Channel B Pilot Dome",
+			"type": "subpart",
+			"template": "indicator_bulb",
+			"pos": [0.085, 0.215, 0.026],
+			"signalBindingIn": "right_rocker",
+			"templateArgs": {
+				"radius": 0.02,
+				"bezelMaterial": "brassPolished",
+				"bezelColor": "#e5c158",
+				"domeColor": "#34d399",
+				"onColor": "#34d399",
+				"offColor": "#0f3d2e",
+				"domeOpacity": 0.72,
+				"emissiveIntensity": 2.0
+			}
+		}
+	]
+}

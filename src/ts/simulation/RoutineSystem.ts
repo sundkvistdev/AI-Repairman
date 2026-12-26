@@ -55,7 +55,13 @@ function formatMessageTemplate(
 			return context?.room ?? "";
 		}
 		let v: RoutineSystemTypes.RoutineSignalValue | undefined;
-		if (key.startsWith("local.")) {
+		if (key.startsWith("@self.")) {
+			v = localSignals?.get(key.slice(6)) ?? globalSignals.get(key.slice(6));
+		} else if (key.startsWith("@part.")) {
+			v = localSignals?.get(key.slice(6)) ?? globalSignals.get(key.slice(6));
+		} else if (key.startsWith("@fixture.")) {
+			v = localSignals?.get(key.slice(9)) ?? globalSignals.get(key.slice(9));
+		} else if (key.startsWith("local.")) {
 			v = localSignals?.get(key.slice(6));
 		} else if (key.startsWith("global.")) {
 			v = globalSignals.get(key.slice(7));
@@ -102,13 +108,21 @@ export class RoutineSystem {
 			const owner = context?.partInstanceId ?? context?.fixtureId ?? context?.subpartId ?? trimmed;
 			return { targetId: owner, isSelfPart: true };
 		}
+		if (trimmed.startsWith("@self.")) {
+			const childPath = trimmed.slice(6).trim();
+			return {
+				targetId: childPath || context?.partInstanceId || trimmed,
+				subpartId: childPath || context?.subpartId,
+				isSelfPart: false,
+			};
+		}
 		if (trimmed === "@fixture") {
 			const fx = context?.fixtureId ?? context?.partInstanceId ?? trimmed;
 			return { targetId: fx, isSelfPart: true };
 		}
 		if (trimmed === "@subpart") {
-			const sub = context?.subpartId ?? context?.partInstanceId ?? trimmed;
-			return { targetId: sub, subpartId: context?.subpartId, isSelfPart: false };
+			const sub = context?.subpartPath ?? context?.subpartId ?? context?.partInstanceId ?? trimmed;
+			return { targetId: sub, subpartId: context?.subpartPath ?? context?.subpartId, isSelfPart: false };
 		}
 		if (trimmed.startsWith("@subpart:")) {
 			const childId = trimmed.slice(9).trim();
@@ -119,6 +133,29 @@ export class RoutineSystem {
 			};
 		}
 		return { targetId: trimmed, isSelfPart: false };
+	}
+
+	public static splitSubpartSignalPath(rawSignal: string): {
+		cleanKey: string;
+		subpartPath?: string;
+		signalName: string;
+	} {
+		let clean = rawSignal.trim();
+		if (clean.startsWith("@self.")) clean = clean.slice(6);
+		else if (clean.startsWith("self.")) clean = clean.slice(5);
+		else if (clean.startsWith("@part.")) clean = clean.slice(6);
+		else if (clean.startsWith("@fixture.")) clean = clean.slice(9);
+		else if (clean.startsWith("local:")) clean = clean.slice(6);
+		else if (clean.startsWith("local.")) clean = clean.slice(6);
+		const lastDot = clean.lastIndexOf(".");
+		if (lastDot > 0) {
+			return {
+				cleanKey: clean,
+				subpartPath: clean.slice(0, lastDot),
+				signalName: clean.slice(lastDot + 1),
+			};
+		}
+		return { cleanKey: clean, signalName: clean };
 	}
 
 	public setHandlers(handlers: RoutineSystemTypes.RoutineExecutionHandlers): void {
@@ -232,14 +269,32 @@ export class RoutineSystem {
 		stepScope: RoutineSystemTypes.RoutineSignalScope | undefined,
 		defaultContextMode: RoutineSystemTypes.RoutineContextMode,
 		scopeId: string | undefined,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
 	): { key: string; targetScopeId: string | undefined } {
+		if (rawSignal.startsWith("@self.")) {
+			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
+		}
+		if (rawSignal.startsWith("@part.")) {
+			const partScope = context?.partInstanceId ? `part:${context.partInstanceId}` : scopeId;
+			return { key: rawSignal.slice(6), targetScopeId: partScope ?? "local:__default__" };
+		}
+		if (rawSignal.startsWith("@fixture.")) {
+			const fixScope = context?.fixtureId ? `fixture:${context.fixtureId}` : scopeId;
+			return { key: rawSignal.slice(9), targetScopeId: fixScope ?? "local:__default__" };
+		}
 		if (rawSignal.startsWith("local:")) {
+			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
+		}
+		if (rawSignal.startsWith("local.")) {
 			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
 		}
 		if (rawSignal.startsWith("self.")) {
 			return { key: rawSignal.slice(5), targetScopeId: scopeId ?? "local:__default__" };
 		}
 		if (rawSignal.startsWith("global:")) {
+			return { key: rawSignal.slice(7), targetScopeId: undefined };
+		}
+		if (rawSignal.startsWith("global.")) {
 			return { key: rawSignal.slice(7), targetScopeId: undefined };
 		}
 		if (stepScope === "local") {
@@ -260,12 +315,14 @@ export class RoutineSystem {
 		stepScope: RoutineSystemTypes.RoutineSignalScope | undefined,
 		defaultContextMode: RoutineSystemTypes.RoutineContextMode,
 		scopeId: string | undefined,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
 	): RoutineSystemTypes.RoutineSignalValue | undefined {
 		const { key, targetScopeId } = this.resolveSignalAddress(
 			rawSignal,
 			stepScope,
 			defaultContextMode,
 			scopeId,
+			context,
 		);
 		if (targetScopeId) {
 			return this.scopedSignals.get(targetScopeId)?.get(key);
@@ -286,6 +343,7 @@ export class RoutineSystem {
 			stepScope,
 			defaultContextMode,
 			scopeId,
+			context,
 		);
 		if (targetScopeId) {
 			this.setScopedSignal(targetScopeId, key, value, context);
@@ -299,11 +357,22 @@ export class RoutineSystem {
 		overrideSignals?: Record<string, RoutineSystemTypes.RoutineSignalValue>,
 		depth = 0,
 		context?: RoutineSystemTypes.RoutineExecutionContext,
-	): { ok: boolean; stepsExecuted: number; error?: string } {
+	): { ok: boolean; stepsExecuted: number; error?: string; returnValue?: RoutineBytecodeTypes.ConstValue } {
 		if (depth > 16) {
 			return { ok: false, stepsExecuted: 0, error: "Subroutine recursion limit exceeded (16)." };
 		}
-		const def = this.loadedRoutines.get(routineId);
+		let def = this.loadedRoutines.get(routineId);
+		let entrySubroutineName: string | undefined;
+		if (!def && routineId.includes(".")) {
+			const dotIdx = routineId.indexOf(".");
+			const ownerId = routineId.slice(0, dotIdx);
+			const subName = routineId.slice(dotIdx + 1);
+			const candidate = this.loadedRoutines.get(ownerId);
+			if (candidate && subName) {
+				def = candidate;
+				entrySubroutineName = subName;
+			}
+		}
 		if (!def) {
 			return { ok: false, stepsExecuted: 0, error: `Routine "${routineId}" not found.` };
 		}
@@ -313,13 +382,15 @@ export class RoutineSystem {
 		if (def.defaultSignals) {
 			if (contextMode === "part_local" && scopeId) {
 				const scopeMap = this.getOrCreateScopeMap(scopeId);
-				for (const [k, v] of Object.entries(def.defaultSignals)) {
+				for (const [rawK, v] of Object.entries(def.defaultSignals)) {
+					const k = RoutineSystem.splitSubpartSignalPath(rawK).cleanKey;
 					if (!scopeMap.has(k)) {
 						scopeMap.set(k, v);
 					}
 				}
 			} else {
-				for (const [k, v] of Object.entries(def.defaultSignals)) {
+				for (const [rawK, v] of Object.entries(def.defaultSignals)) {
+					const k = RoutineSystem.splitSubpartSignalPath(rawK).cleanKey;
 					if (!this.signals.has(k)) {
 						this.signals.set(k, v);
 					}
@@ -330,18 +401,24 @@ export class RoutineSystem {
 		if (overrideSignals) {
 			if (contextMode === "part_local" && scopeId) {
 				const scopeMap = this.getOrCreateScopeMap(scopeId);
-				for (const [k, v] of Object.entries(overrideSignals)) {
+				for (const [rawK, v] of Object.entries(overrideSignals)) {
+					const k = RoutineSystem.splitSubpartSignalPath(rawK).cleanKey;
 					scopeMap.set(k, v);
 				}
 			} else {
-				for (const [k, v] of Object.entries(overrideSignals)) {
+				for (const [rawK, v] of Object.entries(overrideSignals)) {
+					const k = RoutineSystem.splitSubpartSignalPath(rawK).cleanKey;
 					this.signals.set(k, v);
 				}
 			}
 		}
 
-		if (def.routineMode === "bytecode" || (def.steps.length === 0 && (def.bytecodeB64 || def.sourceCode))) {
-			return this.executeBytecodeRoutine(def, depth, context, contextMode, scopeId);
+		if (
+			entrySubroutineName ||
+			def.routineMode === "bytecode" ||
+			(def.steps.length === 0 && (def.bytecodeB64 || def.sourceCode))
+		) {
+			return this.executeBytecodeRoutine(def, depth, context, contextMode, scopeId, entrySubroutineName);
 		}
 
 		const count = this.executeSteps(def.steps, depth, context, contextMode);
@@ -404,6 +481,7 @@ export class RoutineSystem {
 		context: RoutineSystemTypes.RoutineExecutionContext | undefined,
 		contextMode: RoutineSystemTypes.RoutineContextMode,
 		scopeId: string | undefined,
+		entrySubroutineName?: string,
 	): { ok: boolean; stepsExecuted: number; error?: string; returnValue?: RoutineBytecodeTypes.ConstValue } {
 		let program: RoutineBytecodeTypes.CompiledProgram | null = null;
 		if (def.bytecodeB64) {
@@ -413,61 +491,84 @@ export class RoutineSystem {
 				program = null;
 			}
 		}
-		if (!program && def.sourceCode) {
-			const compiled = RoutineBytecode.compile(def.sourceCode, def.id);
-			if (!compiled.ok || !compiled.program) {
-				return {
-					ok: false,
-					stepsExecuted: 0,
-					error: compiled.errors.map((e) => `L${e.line}: ${e.message}`).join("; ") || "Compile error",
-				};
+		if (!program) {
+			const source = def.sourceCode || (def.steps.length > 0 ? RoutineBytecode.transpileStepsToSource(def) : "");
+			if (source) {
+				const compiled = RoutineBytecode.compile(source, def.id);
+				if (!compiled.ok || !compiled.program) {
+					return {
+						ok: false,
+						stepsExecuted: 0,
+						error: compiled.errors.map((e) => `L${e.line}: ${e.message}`).join("; ") || "Compile error",
+					};
+				}
+				program = compiled.program;
 			}
-			program = compiled.program;
 		}
 		if (!program) {
 			return { ok: false, stepsExecuted: 0, error: `Routine "${def.id}" has no valid bytecode.` };
 		}
+		if (entrySubroutineName && program.labels[entrySubroutineName] === undefined) {
+			return {
+				ok: false,
+				stepsExecuted: 0,
+				error: `Subroutine "${entrySubroutineName}" not found in "${def.id}".`,
+			};
+		}
 
 		const localMap = scopeId ? this.scopedSignals.get(scopeId) : undefined;
-		const res = RoutineBytecode.executeVm(program, {
-			loadVar: (key) => {
-				const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
-				return this.readScopedOrGlobalSignal(
-					addr.signalKey,
-					addr.stepScope,
-					contextMode,
-					addr.resolvedScopeId,
-				);
-			},
-			saveVar: (key, val) => {
-				const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
-				this.writeScopedOrGlobalSignal(
-					addr.signalKey,
-					val,
-					addr.stepScope,
-					contextMode,
-					addr.resolvedScopeId,
-					context,
-				);
-			},
-			print: (text) => {
-				this.handlers.onHint?.({
-					id: `vm_print_${++routineSeq}`,
-					message: `[VM] ${text}`,
-					timeoutSec: 3,
-					expiresAtMs: Date.now() + 3000,
-				});
-			},
-			callExternalRoutine: (extId) => {
-				const r = this.executeRoutine(extId, undefined, depth + 1, context);
-				return { ok: r.ok };
-			},
-			rotateObject: (rawTarget, rotDeg, mode) => {
-				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
-				const stepCtx =
-					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
-				this.handlers.rotateObject?.(resolved.targetId, rotDeg, mode, stepCtx);
-			},
+		const res = RoutineBytecode.executeVm(
+			program,
+			{
+				loadVar: (key) => {
+					const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
+					return this.readScopedOrGlobalSignal(
+						addr.signalKey,
+						addr.stepScope,
+						contextMode,
+						addr.resolvedScopeId,
+						context,
+					);
+				},
+				saveVar: (key, val) => {
+					const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
+					this.writeScopedOrGlobalSignal(
+						addr.signalKey,
+						val,
+						addr.stepScope,
+						contextMode,
+						addr.resolvedScopeId,
+						context,
+					);
+					if (addr.stepScope === "local" && key.startsWith("@self.")) {
+						const parsed = RoutineSystem.splitSubpartSignalPath(key);
+						const targetId = context?.partInstanceId ?? context?.fixtureId ?? "@self";
+						const stepCtx = parsed.subpartPath
+							? { ...(context ?? {}), subpartPath: parsed.subpartPath, subpartId: parsed.subpartPath }
+							: context;
+						this.handlers.setSubpartSignal?.(targetId, parsed.cleanKey, val, stepCtx);
+					}
+				},
+				print: (text) => {
+					this.handlers.onHint?.({
+						id: `vm_print_${++routineSeq}`,
+						message: `[VM] ${text}`,
+						timeoutSec: 3,
+						expiresAtMs: Date.now() + 3000,
+					});
+				},
+				callExternalRoutine: (extId) => {
+					const r = this.executeRoutine(extId, undefined, depth + 1, context);
+					return { ok: r.ok, returnValue: r.returnValue };
+				},
+				rotateObject: (rawTarget, rotDeg, mode) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					const stepCtx =
+						resolved.subpartId && context
+							? { ...context, subpartId: resolved.subpartId, subpartPath: resolved.subpartId }
+							: context;
+					this.handlers.rotateObject?.(resolved.targetId, rotDeg, mode, stepCtx);
+				},
 			moveObject: (rawTarget, pos, mode) => {
 				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
 				const stepCtx =
@@ -502,17 +603,19 @@ export class RoutineSystem {
 					buttonLabel,
 				});
 			},
-			readSolver: (query, targetId) => {
-				const resolved = targetId ? RoutineSystem.resolveTargetToken(targetId, context) : undefined;
-				return this.handlers.querySolver
-					? this.handlers.querySolver(
-							query as RoutineSystemTypes.SolverQueryKind,
-							resolved?.targetId,
-							context,
-						)
-					: 0;
+				readSolver: (query, targetId) => {
+					const resolved = targetId ? RoutineSystem.resolveTargetToken(targetId, context) : undefined;
+					return this.handlers.querySolver
+						? this.handlers.querySolver(
+								query as RoutineSystemTypes.SolverQueryKind,
+								resolved?.targetId,
+								context,
+							)
+						: 0;
+				},
 			},
-		});
+			entrySubroutineName,
+		);
 
 		return {
 			ok: res.ok,
@@ -674,20 +777,38 @@ export class RoutineSystem {
 				}
 				case "set_subpart_signal": {
 					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
+					const parsedSig = RoutineSystem.splitSubpartSignalPath(step.signal);
+					const normalizedSignal =
+						step.signal.startsWith("@self.") || step.signal.startsWith("self.")
+							? parsedSig.cleanKey
+							: this.resolveSignalAddress(
+									step.signal,
+									step.scope,
+									defaultContextMode,
+									scopeId,
+									context,
+							  ).key;
+					const effectiveScope: RoutineSystemTypes.RoutineSignalScope =
+						step.signal.startsWith("@self.") || step.signal.startsWith("self.")
+							? "local"
+							: (step.scope ?? (resolved.isSelfPart && scopeId ? "local" : "auto"));
 					this.writeScopedOrGlobalSignal(
 						step.signal,
 						step.value,
-						step.scope,
+						effectiveScope,
 						defaultContextMode,
 						scopeId,
 						context,
 					);
-					this.handlers.setSubpartSignal?.(
-						resolved.targetId,
-						this.resolveSignalAddress(step.signal, step.scope, defaultContextMode, scopeId).key,
-						step.value,
-						context,
-					);
+					const subCtx =
+						parsedSig.subpartPath || resolved.subpartId
+							? {
+									...(context ?? {}),
+									subpartPath: parsedSig.subpartPath ?? resolved.subpartId,
+									subpartId: parsedSig.subpartPath ?? resolved.subpartId,
+							  }
+							: context;
+					this.handlers.setSubpartSignal?.(resolved.targetId, normalizedSignal, step.value, subCtx);
 					break;
 				}
 				case "play_sound": {

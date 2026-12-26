@@ -15,6 +15,7 @@ import { EditorCoreTypes } from "../../editor/EditorCoreTypes";
 import { EditorLayerUtils } from "../../editor/EditorLayerUtils";
 import { EditorGridHelper, HOUSE_GRID_PRESETS } from "../../editor/EditorGridHelper";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { KeybindManager } from "../../input/KeybindManager";
 import { RotationDegreesUtils } from "../../simulation/RotationDegreesUtils";
 import { AssetLibrary } from "../../assets/AssetLibrary";
@@ -28,6 +29,7 @@ import { EditorHierarchyItem } from "./EditorHierarchyPanel";
 import { MapSceneHierarchyPanel } from "./MapSceneHierarchyPanel";
 import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { ComboAutocomplete, CompactSection, CompactVec3Row } from "./EditorUiPrimitives";
+import { ResizableSplitPane } from "./ResizableSplitPane";
 import {
 	Box,
 	Download,
@@ -48,6 +50,8 @@ export interface HouseGeometryEditorProps {
 	mode: "house" | "navmesh";
 	initialHouseId: string;
 	externalToolCmd?: { tool: string; seq: number };
+	isActive?: boolean;
+	history?: EditorHistoryManager;
 	onHouseSaved: (bundle: HouseLoaderTypes.LoadedHouseBundle) => void;
 }
 
@@ -165,11 +169,13 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	mode,
 	initialHouseId,
 	externalToolCmd,
+	isActive = true,
+	history,
 	onHouseSaved,
 }) => {
 	const [houseIds, setHouseIds] = useState<string[]>(() => HouseLoader.listHouseIds());
 	const [selectedHouseId, setSelectedHouseId] = useState<string>(initialHouseId);
-	const [bundle, setBundle] = useState<HouseLoaderTypes.LoadedHouseBundle>(() => {
+	const [bundle, setBundleRaw] = useState<HouseLoaderTypes.LoadedHouseBundle>(() => {
 		const loaded = HouseLoader.loadHouse(initialHouseId);
 		return {
 			...loaded,
@@ -289,9 +295,15 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		floorPickMeshes: THREE.Object3D[];
 		terrainEntries: TerrainRuntimeEntry[];
 		billboardObjects: THREE.Object3D[];
+		onResize: () => void;
+		resumeLoop: () => void;
 	} | null>(null);
 
 	// Refs synced for Three.js event handlers without tearing down scene
+	const isActiveRef = useRef<boolean>(isActive);
+	isActiveRef.current = isActive;
+	const historyRef = useRef<EditorHistoryManager | undefined>(history);
+	historyRef.current = history;
 	const isTransformingRef = useRef<boolean>(false);
 	const terrainBrushDraggingRef = useRef<boolean>(false);
 	const terrainWorkingRef = useRef<{ idx: number; terrain: TerrainCoreTypes.TerrainDef; dirtyPaint: boolean } | null>(
@@ -318,6 +330,36 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	} | null>(null);
 	const bundleRef = useRef(bundle);
 	bundleRef.current = bundle;
+
+	const setBundle = useCallback(
+		(updater: React.SetStateAction<HouseLoaderTypes.LoadedHouseBundle>, label = "Edit Map/NavMesh", mergeKey?: string) => {
+			const prev = bundleRef.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			bundleRef.current = next;
+			setBundleRaw(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const snapBefore = prev;
+				const snapAfter = next;
+				const tab = modeRef.current === "navmesh" ? "navmesh" : "house";
+				h.push({
+					tab,
+					label: `${label} (${next.meta.id})`,
+					mergeKey: mergeKey ?? `${tab}:bundle:${prev.meta.id}`,
+					undo: () => {
+						bundleRef.current = snapBefore;
+						setBundleRaw(snapBefore);
+					},
+					redo: () => {
+						bundleRef.current = snapAfter;
+						setBundleRaw(snapAfter);
+					},
+				});
+			}
+		},
+		[],
+	);
 	const layersRef = useRef(layers);
 	layersRef.current = layers;
 	const activeLayerIdRef = useRef(activeLayerId);
@@ -507,7 +549,8 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			},
 		};
 		setSelectedHouseId(id);
-		setBundle(normalized);
+		bundleRef.current = normalized;
+		setBundleRaw(normalized);
 		setActiveLayerId(normalized.geometry.layers![0]?.id ?? "structure");
 		setCategory("walls");
 		setSelectedIndex(0);
@@ -822,6 +865,8 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			floorPickMeshes: [] as THREE.Object3D[],
 			terrainEntries: [] as TerrainRuntimeEntry[],
 			billboardObjects: [] as THREE.Object3D[],
+			onResize: () => {},
+			resumeLoop: () => {},
 		};
 		threeRef.current = state;
 
@@ -1424,17 +1469,28 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 
 		const onResize = () => {
 			if (!host) return;
-			const rw = host.clientWidth || 720;
-			const rh = Math.max(320, host.clientHeight || 540);
+			const rw = host.clientWidth || 0;
+			const rh = host.clientHeight || 0;
+			if (rw < 32 || rh < 32) return;
 			camera.aspect = rw / rh;
 			camera.updateProjectionMatrix();
 			renderer.setSize(rw, rh);
 		};
+		state.onResize = onResize;
 		window.addEventListener("resize", onResize);
+		const resizeObs = new ResizeObserver(onResize);
+		resizeObs.observe(host);
 
 		let rafId = 0;
+		let disposed = false;
+		let loopRunning = false;
 		let prevMs = performance.now();
 		const tick = () => {
+			if (disposed || !isActiveRef.current) {
+				loopRunning = false;
+				return;
+			}
+			loopRunning = true;
 			rafId = window.requestAnimationFrame(tick);
 			const nowMs = performance.now();
 			const dt = Math.min(0.05, (nowMs - prevMs) / 1000);
@@ -1471,10 +1527,21 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 
 			renderer.render(scene, camera);
 		};
-		tick();
+		state.resumeLoop = () => {
+			if (!disposed && isActiveRef.current && !loopRunning) {
+				prevMs = performance.now();
+				tick();
+			}
+		};
+		if (isActiveRef.current) {
+			tick();
+		}
 
 		return () => {
+			disposed = true;
+			loopRunning = false;
 			window.cancelAnimationFrame(rafId);
+			resizeObs.disconnect();
 			window.removeEventListener("resize", onResize);
 			renderer.domElement.removeEventListener("pointerdown", onPointerDown);
 			window.removeEventListener("pointermove", onPointerMove);
@@ -1493,6 +1560,13 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			threeRef.current = null;
 		};
 	}, [commitTransformedObjectsToBundle]);
+
+	useEffect(() => {
+		if (isActive && threeRef.current) {
+			threeRef.current.onResize();
+			threeRef.current.resumeLoop();
+		}
+	}, [isActive]);
 
 	// Rebuild Three.js scene preview ONLY when NOT mid-drag!
 	useEffect(() => {
@@ -4324,9 +4398,17 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 				onChangeAxisConstraint={setAxisConstraint}
 			/>
 
-			{/* Main Split: 3D Viewport + Sidebar */}
-			<div className="flex min-h-0 flex-1 flex-col gap-0.5 lg:flex-row">
-				<div className="relative min-h-[360px] min-w-0 flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0b1017]">
+			{/* Main Split: 3D Viewport + Sidebar with Draggable Split Line */}
+			<ResizableSplitPane
+				direction="horizontal"
+				defaultRatio={0.73}
+				minFirstPx={300}
+				minSecondPx={240}
+				storageKey="split:house:main"
+				className="min-h-0 flex-1"
+				onResize={() => threeRef.current?.onResize()}
+				first={
+				<div className="relative h-full min-h-[360px] min-w-0 flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0b1017] pr-0.5">
 					<div ref={canvasHostRef} data-testid="house-editor-canvas-host" className="h-full w-full" />
 
 					{/* Box Marquee Overlay */}
@@ -4373,8 +4455,9 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 						{statusMsg}
 					</div>
 				</div>
-
-				<div className="flex min-h-0 w-full shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1 lg:w-[310px] xl:w-[335px]">
+				}
+				second={
+				<div className="flex h-full min-h-0 w-full flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1">
 					{mode === "house" ? (
 						<>
 							{/* Sidebar Mode Tabs: Hierarchy / Layers / Inspector + Add Element */}
@@ -4801,7 +4884,8 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 						</div>
 					)}
 				</div>
-			</div>
+				}
+			/>
 
 			{exportJson !== null && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2">

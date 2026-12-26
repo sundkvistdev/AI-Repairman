@@ -1031,13 +1031,18 @@ export class HouseViewport {
 	): THREE.Object3D[] {
 		const results: THREE.Object3D[] = [];
 		const ownerId = context?.partInstanceId ?? context?.fixtureId;
+		const matchObj = (obj: THREE.Object3D): boolean =>
+			obj.userData?.partSubIdPath === targetId ||
+			obj.userData?.routineTargetId === targetId ||
+			obj.userData?.fixtureId === targetId;
+
 		if (ownerId) {
 			const ownerGroup =
 				this.propHandles.find((p) => p.propId === ownerId)?.group ??
 				this.fixtureHandles.get(ownerId)?.group;
 			if (ownerGroup) {
 				ownerGroup.traverse((obj) => {
-					if (obj.userData?.routineTargetId === targetId || obj.userData?.fixtureId === targetId) {
+					if (matchObj(obj)) {
 						results.push(obj);
 					}
 				});
@@ -1048,7 +1053,7 @@ export class HouseViewport {
 		}
 		const visit = (rootObj: THREE.Object3D) => {
 			rootObj.traverse((obj) => {
-				if (obj.userData?.routineTargetId === targetId || obj.userData?.fixtureId === targetId) {
+				if (matchObj(obj)) {
 					results.push(obj);
 				}
 			});
@@ -1127,17 +1132,27 @@ export class HouseViewport {
 				? ownerId ?? targetId
 				: targetId;
 
+		const cleanSig = signal.startsWith("@self.") ? signal.slice(6) : signal;
+		const subPrefixed =
+			context?.subpartPath && !cleanSig.includes(".")
+				? `${context.subpartPath}.${cleanSig}`
+				: undefined;
+
 		let matchedPropOrFixture = false;
 		for (const ph of this.propHandles) {
 			if (ph.propId === resolvedTarget || (!ownerId && ph.partId === resolvedTarget)) {
 				if (!ph.signalOverrides) {
 					ph.signalOverrides = {};
 				}
-				ph.signalOverrides[signal] = value;
+				ph.signalOverrides[cleanSig] = value;
+				if (subPrefixed) {
+					ph.signalOverrides[subPrefixed] = value;
+				}
 				const scopeKey = `part:${ph.propId}`;
 				this.scopedRoutineSignals[scopeKey] = {
 					...(this.scopedRoutineSignals[scopeKey] ?? {}),
-					[signal]: value,
+					[cleanSig]: value,
+					...(subPrefixed ? { [subPrefixed]: value } : {}),
 				};
 				FixtureMeshes.syncPropVisuals(
 					ph,
@@ -1154,13 +1169,17 @@ export class HouseViewport {
 			if (!fxHandle.signalOverrides) {
 				fxHandle.signalOverrides = {};
 			}
-			fxHandle.signalOverrides[signal] = value;
+			fxHandle.signalOverrides[cleanSig] = value;
+			if (subPrefixed) {
+				fxHandle.signalOverrides[subPrefixed] = value;
+			}
 			const fx = this.externalState.fixtures.find((f) => f.id === resolvedTarget);
 			if (fx) {
 				const scopeKey = `fixture:${fx.id}`;
 				this.scopedRoutineSignals[scopeKey] = {
 					...(this.scopedRoutineSignals[scopeKey] ?? {}),
-					[signal]: value,
+					[cleanSig]: value,
+					...(subPrefixed ? { [subPrefixed]: value } : {}),
 				};
 				const lampSim = this.externalState.simResult.lamps[fx.id];
 				const appSim = this.externalState.simResult.appliances[fx.id];

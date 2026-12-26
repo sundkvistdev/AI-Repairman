@@ -5,7 +5,8 @@
 		--font-display: "Bricolage Grotesque", system-ui, sans-serif;
 		--font-sans: "Public Sans", system-ui, sans-serif;
 		--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-		--font-pixel: "Silkscreen", "Press Start 2P", "JetBrains Mono", ui-monospace, monospace;
+		--font-pixel: "SamsoftPixel", "Silkscreen", "Press Start 2P", "JetBrains Mono", ui-monospace, monospace;
+		--studio-ui-scale: 1;
 	}
 
 	body {
@@ -52,6 +53,17 @@
 
 .font-pixel {
 	font-family: var(--font-pixel);
-	letter-spacing: 0.02em;
+	letter-spacing: 0.03em;
 	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: none;
+	font-smooth: never;
 }
+
+.studio-shell.studio-bitmap-font .font-pixel,
+.studio-shell.studio-bitmap-font .studio-pixel-text {
+	font-family: "SamsoftPixel", var(--font-pixel);
+	letter-spacing: 0.04em;
+	-webkit-font-smoothing: none;
+	font-smooth: never;
+}
+

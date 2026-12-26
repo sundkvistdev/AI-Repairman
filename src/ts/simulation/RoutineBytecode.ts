@@ -1,4 +1,5 @@
 import { RoutineBytecodeTypes } from "./RoutineBytecodeTypes";
+import type { RoutineSystemTypes } from "./RoutineSystemTypes";
 
 const MAGIC_BYTES = [0x47, 0x48, 0x42, 0x43]; // "GHBC"
 const FORMAT_VERSION = 1;
@@ -1238,5 +1239,154 @@ export class RoutineBytecode {
 				error: (err as Error).message,
 			};
 		}
+	}
+
+	public static transpileStepsToSource(def: RoutineSystemTypes.SubroutineDefinition): string {
+		if (def.sourceCode && def.sourceCode.trim().length > 0) {
+			return def.sourceCode;
+		}
+		const lines: string[] = [`#routine ${def.id || "main"}`];
+		let seq = 0;
+		const fmtLiteral = (val: RoutineSystemTypes.RoutineSignalValue): string =>
+			typeof val === "string" ? JSON.stringify(val) : String(val);
+		const fmtSignalKey = (sig: string, scope?: RoutineSystemTypes.RoutineSignalScope): string => {
+			if (
+				sig.startsWith("@self.") ||
+				sig.startsWith("@part.") ||
+				sig.startsWith("@fixture.") ||
+				sig.startsWith("local.") ||
+				sig.startsWith("global.")
+			) {
+				return sig;
+			}
+			if (scope === "local") return `local.${sig}`;
+			if (scope === "global") return `global.${sig}`;
+			return def.contextMode === "part_local" ? `@self.${sig}` : sig;
+		};
+
+		const emitSteps = (steps: RoutineSystemTypes.RoutineStep[]) => {
+			for (const s of steps) {
+				switch (s.type) {
+					case "set_signal": {
+						lines.push(`load_value ${fmtLiteral(s.value)}`);
+						lines.push(`save_value ${fmtSignalKey(s.signal, s.scope)}`);
+						break;
+					}
+					case "toggle_signal": {
+						const k = fmtSignalKey(s.signal, s.scope);
+						lines.push(`load_value ${k}`);
+						lines.push("not");
+						lines.push(`save_value ${k}`);
+						break;
+					}
+					case "math_op": {
+						const k = fmtSignalKey(s.signal, s.scope);
+						if (s.op === "add" || s.op === "sub" || s.op === "mul" || s.op === "div") {
+							lines.push(`load_value ${k}`);
+							lines.push(`load_value ${Number(s.value ?? 0)}`);
+							lines.push(s.op);
+							lines.push(`save_value ${k}`);
+						}
+						break;
+					}
+					case "read_solver": {
+						lines.push(`read_solver ${JSON.stringify(s.query)} ${JSON.stringify(s.targetId ?? "")}`);
+						lines.push(`save_value ${fmtSignalKey(s.storeSignal, s.scope)}`);
+						break;
+					}
+					case "rotate_object":
+						lines.push(
+							`rotate_object ${JSON.stringify(s.targetId)} ${s.rotDeg?.[0] ?? 0} ${s.rotDeg?.[1] ?? 0} ${s.rotDeg?.[2] ?? 0} ${s.mode ?? "set"}`,
+						);
+						break;
+					case "move_object":
+						lines.push(
+							`move_object ${JSON.stringify(s.targetId)} ${s.pos?.[0] ?? 0} ${s.pos?.[1] ?? 0} ${s.pos?.[2] ?? 0} ${s.mode ?? "set"}`,
+						);
+						break;
+					case "set_object_visible":
+						lines.push(`set_object_visible ${JSON.stringify(s.targetId)} ${s.visible ? "true" : "false"}`);
+						break;
+					case "set_subpart_signal": {
+						const k = fmtSignalKey(s.signal, s.scope ?? "local");
+						lines.push(`load_value ${fmtLiteral(s.value)}`);
+						lines.push(`save_value ${k}`);
+						break;
+					}
+					case "play_sound":
+						lines.push(`play_sound ${JSON.stringify(s.soundId)}`);
+						break;
+					case "set_breaker":
+						lines.push(`set_breaker ${s.on ? "true" : "false"}`);
+						break;
+					case "toggle_fixture_switch":
+						lines.push(
+							`toggle_fixture_switch ${JSON.stringify(s.fixtureId)} ${JSON.stringify(s.rocker ?? "left")}${s.state !== undefined ? ` ${s.state}` : ""}`,
+						);
+						break;
+					case "hint":
+						lines.push(`hint ${JSON.stringify(s.message)} ${s.timeoutSec ?? 4}`);
+						break;
+					case "context_message":
+						lines.push(
+							`context_message ${JSON.stringify(s.title ?? "Information")} ${JSON.stringify(s.message)} ${JSON.stringify(s.buttonLabel ?? "Continue")}`,
+						);
+						break;
+					case "call_subroutine":
+						lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
+						break;
+					case "if": {
+						const lblElse = `else_${++seq}`;
+						const lblEnd = `endif_${seq}`;
+						lines.push(`load_value ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`load_value ${fmtLiteral(s.operand)}`);
+						const cmpMap: Record<string, string> = {
+							"==": "eq",
+							"!=": "neq",
+							">": "gt",
+							">=": "gte",
+							"<": "lt",
+							"<=": "lte",
+						};
+						lines.push(cmpMap[s.operator] ?? "eq");
+						lines.push(`jmp_if_false @${lblElse}`);
+						if (s.thenSteps) emitSteps(s.thenSteps);
+						if (s.thenRoutine) lines.push(`call_routine ${JSON.stringify(s.thenRoutine)}`);
+						lines.push(`jmp @${lblEnd}`);
+						lines.push(`${lblElse}:`);
+						if (s.elseSteps) emitSteps(s.elseSteps);
+						if (s.elseRoutine) lines.push(`call_routine ${JSON.stringify(s.elseRoutine)}`);
+						lines.push(`${lblEnd}:`);
+						break;
+					}
+					case "repeat": {
+						const idxKey = `@self.__rep_${++seq}`;
+						const lblTop = `rep_top_${seq}`;
+						const lblDone = `rep_done_${seq}`;
+						const maxCount = Math.max(0, Math.min(32, Math.round(s.count ?? 0)));
+						lines.push("load_value 0");
+						lines.push(`save_value ${idxKey}`);
+						lines.push(`${lblTop}:`);
+						lines.push(`load_value ${idxKey}`);
+						lines.push(`load_value ${maxCount}`);
+						lines.push("lt");
+						lines.push(`jmp_if_false @${lblDone}`);
+						if (s.steps) emitSteps(s.steps);
+						if (s.routineId) lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
+						lines.push(`load_value ${idxKey}`);
+						lines.push("load_value 1");
+						lines.push("add");
+						lines.push(`save_value ${idxKey}`);
+						lines.push(`jmp @${lblTop}`);
+						lines.push(`${lblDone}:`);
+						break;
+					}
+				}
+			}
+		};
+
+		emitSteps(def.steps ?? []);
+		lines.push("return_value");
+		return lines.join("\n");
 	}
 }

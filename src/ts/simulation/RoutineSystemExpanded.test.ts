@@ -259,3 +259,58 @@ test("Part-local subroutine context isolates local signals and resolves @self / 
 	assert.ok(hints[1]?.includes("prop_lamp_b in Porch"));
 	assert.ok(hints[2]?.includes("localClicks=2 globalClicks=3"));
 });
+
+test("Nested subpart signal paths (@self.door.handle.lamp) and cross-routine subroutine calls (other_routine.sub_routine)", () => {
+	const rotated: Array<{ targetId: string; subpartId?: string; rotDeg: [number, number, number] }> = [];
+	const subpartWrites: Array<{ targetId: string; signal: string; value: unknown; subpartPath?: string }> = [];
+	const hints: string[] = [];
+
+	const rs = new RoutineSystem({
+		rotateObject: (targetId, rotDeg, _mode, ctx) => {
+			rotated.push({ targetId, subpartId: ctx?.subpartId, rotDeg });
+		},
+		setSubpartSignal: (targetId, signal, value, ctx) => {
+			subpartWrites.push({ targetId, signal, value, subpartPath: ctx?.subpartPath });
+		},
+		onHint: (h) => hints.push(h.message),
+	});
+
+	rs.registerInlineRoutine({
+		id: "other_routine",
+		name: "Shared Subroutines Library",
+		contextMode: "part_local",
+		routineMode: "bytecode",
+		sourceCode: [
+			"#routine other_routine",
+			"return_value",
+			"#subroutine sub_routine",
+			"load_value true",
+			"save_value @self.door.handle.lamp",
+			'hint "Lamp={{@self.door.handle.lamp}}" 2',
+			"return_value",
+		].join("\n"),
+		steps: [],
+	});
+
+	rs.registerInlineRoutine({
+		id: "caller_visual",
+		name: "Visual Cross Caller",
+		contextMode: "part_local",
+		steps: [
+			{ type: "set_signal", signal: "@self.door.handle.lamp", value: false },
+			{ type: "call_subroutine", routineId: "other_routine.sub_routine" },
+			{ type: "rotate_object", targetId: "@self.door.handle", rotDeg: [0, 35, 0], mode: "set" },
+		],
+	});
+
+	const ctx = { partInstanceId: "pilot_inst_1", partAssetId: "pilot_indicator_panel" };
+	const res = rs.executeRoutine("caller_visual", undefined, 0, ctx);
+	assert.equal(res.ok, true);
+	assert.equal(rs.getScopedSignal("part:pilot_inst_1", "door.handle.lamp"), true);
+	assert.equal(subpartWrites[0]?.signal, "door.handle.lamp");
+	assert.equal(subpartWrites[0]?.subpartPath, "door.handle");
+	assert.equal(rotated[0]?.targetId, "door.handle");
+	assert.equal(rotated[0]?.subpartId, "door.handle");
+	assert.ok(hints.some((m) => m === "Lamp=ON"));
+});
+

@@ -48,41 +48,63 @@ const BUILTIN_HOUSE_MATERIAL_OPTIONS: EditorCatalogOptionsTypes.AutocompleteOpti
 	{ value: "oakFloor", label: "Oak Floorboard", group: "Legacy Palette" },
 ];
 
+function inferSignalTypeTag(name: string, defaultVal?: unknown): string {
+	if (typeof defaultVal === "boolean") return "bool";
+	if (typeof defaultVal === "number") return "num";
+	if (typeof defaultVal === "string") return "str";
+	const l = name.toLowerCase();
+	if (l.includes("volt") || l.includes("amp") || l.includes("watt") || l.includes("count") || l.includes("bright") || l.includes("heat") || l.includes("threshold")) {
+		return "num";
+	}
+	if (l.includes("is_") || l.includes("open") || l.includes("lamp") || l.includes("led") || l.includes("switch") || l.includes("active") || l.includes("seen") || l.includes("on")) {
+		return "bool";
+	}
+	return "val";
+}
+
 function collectSubpartIds(
 	nodes: PartCatalogLoaderTypes.PartSubpartNode[] | undefined,
 	out: EditorCatalogOptionsTypes.AutocompleteOption[],
-	partLabel: string,
-	prefix = "",
+	_partLabel: string,
+	idxPrefix = "",
+	idPrefix = "",
 ): void {
 	if (!nodes) return;
 	for (let i = 0; i < nodes.length; i++) {
 		const n = nodes[i];
-		const path = prefix ? `${prefix}.${i}` : `${i}`;
-		const subId = n.id ?? `sub_${path}`;
+		const idxPath = idxPrefix ? `${idxPrefix}.${i}` : `${i}`;
+		const segId = (n.id && n.id.trim()) ? n.id.trim() : `sub_${i}`;
+		const idPath = idPrefix ? `${idPrefix}.${segId}` : segId;
 		out.push({
-			value: `@subpart:${subId}`,
-			label: `@subpart:${subId}`,
-			group: "Context Subpart",
-			detail: `${partLabel} · ${n.template}`,
+			value: `@self.${idPath}`,
+			label: `@self.${idPath}`,
+			group: "Subpart",
+			detail: n.template,
 		});
-		if (n.signalBindingIn) {
+		const sigIn = n.signalBindingIn?.trim() || (n.template === "indicator_bulb" ? "is_on" : n.template === "light_source" ? "voltage" : "");
+		if (sigIn) {
+			const cleanIn = sigIn.startsWith("@self.") ? sigIn.slice(6) : sigIn;
+			const fullSig = cleanIn.startsWith(`${idPath}.`) ? `@self.${cleanIn}` : `@self.${idPath}.${cleanIn}`;
 			out.push({
-				value: n.signalBindingIn,
-				label: n.signalBindingIn,
-				group: "Part Input Signal",
-				detail: `${subId} (${n.template})`,
+				value: fullSig,
+				label: fullSig,
+				group: "Local Signal",
+				detail: inferSignalTypeTag(cleanIn),
 			});
 		}
-		if (n.signalBindingOut) {
+		const sigOut = n.signalBindingOut?.trim() || (n.template === "rocker_switch" ? "is_on" : "");
+		if (sigOut) {
+			const cleanOut = sigOut.startsWith("@self.") ? sigOut.slice(6) : sigOut;
+			const fullSig = cleanOut.startsWith(`${idPath}.`) ? `@self.${cleanOut}` : `@self.${idPath}.${cleanOut}`;
 			out.push({
-				value: n.signalBindingOut,
-				label: n.signalBindingOut,
-				group: "Part Output Signal",
-				detail: `${subId} (${n.template})`,
+				value: fullSig,
+				label: fullSig,
+				group: "Local Signal",
+				detail: inferSignalTypeTag(cleanOut),
 			});
 		}
 		if (n.children && n.children.length > 0) {
-			collectSubpartIds(n.children, out, partLabel, path);
+			collectSubpartIds(n.children, out, _partLabel, idxPath, idPath);
 		}
 	}
 }
@@ -185,6 +207,38 @@ export const EditorCatalogOptions = {
 
 	getRoutineOptions(): EditorCatalogOptionsTypes.AutocompleteOption[] {
 		const opts: EditorCatalogOptionsTypes.AutocompleteOption[] = [];
+		const pushRoutineAndSubs = (def: RoutineSystemTypes.SubroutineDefinition) => {
+			const scopeTag = def.contextMode === "part_local" ? "@self" : "global";
+			opts.push({
+				value: def.id,
+				label: def.id,
+				group: def.isCustom ? "Custom Routine" : "Routine",
+				detail: scopeTag,
+			});
+			if (def.sourceCode) {
+				const subRegex = /^\s*#subroutine\s+([A-Za-z0-9_-]+)/gm;
+				let match: RegExpExecArray | null = subRegex.exec(def.sourceCode);
+				while (match) {
+					const subName = match[1];
+					const fullRef = `${def.id}.${subName}`;
+					opts.push({
+						value: fullRef,
+						label: fullRef,
+						group: "Subroutine",
+						detail: scopeTag,
+					});
+					match = subRegex.exec(def.sourceCode);
+				}
+			}
+		};
+
+		const seenIds = new Set<string>();
+		const custom = DeveloperContentStore.loadBundle();
+		for (const r of Object.values(custom.routines ?? {})) {
+			if (!r?.id) continue;
+			seenIds.add(r.id);
+			pushRoutineAndSubs(r);
+		}
 		const manifest = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineListFile>(
 			"subroutines/subroutinelist.json",
 		);
@@ -192,23 +246,9 @@ export const EditorCatalogOptions = {
 			const def = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineDefinition>(
 				`subroutines/${file}`,
 			);
-			if (def?.id) {
-				opts.push({
-					value: def.id,
-					label: def.name || def.id,
-					group: def.contextMode === "part_local" ? "Routine (Part-Local)" : "Routine (Global)",
-					detail: def.id,
-				});
+			if (def?.id && !seenIds.has(def.id)) {
+				pushRoutineAndSubs(def);
 			}
-		}
-		const custom = DeveloperContentStore.loadBundle();
-		for (const r of Object.values(custom.routines ?? {})) {
-			opts.push({
-				value: r.id,
-				label: r.name || r.id,
-				group: r.contextMode === "part_local" ? "Custom (Part-Local)" : "Custom (Global)",
-				detail: r.id,
-			});
 		}
 		return dedupeOptions(opts);
 	},
@@ -283,10 +323,9 @@ export const EditorCatalogOptions = {
 		contextPartId?: string,
 	): EditorCatalogOptionsTypes.AutocompleteOption[] {
 		const opts: EditorCatalogOptionsTypes.AutocompleteOption[] = [
-			{ value: "@self", label: "@self (Owning Part / Prop)", group: "Context Self", detail: "Current instance" },
-			{ value: "@part", label: "@part (Parent Fixture)", group: "Context Self", detail: "Root fixture" },
-			{ value: "front_door", label: "front_door (House Entrance)", group: "House Door", detail: "Door pivot" },
-			{ value: "grandma", label: "grandma (NPC Actor)", group: "Actor", detail: "Grandma character" },
+			{ value: "@self", label: "@self", group: "Context", detail: "owner" },
+			{ value: "front_door", label: "front_door", group: "Door", detail: "pivot" },
+			{ value: "grandma", label: "grandma", group: "Actor", detail: "npc" },
 		];
 
 		const reg = PartCatalogLoader.loadFromPartList(undefined, true);
@@ -302,7 +341,7 @@ export const EditorCatalogOptions = {
 			const subOpts: EditorCatalogOptionsTypes.AutocompleteOption[] = [];
 			collectSubpartIds(allPartGeos[contextPartId].subparts, subOpts, contextPartId);
 			for (const o of subOpts) {
-				if (o.value.startsWith("@subpart:")) {
+				if (o.group === "Subpart") {
 					opts.push(o);
 				}
 			}
@@ -311,7 +350,7 @@ export const EditorCatalogOptions = {
 				const subOpts: EditorCatalogOptionsTypes.AutocompleteOption[] = [];
 				collectSubpartIds(geo.subparts, subOpts, pid);
 				for (const o of subOpts) {
-					if (o.value.startsWith("@subpart:")) {
+					if (o.group === "Subpart") {
 						opts.push(o);
 					}
 				}
@@ -330,33 +369,33 @@ export const EditorCatalogOptions = {
 			for (const p of house.geometry.props ?? []) {
 				opts.push({
 					value: p.id,
-					label: p.label ?? p.id,
-					group: "Scene Prop",
-					detail: `${p.partId} · ${p.id}`,
+					label: p.id,
+					group: "Prop",
+					detail: p.partId,
 				});
 			}
 			for (const slot of house.meta.recommendedSlots ?? []) {
 				opts.push({
 					value: slot.id,
-					label: slot.label,
-					group: "Mount Slot",
-					detail: `${slot.room} · ${slot.kind}`,
+					label: slot.id,
+					group: "Fixture",
+					detail: slot.kind,
 				});
 			}
 			opts.push({
 				value: house.meta.initialBreaker.id,
-				label: `Main Breaker (${house.meta.initialBreaker.id})`,
+				label: house.meta.initialBreaker.id,
 				group: "Fixture",
-				detail: house.meta.initialBreaker.room,
+				detail: "breaker",
 			});
 			for (const w of house.geometry.walls ?? []) {
-				if (w.id) opts.push({ value: w.id, label: w.label ?? w.id, group: "House Element", detail: "wall" });
+				if (w.id) opts.push({ value: w.id, label: w.id, group: "Element", detail: "wall" });
 			}
 			for (const f of house.geometry.furnishings ?? []) {
-				if (f.id) opts.push({ value: f.id, label: f.label ?? f.id, group: "House Element", detail: "furnishing" });
+				if (f.id) opts.push({ value: f.id, label: f.id, group: "Element", detail: "prop" });
 			}
 			for (const bm of house.geometry.buildingMeshes ?? []) {
-				opts.push({ value: bm.id, label: bm.label ?? bm.id, group: "Building Mesh", detail: bm.meshClass });
+				opts.push({ value: bm.id, label: bm.id, group: "Mesh", detail: bm.meshClass });
 			}
 		}
 
@@ -368,15 +407,11 @@ export const EditorCatalogOptions = {
 		activeRoutine?: RoutineSystemTypes.SubroutineDefinition | null,
 	): EditorCatalogOptionsTypes.AutocompleteOption[] {
 		const opts: EditorCatalogOptionsTypes.AutocompleteOption[] = [
-			{ value: "is_on", label: "is_on", group: "Common Local", detail: "boolean" },
-			{ value: "door_open", label: "door_open", group: "Common Local", detail: "boolean" },
-			{ value: "activated", label: "activated", group: "Common Local", detail: "boolean" },
-			{ value: "voltage", label: "voltage", group: "Part Electrical", detail: "number (V)" },
-			{ value: "current", label: "current", group: "Part Electrical", detail: "number (A)" },
-			{ value: "brightness", label: "brightness", group: "Part Light", detail: "0..1" },
-			{ value: "heat", label: "heat", group: "Part Thermal", detail: "0..1" },
-			{ value: "use_count", label: "use_count", group: "Counter", detail: "integer" },
-			{ value: "safety_notice_seen", label: "safety_notice_seen", group: "Global Flag", detail: "boolean" },
+			{ value: "@self.is_on", label: "@self.is_on", group: "Core", detail: "bool" },
+			{ value: "@self.door_open", label: "@self.door_open", group: "Core", detail: "bool" },
+			{ value: "@self.voltage", label: "@self.voltage", group: "Core", detail: "num" },
+			{ value: "@self.use_count", label: "@self.use_count", group: "Core", detail: "num" },
+			{ value: "is_on", label: "is_on", group: "Signal", detail: "bool" },
 		];
 
 		if (activeRoutine?.defaultSignals) {
@@ -384,8 +419,8 @@ export const EditorCatalogOptions = {
 				opts.push({
 					value: k,
 					label: k,
-					group: "Routine Default",
-					detail: String(activeRoutine.defaultSignals[k]),
+					group: "Routine",
+					detail: inferSignalTypeTag(k, activeRoutine.defaultSignals[k]),
 				});
 			}
 		}
@@ -394,7 +429,7 @@ export const EditorCatalogOptions = {
 			const stepKeys = new Set<string>();
 			collectSignalsFromSteps(activeRoutine.steps, stepKeys);
 			for (const k of stepKeys) {
-				opts.push({ value: k, label: k, group: "Used in Routine" });
+				opts.push({ value: k, label: k, group: "Routine", detail: inferSignalTypeTag(k) });
 			}
 		}
 
@@ -410,14 +445,14 @@ export const EditorCatalogOptions = {
 			const subOpts: EditorCatalogOptionsTypes.AutocompleteOption[] = [];
 			collectSubpartIds(allPartGeos[contextPartId].subparts, subOpts, contextPartId);
 			for (const o of subOpts) {
-				if (!o.value.startsWith("@subpart:")) opts.push(o);
+				if (o.group === "Local Signal") opts.push(o);
 			}
 		} else {
 			for (const [pid, geo] of Object.entries(allPartGeos)) {
 				const subOpts: EditorCatalogOptionsTypes.AutocompleteOption[] = [];
 				collectSubpartIds(geo.subparts, subOpts, pid);
 				for (const o of subOpts) {
-					if (!o.value.startsWith("@subpart:")) opts.push(o);
+					if (o.group === "Local Signal") opts.push(o);
 				}
 			}
 		}

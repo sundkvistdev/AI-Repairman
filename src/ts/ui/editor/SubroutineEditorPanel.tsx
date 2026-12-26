@@ -6,7 +6,9 @@ import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { SoundEngine } from "../../audio/SoundEngine";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
+import { ResizableSplitPane } from "./ResizableSplitPane";
 import { RoutineCodeEditor } from "./RoutineCodeEditor";
 import {
 	ArrowDown,
@@ -24,6 +26,7 @@ import {
 
 export interface SubroutineEditorPanelProps {
 	onRoutineSaved?: (routineId: string) => void;
+	history?: EditorHistoryManager;
 }
 
 const STEP_CATEGORIES: Array<{
@@ -136,11 +139,12 @@ function createDefaultStep(
 
 export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	onRoutineSaved,
+	history,
 }) => {
 	const [routines, setRoutines] = useState<RoutineSystemTypes.SubroutineDefinition[]>(() =>
 		new RoutineSystem().listRoutines(),
 	);
-	const [draft, setDraft] = useState<RoutineSystemTypes.SubroutineDefinition>(() => {
+	const [draft, setDraftRaw] = useState<RoutineSystemTypes.SubroutineDefinition>(() => {
 		const initial = new RoutineSystem().listRoutines()[0];
 		return (
 			initial ?? {
@@ -153,6 +157,48 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			}
 		);
 	});
+	const draftRef = useRef(draft);
+	draftRef.current = draft;
+	const historyRef = useRef(history);
+	historyRef.current = history;
+
+	const setDraft = (updater: React.SetStateAction<RoutineSystemTypes.SubroutineDefinition>) => {
+		const prev = draftRef.current;
+		const next = typeof updater === "function" ? updater(prev) : updater;
+		draftRef.current = next;
+		setDraftRaw(next);
+	};
+
+	const applyDraftChange = (
+		label: string,
+		updater: (prev: RoutineSystemTypes.SubroutineDefinition) => RoutineSystemTypes.SubroutineDefinition,
+		mergeKey?: string,
+	) => {
+		const prev = draftRef.current;
+		const next = updater(prev);
+		if (next === prev) return;
+		draftRef.current = next;
+		setDraftRaw(next);
+		const h = historyRef.current;
+		if (h && !h.isReplaying()) {
+			const before = prev;
+			const after = next;
+			h.push({
+				tab: "routines",
+				label,
+				mergeKey,
+				undo: () => {
+					draftRef.current = before;
+					setDraftRaw(before);
+				},
+				redo: () => {
+					draftRef.current = after;
+					setDraftRaw(after);
+				},
+			});
+		}
+	};
+
 	const [editorMode, setEditorMode] = useState<"visual" | "code" | "json">("visual");
 	const [jsonText, setJsonText] = useState("");
 	const [statusMsg, setStatusMsg] = useState(
@@ -315,16 +361,20 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	};
 
 	const updateStep = (idx: number, patch: Partial<RoutineSystemTypes.RoutineStep>) => {
-		setDraft((prev) => ({
-			...prev,
-			steps: prev.steps.map((st, i) =>
-				i === idx ? ({ ...st, ...patch } as RoutineSystemTypes.RoutineStep) : st,
-			),
-		}));
+		applyDraftChange(
+			`Edit routine step #${idx + 1}`,
+			(prev) => ({
+				...prev,
+				steps: prev.steps.map((st, i) =>
+					i === idx ? ({ ...st, ...patch } as RoutineSystemTypes.RoutineStep) : st,
+				),
+			}),
+			`routine:${draftRef.current.id}:step:${idx}`,
+		);
 	};
 
 	const moveStep = (idx: number, dir: -1 | 1) => {
-		setDraft((prev) => {
+		applyDraftChange(`Reorder routine step #${idx + 1}`, (prev) => {
 			const target = idx + dir;
 			if (target < 0 || target >= prev.steps.length) return prev;
 			const next = [...prev.steps];
@@ -336,14 +386,14 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	};
 
 	const removeStep = (idx: number) => {
-		setDraft((prev) => ({
+		applyDraftChange(`Remove routine step #${idx + 1}`, (prev) => ({
 			...prev,
 			steps: prev.steps.filter((_, i) => i !== idx),
 		}));
 	};
 
 	const handleAddStep = (kind: RoutineSystemTypes.RoutineStep["type"]) => {
-		setDraft((prev) => ({
+		applyDraftChange(`Add ${kind} step`, (prev) => ({
 			...prev,
 			steps: [...prev.steps, createDefaultStep(kind, prev.contextMode ?? "global")],
 		}));
@@ -1203,9 +1253,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	};
 
 	return (
-		<div className="grid h-full grid-cols-1 gap-1 lg:grid-cols-12">
-			{/* Left Column: Routine Catalog */}
-			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-3">
+		<ResizableSplitPane
+			direction="horizontal"
+			defaultRatio={0.23}
+			minFirstPx={190}
+			minSecondPx={460}
+			storageKey="ghr_split_routines_left_v1"
+			className="h-full"
+			first={
+				/* Left Column: Routine Catalog */
+				<div className="flex h-full min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1">
 				<div className="mb-1 flex items-center justify-between gap-1">
 					<h3 className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-400">
 						<Workflow className="h-3 w-3" />
@@ -1283,9 +1340,18 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					})}
 				</div>
 			</div>
-
-			{/* Center Column: Step Pipeline / JSON Editor */}
-			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-6">
+			}
+			second={
+				<ResizableSplitPane
+					direction="horizontal"
+					defaultRatio={0.68}
+					minFirstPx={320}
+					minSecondPx={210}
+					storageKey="ghr_split_routines_right_v1"
+					className="h-full"
+					first={
+						/* Center Column: Step Pipeline / JSON Editor */
+						<div className="flex h-full min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1">
 				<div className="mb-1 space-y-1 border-b border-stone-800 pb-1">
 					<div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
 						<label className="block">
@@ -1294,7 +1360,13 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								type="text"
 								data-testid="routine-id-input"
 								value={draft.id}
-								onChange={(e) => setDraft((prev) => ({ ...prev, id: e.target.value }))}
+								onChange={(e) =>
+									applyDraftChange(
+										"Edit routine ID",
+										(prev) => ({ ...prev, id: e.target.value }),
+										"routine:id",
+									)
+								}
 								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							/>
 						</label>
@@ -1303,7 +1375,13 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 							<input
 								type="text"
 								value={draft.name}
-								onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
+								onChange={(e) =>
+									applyDraftChange(
+										"Edit routine name",
+										(prev) => ({ ...prev, name: e.target.value }),
+										"routine:name",
+									)
+								}
 								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
@@ -1313,7 +1391,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								data-testid="routine-context-mode"
 								value={draft.contextMode ?? "global"}
 								onChange={(e) =>
-									setDraft((prev) => ({
+									applyDraftChange("Change routine contextMode", (prev) => ({
 										...prev,
 										contextMode: e.target.value as RoutineSystemTypes.RoutineContextMode,
 									}))
@@ -1330,20 +1408,49 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								testId="routine-context-part"
 								value={draft.contextPartId ?? ""}
 								options={partOptions}
-								onChange={(val) => setDraft((prev) => ({ ...prev, contextPartId: val || undefined }))}
+								onChange={(val) =>
+									applyDraftChange("Change routine context part", (prev) => ({
+										...prev,
+										contextPartId: val || undefined,
+									}))
+								}
 								placeholder="Optional part ID..."
 							/>
 						</div>
 					</div>
-					<div className="flex items-end gap-1">
+					<div className="flex flex-wrap items-end gap-1">
 						<label className="block min-w-0 flex-1">
 							<span className="block text-[9px] font-bold uppercase text-stone-400">Description</span>
 							<input
 								type="text"
 								value={draft.description ?? ""}
-								onChange={(e) => setDraft((prev) => ({ ...prev, description: e.target.value }))}
+								onChange={(e) =>
+									applyDraftChange(
+										"Edit routine description",
+										(prev) => ({ ...prev, description: e.target.value }),
+										"routine:desc",
+									)
+								}
 								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
+						</label>
+						<label
+							className="flex shrink-0 cursor-pointer items-center gap-1 rounded-none border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:border-emerald-500/60"
+							title="Compile this routine to .ghbc bytecode when exporting package ZIP"
+						>
+							<input
+								type="checkbox"
+								data-testid="routine-compile-export-checkbox"
+								checked={Boolean(draft.compileForExport)}
+								onChange={(e) =>
+									applyDraftChange("Toggle Compile for export", (prev) => ({
+										...prev,
+										compileForExport: e.target.checked,
+									}))
+								}
+								className="h-3 w-3 accent-emerald-500"
+							/>
+							<span className="font-mono text-[10px]">Compile for export</span>
 						</label>
 						<div className="flex items-center gap-0.5">
 						<button
@@ -1446,12 +1553,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 						bytecodeB64={draft.bytecodeB64}
 						signalSuggestions={signalOptions.map((o) => o.value)}
 						onChangeSource={(sourceCode, bytecodeB64) =>
-							setDraft((prev) => ({
-								...prev,
-								routineMode: "bytecode",
-								sourceCode,
-								bytecodeB64,
-							}))
+							applyDraftChange(
+								"Edit routine bytecode",
+								(prev) => ({
+									...prev,
+									routineMode: "bytecode",
+									sourceCode,
+									bytecodeB64,
+								}),
+								`routine:${draftRef.current.id}:src`,
+							)
 						}
 						onRunBytecode={handleRunSandbox}
 					/>
@@ -1532,9 +1643,10 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					</>
 				)}
 			</div>
-
-			{/* Right Column: Sandbox Tester */}
-			<div className="flex min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1 lg:col-span-3">
+					}
+					second={
+						/* Right Column: Sandbox Tester */
+						<div className="flex h-full min-h-0 flex-col rounded-none border border-stone-700 bg-[#121720] p-1">
 				<div className="mb-1 flex items-center justify-between gap-1">
 					<h3 className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
 						Sandbox Runner
@@ -1686,7 +1798,10 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					)}
 				</div>
 			</div>
-		</div>
+					}
+				/>
+			}
+		/>
 	);
 };
 

@@ -11,6 +11,8 @@ const DEFAULT_SETTINGS: EditorSettingsTypes.EditorSettingsData = {
 	preferredObjUpAxis: "y",
 	preferredObjScale: 1,
 	autoBakeOnSave: true,
+	uiScale: 1,
+	useBitmapPixelFont: true,
 };
 
 let cachedSettings: EditorSettingsTypes.EditorSettingsData | null = null;
@@ -30,6 +32,8 @@ function loadFromStorage(): EditorSettingsTypes.EditorSettingsData {
 			defaultSnapStep: Math.max(0.001, Number(parsed.defaultSnapStep ?? DEFAULT_SETTINGS.defaultSnapStep) || 0.05),
 			defaultRotSnapDeg: Math.max(1, Number(parsed.defaultRotSnapDeg ?? DEFAULT_SETTINGS.defaultRotSnapDeg) || 15),
 			preferredObjScale: Math.max(0.001, Number(parsed.preferredObjScale ?? DEFAULT_SETTINGS.preferredObjScale) || 1),
+			uiScale: Math.min(1.25, Math.max(0.75, Number(parsed.uiScale ?? DEFAULT_SETTINGS.uiScale) || 1)),
+			useBitmapPixelFont: typeof parsed.useBitmapPixelFont === "boolean" ? parsed.useBitmapPixelFont : DEFAULT_SETTINGS.useBitmapPixelFont,
 		};
 	} catch {
 		return { ...DEFAULT_SETTINGS };
@@ -59,6 +63,7 @@ export const EditorSettings = {
 			...cur,
 			...patch,
 		};
+		next.uiScale = Math.min(1.25, Math.max(0.75, Number(next.uiScale) || 1));
 		cachedSettings = next;
 		saveToStorage(next);
 		for (const fn of listeners) {

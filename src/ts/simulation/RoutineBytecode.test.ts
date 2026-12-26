@@ -92,3 +92,55 @@ jmp @missing_label
 	assert.equal(bad.errors[0].line, 4);
 	assert.equal(bad.errors[1].line, 5);
 });
+
+test("RoutineBytecode transpiles visual steps cleanly and invokes other_routine.sub_routine across VMs", () => {
+	const visualSrc = RoutineBytecode.transpileStepsToSource({
+		id: "vis_door",
+		name: "Visual Door",
+		contextMode: "part_local",
+		steps: [
+			{ type: "set_signal", signal: "@self.door.handle.lamp", value: true },
+			{ type: "call_subroutine", routineId: "lib_mod.announce" },
+		],
+	});
+	const compiledVis = RoutineBytecode.compile(visualSrc, "vis_door");
+	assert.equal(compiledVis.ok, true);
+
+	const hints: string[] = [];
+	const sys = new RoutineSystem({
+		onHint: (h) => hints.push(h.message),
+	});
+	sys.registerInlineRoutine({
+		id: "lib_mod",
+		name: "Library Module",
+		contextMode: "part_local",
+		routineMode: "bytecode",
+		sourceCode: [
+			"#routine lib_mod",
+			"return_value",
+			"#subroutine announce",
+			"load_value 42",
+			"return_value",
+		].join("\n"),
+		steps: [],
+	});
+	sys.registerInlineRoutine({
+		id: "vm_caller",
+		name: "VM Caller",
+		contextMode: "part_local",
+		routineMode: "bytecode",
+		sourceCode: [
+			"#routine vm_caller",
+			'call_routine "lib_mod.announce"',
+			"save_value @self.door.handle.result",
+			"return_value",
+		].join("\n"),
+		steps: [],
+	});
+
+	const r = sys.executeRoutine("vm_caller", undefined, 0, { partInstanceId: "p9" });
+	assert.equal(r.ok, true);
+	assert.equal(sys.getScopedSignal("part:p9", "door.handle.result"), 42);
+	void hints;
+});
+

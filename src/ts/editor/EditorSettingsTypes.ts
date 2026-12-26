@@ -11,5 +11,7 @@ export namespace EditorSettingsTypes {
 		preferredObjUpAxis: PreferredUpAxis;
 		preferredObjScale: number;
 		autoBakeOnSave: boolean;
+		uiScale: number;
+		useBitmapPixelFont: boolean;
 	}
 }

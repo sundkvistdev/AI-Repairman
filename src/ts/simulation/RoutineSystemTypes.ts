@@ -241,6 +241,7 @@ export namespace RoutineSystemTypes {
 		routineMode?: "steps" | "bytecode";
 		sourceCode?: string;
 		bytecodeB64?: string;
+		compileForExport?: boolean;
 		isCustom?: boolean;
 	}
 

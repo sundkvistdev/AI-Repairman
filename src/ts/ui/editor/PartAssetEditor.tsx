@@ -24,6 +24,7 @@ import { PartSubpartEngine } from "../../world/PartSubpartEngine";
 import { AssetLibrary } from "../../assets/AssetLibrary";
 import { EditorSettings } from "../../editor/EditorSettings";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { AssetMaterialFactory } from "../../world/AssetMaterialFactory";
 import { EditorLayerPanel } from "./EditorLayerPanel";
 import { EditorHierarchyItem, EditorHierarchyPanel } from "./EditorHierarchyPanel";
@@ -31,6 +32,7 @@ import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { PartModelerPanel } from "./PartModelerPanel";
 import { UvEditorPanel } from "./UvEditorPanel";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
+import { ResizableSplitPane } from "./ResizableSplitPane";
 import {
 	Box,
 	Copy,
@@ -49,6 +51,8 @@ import {
 
 export interface PartAssetEditorProps {
 	externalToolCmd?: { tool: string; seq: number };
+	isActive?: boolean;
+	history?: EditorHistoryManager;
 	onPartSaved: (partId: string) => void;
 }
 
@@ -510,6 +514,8 @@ function getItemLayerId(
 
 export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 	externalToolCmd,
+	isActive = true,
+	history,
 	onPartSaved,
 }) => {
 	const [choices, setChoices] = useState<PartEntryChoice[]>(() => listEditableParts());
@@ -519,8 +525,8 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 	const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>(
 		`${initialChoice.kind}:${initialChoice.id}`,
 	);
-	const [meta, setMeta] = useState<PartCatalogLoaderTypes.PartMetadataFile>(initialPair.meta);
-	const [geo, setGeo] = useState<PartCatalogLoaderTypes.FixtureGeometryDefinition>(initialPair.geo);
+	const [meta, setMetaRaw] = useState<PartCatalogLoaderTypes.PartMetadataFile>(initialPair.meta);
+	const [geo, setGeoRaw] = useState<PartCatalogLoaderTypes.FixtureGeometryDefinition>(initialPair.geo);
 
 	// Layers & Selection State
 	const layers = useMemo(() => EditorLayerUtils.ensurePartLayers(geo.layers), [geo.layers]);
@@ -643,17 +649,91 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		pivotGizmo: THREE.Group;
 		objectMap: Map<string, THREE.Object3D>;
 		handle: FixtureVisualHandle | null;
+		onResize: () => void;
+		resumeLoop: () => void;
 	} | null>(null);
 
+	const isActiveRef = useRef<boolean>(isActive);
+	isActiveRef.current = isActive;
+	const historyRef = useRef<EditorHistoryManager | undefined>(history);
+	historyRef.current = history;
 	const isTransformingRef = useRef<boolean>(false);
 	const dragSnapshotRef = useRef<{
 		startPos: THREE.Vector3;
 		siblingStarts: Map<string, THREE.Vector3>;
 	} | null>(null);
+	const metaRef = useRef(meta);
+	metaRef.current = meta;
 	const geoRef = useRef(geo);
 	geoRef.current = geo;
 	const metaKindRef = useRef(meta.kind);
 	metaKindRef.current = meta.kind;
+
+	const setGeo = useCallback(
+		(
+			updater: React.SetStateAction<PartCatalogLoaderTypes.FixtureGeometryDefinition>,
+			label = "Edit Part Geometry",
+			mergeKey?: string,
+		) => {
+			const prev = geoRef.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			geoRef.current = next;
+			setGeoRaw(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const snapBefore = prev;
+				const snapAfter = next;
+				h.push({
+					tab: "parts",
+					label: `${label} (${metaRef.current.id})`,
+					mergeKey: mergeKey ?? `parts:geo:${metaRef.current.id}`,
+					undo: () => {
+						geoRef.current = snapBefore;
+						setGeoRaw(snapBefore);
+					},
+					redo: () => {
+						geoRef.current = snapAfter;
+						setGeoRaw(snapAfter);
+					},
+				});
+			}
+		},
+		[],
+	);
+
+	const setMeta = useCallback(
+		(
+			updater: React.SetStateAction<PartCatalogLoaderTypes.PartMetadataFile>,
+			label = "Edit Part Metadata",
+			mergeKey?: string,
+		) => {
+			const prev = metaRef.current;
+			const next = typeof updater === "function" ? updater(prev) : updater;
+			if (next === prev) return;
+			metaRef.current = next;
+			setMetaRaw(next);
+			const h = historyRef.current;
+			if (h && !h.isReplaying()) {
+				const snapBefore = prev;
+				const snapAfter = next;
+				h.push({
+					tab: "parts",
+					label: `${label} (${next.id})`,
+					mergeKey: mergeKey ?? `parts:meta:${prev.id}`,
+					undo: () => {
+						metaRef.current = snapBefore;
+						setMetaRaw(snapBefore);
+					},
+					redo: () => {
+						metaRef.current = snapAfter;
+						setMetaRaw(snapAfter);
+					},
+				});
+			}
+		},
+		[],
+	);
 	const layersRef = useRef(layers);
 	layersRef.current = layers;
 	const activeLayerIdRef = useRef(activeLayerId);
@@ -790,8 +870,10 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		const id = rest.join(":");
 		const pair = loadPartPair(kind, id);
 		setSelectedChoiceKey(key);
-		setMeta(pair.meta);
-		setGeo(pair.geo);
+		metaRef.current = pair.meta;
+		geoRef.current = pair.geo;
+		setMetaRaw(pair.meta);
+		setGeoRaw(pair.geo);
 		setMeshEditMode("object");
 		const firstK =
 			pair.geo.elements.length > 0
@@ -1005,6 +1087,8 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			pivotGizmo,
 			objectMap: new Map<string, THREE.Object3D>(),
 			handle: null as FixtureVisualHandle | null,
+			onResize: () => {},
+			resumeLoop: () => {},
 		};
 		threeRef.current = state;
 
@@ -1304,6 +1388,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			camera.updateProjectionMatrix();
 			renderer.setSize(rw, rh);
 		};
+		state.onResize = onResize;
 		window.addEventListener("resize", onResize);
 		const resizeObs = new ResizeObserver(onResize);
 		resizeObs.observe(host);
@@ -1311,19 +1396,28 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		let rafId = 0;
 		let timeoutId = 0;
 		let disposed = false;
+		let loopRunning = false;
 		let prevMs = performance.now();
 		const scheduleNextTick = () => {
-			if (disposed) return;
+			if (disposed || !isActiveRef.current) {
+				loopRunning = false;
+				return;
+			}
 			if (isSoftwareGl) {
 				timeoutId = window.setTimeout(() => {
-					if (!disposed) rafId = window.requestAnimationFrame(tick);
+					if (!disposed && isActiveRef.current) rafId = window.requestAnimationFrame(tick);
+					else loopRunning = false;
 				}, 24);
 			} else {
 				rafId = window.requestAnimationFrame(tick);
 			}
 		};
 		const tick = () => {
-			if (disposed) return;
+			if (disposed || !isActiveRef.current) {
+				loopRunning = false;
+				return;
+			}
+			loopRunning = true;
 			const nowMs = performance.now();
 			const dt = Math.min(0.05, (nowMs - prevMs) / 1000);
 			prevMs = nowMs;
@@ -1355,10 +1449,19 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			renderer.render(scene, camera);
 			scheduleNextTick();
 		};
-		tick();
+		state.resumeLoop = () => {
+			if (!disposed && isActiveRef.current && !loopRunning) {
+				prevMs = performance.now();
+				tick();
+			}
+		};
+		if (isActiveRef.current) {
+			tick();
+		}
 
 		return () => {
 			disposed = true;
+			loopRunning = false;
 			window.cancelAnimationFrame(rafId);
 			window.clearTimeout(timeoutId);
 			resizeObs.disconnect();
@@ -1380,6 +1483,13 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			threeRef.current = null;
 		};
 	}, [commitTransformedPartObjects]);
+
+	useEffect(() => {
+		if (isActive && threeRef.current) {
+			threeRef.current.onResize();
+			threeRef.current.resumeLoop();
+		}
+	}, [isActive]);
 
 	// Rebuild part preview ONLY when NOT mid-drag
 	useEffect(() => {
@@ -1777,8 +1887,10 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		const updatedChoices = listEditableParts();
 		setChoices(updatedChoices);
 		setSelectedChoiceKey(`${finalMeta.kind}:${finalMeta.id}`);
-		setMeta(finalMeta);
-		setGeo(finalGeo);
+		metaRef.current = finalMeta;
+		geoRef.current = finalGeo;
+		setMetaRaw(finalMeta);
+		setGeoRaw(finalGeo);
 		onPartSaved(cleanId);
 		setStatusMsg(`Saved part "${finalMeta.name}" (${finalMeta.id}) to IndexedDB & baked OBJ cache!`);
 	}, [meta, geo, layers, onPartSaved]);
@@ -2343,9 +2455,17 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 				onChangeAxisConstraint={setAxisConstraint}
 			/>
 
-			{/* Main Workbench Grid */}
-			<div className="flex min-h-0 flex-1 flex-col gap-1 lg:flex-row">
-				<div className="flex min-h-[360px] min-w-0 flex-1 flex-col gap-0.5">
+			{/* Main Workbench Grid with Experimental Draggable Split Pane */}
+			<ResizableSplitPane
+				direction="horizontal"
+				defaultRatio={0.73}
+				minFirstPx={300}
+				minSecondPx={240}
+				storageKey="split:parts:main"
+				className="min-h-0 flex-1"
+				onResize={() => threeRef.current?.onResize()}
+				first={
+				<div className="flex h-full min-h-[360px] min-w-0 flex-1 flex-col gap-0.5 pr-0.5">
 					{/* Viewport Mode Switcher Strip (3D / Split 3D + UV / UV Editor) */}
 					<div className="flex flex-wrap items-center justify-between gap-1 border border-stone-700 bg-[#10141b] px-1 py-0.5 text-[10px]">
 						<div className="flex items-center gap-0.5">
@@ -2503,9 +2623,9 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 						</label>
 					</div>
 				</div>
-
-				{/* Right Panel: Hierarchy / Layers / Inspector / Modeler / Metadata */}
-				<div className="flex min-h-0 w-full shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1 lg:w-[310px] xl:w-[335px]">
+				}
+				second={
+				<div className="flex h-full min-h-0 w-full flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1">
 					<div className="flex flex-wrap items-center gap-0.5">
 						{(
 							[
@@ -3759,6 +3879,278 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 								</div>
 							)}
 
+							{currentSubpart.template === "indicator_bulb" && (
+								<div className="space-y-1 border-t border-stone-800 pt-1">
+									<div className="text-[10px] font-bold text-amber-300">
+										Indicator Bezel & Dome Appearance
+									</div>
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Bezel Material
+											<div className="mt-0.5" data-testid="subpart-bezel-material">
+												<ComboAutocomplete
+													value={
+														currentSubpart.templateArgs?.bezelMaterial ??
+														currentSubpart.templateArgs?.bezelMaterialId ??
+														"steelBrushed"
+													}
+													onChange={(mat) => {
+														const path = primaryKey.slice(4);
+														setGeo((prev) => {
+															const next = structuredClone(prev);
+															const sp = getSubpartByPath(next.subparts, path);
+															if (sp) {
+																sp.templateArgs = {
+																	...sp.templateArgs,
+																	bezelMaterial: mat,
+																	bezelMaterialId: mat,
+																};
+															}
+															return next;
+														});
+													}}
+													options={materialOptions}
+													placeholder="Bezel Material..."
+												/>
+											</div>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Bezel Color
+											<input
+												type="color"
+												data-testid="subpart-bezel-color"
+												value={
+													currentSubpart.templateArgs?.bezelColor?.startsWith("#")
+														? currentSubpart.templateArgs.bezelColor
+														: "#9ca3af"
+												}
+												onChange={(e) => {
+													const col = e.target.value;
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) sp.templateArgs = { ...sp.templateArgs, bezelColor: col };
+														return next;
+													});
+												}}
+												className="mt-0.5 h-6 w-full rounded-none border border-stone-600 bg-stone-950"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Dome Color
+											<input
+												type="color"
+												data-testid="subpart-dome-color"
+												value={
+													currentSubpart.templateArgs?.domeColor ??
+													currentSubpart.templateArgs?.onColor ??
+													"#ff5924"
+												}
+												onChange={(e) => {
+													const col = e.target.value;
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) {
+															sp.templateArgs = {
+																...sp.templateArgs,
+																domeColor: col,
+																onColor: col,
+															};
+														}
+														return next;
+													});
+												}}
+												className="mt-0.5 h-6 w-full rounded-none border border-stone-600 bg-stone-950"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Dome Opacity ({Math.round((currentSubpart.templateArgs?.domeOpacity ?? 0.92) * 100)}%)
+											<input
+												type="range"
+												data-testid="subpart-dome-opacity"
+												min={0.05}
+												max={1}
+												step={0.05}
+												value={currentSubpart.templateArgs?.domeOpacity ?? 0.92}
+												onChange={(e) => {
+													const op = Math.max(0.05, Math.min(1, Number(e.target.value) || 0.92));
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) sp.templateArgs = { ...sp.templateArgs, domeOpacity: op };
+														return next;
+													});
+												}}
+												className="mt-1.5 w-full accent-amber-500"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Off Color
+											<input
+												type="color"
+												value={currentSubpart.templateArgs?.offColor ?? "#402016"}
+												onChange={(e) => {
+													const col = e.target.value;
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) sp.templateArgs = { ...sp.templateArgs, offColor: col };
+														return next;
+													});
+												}}
+												className="mt-0.5 h-6 w-full rounded-none border border-stone-600 bg-stone-950"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Dome Radius
+											<input
+												type="number"
+												step={0.002}
+												min={0.005}
+												max={0.25}
+												value={currentSubpart.templateArgs?.radius ?? 0.014}
+												onChange={(e) => {
+													const r = Math.max(0.005, clampN(Number(e.target.value), 0.014));
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) sp.templateArgs = { ...sp.templateArgs, radius: r };
+														return next;
+													});
+												}}
+												className="mt-0.5 w-full rounded-none border border-stone-600 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+									</div>
+								</div>
+							)}
+
+							{currentSubpart.template === "rocker_switch" && (
+								<div className="space-y-1 border-t border-stone-800 pt-1">
+									<div className="text-[10px] font-bold text-sky-300">
+										Rocker Paddle & Bezel Customization
+									</div>
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Paddle Material
+											<div className="mt-0.5" data-testid="subpart-rocker-material">
+												<ComboAutocomplete
+													value={
+														currentSubpart.templateArgs?.paddleMaterial ??
+														currentSubpart.templateArgs?.paddleMaterialId ??
+														"plasticCheap"
+													}
+													onChange={(mat) => {
+														const path = primaryKey.slice(4);
+														setGeo((prev) => {
+															const next = structuredClone(prev);
+															const sp = getSubpartByPath(next.subparts, path);
+															if (sp) {
+																sp.templateArgs = {
+																	...sp.templateArgs,
+																	paddleMaterial: mat,
+																	paddleMaterialId: mat,
+																};
+															}
+															return next;
+														});
+													}}
+													options={materialOptions}
+													placeholder="Paddle Material..."
+												/>
+											</div>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Paddle Color
+											<input
+												type="color"
+												data-testid="subpart-rocker-color"
+												value={
+													currentSubpart.templateArgs?.paddleColor ??
+													currentSubpart.templateArgs?.color ??
+													"#ebe6dc"
+												}
+												onChange={(e) => {
+													const col = e.target.value;
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) {
+															sp.templateArgs = {
+																...sp.templateArgs,
+																paddleColor: col,
+																color: col,
+															};
+														}
+														return next;
+													});
+												}}
+												className="mt-0.5 h-6 w-full rounded-none border border-stone-600 bg-stone-950"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Bezel Material
+											<div className="mt-0.5" data-testid="subpart-bezel-material">
+												<ComboAutocomplete
+													value={
+														currentSubpart.templateArgs?.bezelMaterial ??
+														currentSubpart.templateArgs?.bezelMaterialId ??
+														"steelBrushed"
+													}
+													onChange={(mat) => {
+														const path = primaryKey.slice(4);
+														setGeo((prev) => {
+															const next = structuredClone(prev);
+															const sp = getSubpartByPath(next.subparts, path);
+															if (sp) {
+																sp.templateArgs = {
+																	...sp.templateArgs,
+																	bezelMaterial: mat,
+																	bezelMaterialId: mat,
+																};
+															}
+															return next;
+														});
+													}}
+													options={materialOptions}
+													placeholder="Bezel Material..."
+												/>
+											</div>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Bezel Color
+											<input
+												type="color"
+												data-testid="subpart-bezel-color"
+												value={
+													currentSubpart.templateArgs?.bezelColor?.startsWith("#")
+														? currentSubpart.templateArgs.bezelColor
+														: "#252932"
+												}
+												onChange={(e) => {
+													const col = e.target.value;
+													const path = primaryKey.slice(4);
+													setGeo((prev) => {
+														const next = structuredClone(prev);
+														const sp = getSubpartByPath(next.subparts, path);
+														if (sp) sp.templateArgs = { ...sp.templateArgs, bezelColor: col };
+														return next;
+													});
+												}}
+												className="mt-0.5 h-6 w-full rounded-none border border-stone-600 bg-stone-950"
+											/>
+										</label>
+									</div>
+								</div>
+							)}
+
 							{/* Interactable Flag & Routine Binding */}
 							<div className="space-y-1.5 border-t border-stone-800 pt-2">
 								<label className="flex items-center justify-between text-[11px] font-semibold text-stone-200">
@@ -3870,7 +4262,8 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 						</div>
 					)}
 				</div>
-			</div>
+				}
+			/>
 
 			{exportJson !== null && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">

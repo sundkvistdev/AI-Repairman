@@ -50,6 +50,11 @@ export namespace PartCatalogLoaderTypes {
 		// Common visual & sizing args
 		color?: string;
 		bezelColor?: string;
+		bezelMaterial?: string;
+		bezelMaterialId?: string;
+		paddleColor?: string;
+		paddleMaterial?: string;
+		paddleMaterialId?: string;
 		material?: string;
 		materialId?: string;
 		textureId?: string;
@@ -71,6 +76,8 @@ export namespace PartCatalogLoaderTypes {
 		// indicator_bulb args
 		offColor?: string;
 		onColor?: string;
+		domeColor?: string;
+		domeOpacity?: number;
 		emissiveIntensity?: number;
 		thresholdV?: number;
 		// light_source args

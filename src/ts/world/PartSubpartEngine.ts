@@ -57,6 +57,46 @@ function resolveColorMaterial(
 	});
 }
 
+function resolveMaterialWithColorTint(
+	materialRef: string | undefined,
+	colorOverride: string | undefined,
+	palette: HouseMaterialPalette,
+	roughness = 0.45,
+	metalness = 0.08,
+): THREE.Material {
+	const primaryKey = materialRef && materialRef.trim().length > 0 ? materialRef.trim() : colorOverride;
+	const baseMat = resolveColorMaterial(primaryKey, palette, roughness, metalness);
+	if (
+		materialRef &&
+		materialRef.trim().length > 0 &&
+		colorOverride &&
+		colorOverride.trim().startsWith("#") &&
+		baseMat instanceof THREE.MeshStandardMaterial
+	) {
+		const tinted = baseMat.clone();
+		tinted.color.set(colorOverride.trim());
+		return tinted;
+	}
+	return baseMat;
+}
+
+function resolveBusSignal(
+	bus: PartSubpartEngineTypes.FixtureSignalBus,
+	bindingKey: string,
+	subpartIdPath?: string,
+): number | boolean | string | undefined {
+	const clean = bindingKey.startsWith("@self.") ? bindingKey.slice(6) : bindingKey;
+	if (subpartIdPath) {
+		const fullKey = `${subpartIdPath}.${clean}`;
+		if (bus[`@self.${fullKey}`] !== undefined) return bus[`@self.${fullKey}`];
+		if (bus[fullKey] !== undefined) return bus[fullKey];
+	}
+	if (bus[bindingKey] !== undefined) return bus[bindingKey];
+	if (bus[`@self.${clean}`] !== undefined) return bus[`@self.${clean}`];
+	if (bus[clean] !== undefined) return bus[clean];
+	return undefined;
+}
+
 function buildSubpartMeshGeometry(
 	node: PartCatalogLoaderTypes.PartSubpartNode,
 	palette: HouseMaterialPalette,
@@ -130,10 +170,18 @@ export const PartSubpartEngine = {
 			node: PartCatalogLoaderTypes.PartSubpartNode,
 			parent: THREE.Object3D,
 			pathIndices: number[],
+			pathIds: string[],
 		) => {
 			const subPath = pathIndices.join(".");
+			const selfSegId =
+				node.id && node.id.trim().length > 0
+					? node.id.trim()
+					: `sub_${pathIndices[pathIndices.length - 1] ?? 0}`;
+			const nextPathIds = [...pathIds, selfSegId];
+			const subIdPath = nextPathIds.join(".");
 			const nodeGroup = new THREE.Group();
 			nodeGroup.userData.partSubPath = subPath;
+			nodeGroup.userData.partSubIdPath = subIdPath;
 			if (pathIndices.length === 1) {
 				nodeGroup.userData.partSubIndex = pathIndices[0];
 			}
@@ -172,6 +220,7 @@ export const PartSubpartEngine = {
 
 			const tagSubMesh = (m: THREE.Mesh) => {
 				m.userData.partSubPath = subPath;
+				m.userData.partSubIdPath = subIdPath;
 				if (pathIndices.length === 1) {
 					m.userData.partSubIndex = pathIndices[0];
 				}
@@ -238,13 +287,24 @@ export const PartSubpartEngine = {
 				tagSubMesh(proxyInteract);
 			} else if (node.template === "rocker_switch") {
 				const size = args.size ?? [0.056, 0.068, 0.022];
-				const mat = resolveColorMaterial(
-					node.materialId ?? args.materialId ?? args.color ?? args.material ?? "#ebe6dc",
+				const paddleMatRef =
+					args.paddleMaterial ?? args.paddleMaterialId ?? node.materialId ?? args.materialId ?? args.material;
+				const paddleColor = args.paddleColor ?? args.color ?? "#ebe6dc";
+				const mat = resolveMaterialWithColorTint(
+					typeof paddleMatRef === "string" ? paddleMatRef : undefined,
+					typeof paddleColor === "string" ? paddleColor : undefined,
 					palette,
 					args.roughness ?? 0.42,
 					args.metalness ?? 0.06,
 				);
-				const bezelMat = resolveColorMaterial(args.bezelColor ?? "#252932", palette, 0.55, 0.12);
+				const bezelMatRef = args.bezelMaterial ?? args.bezelMaterialId;
+				const bezelMat = resolveMaterialWithColorTint(
+					typeof bezelMatRef === "string" ? bezelMatRef : undefined,
+					args.bezelColor ?? "#252932",
+					palette,
+					0.5,
+					0.16,
+				);
 				const bezel = new THREE.Mesh(
 					new THREE.BoxGeometry(size[0] * 1.14, size[1] * 1.14, Math.max(0.006, size[2] * 0.45)),
 					bezelMat,
@@ -258,7 +318,7 @@ export const PartSubpartEngine = {
 						? buildSubpartMeshGeometry(
 								node,
 								palette,
-								node.materialId ?? args.materialId ?? args.color ?? args.material ?? "#ebe6dc",
+								(typeof paddleMatRef === "string" && paddleMatRef) ? paddleMatRef : String(paddleColor),
 								args.roughness ?? 0.42,
 								args.metalness ?? 0.06,
 						  )
@@ -273,10 +333,18 @@ export const PartSubpartEngine = {
 					flipAxis: args.flipAxis ?? "x",
 					maxAngleRad: args.maxAngleRad ?? 0.24,
 					signalBindingOut: node.signalBindingOut ?? "is_on",
+					subpartIdPath: subIdPath,
 				});
 			} else if (node.template === "indicator_bulb") {
 				const radius = args.radius ?? 0.012;
-				const bezelMat = resolveColorMaterial(args.bezelColor ?? "steelBrushed", palette, 0.35, 0.7);
+				const bezelMatRef = args.bezelMaterial ?? args.bezelMaterialId ?? node.materialId ?? args.materialId;
+				const bezelMat = resolveMaterialWithColorTint(
+					typeof bezelMatRef === "string" ? bezelMatRef : "steelBrushed",
+					typeof args.bezelColor === "string" ? args.bezelColor : undefined,
+					palette,
+					0.35,
+					0.7,
+				);
 				const bezel = new THREE.Mesh(
 					new THREE.CylinderGeometry(radius * 1.25, radius * 1.35, 0.008, 14),
 					bezelMat,
@@ -285,17 +353,31 @@ export const PartSubpartEngine = {
 				nodeGroup.add(bezel);
 				tagSubMesh(bezel);
 
-				const offCol = new THREE.Color(args.offColor ?? "#3a221d");
-				const onCol = new THREE.Color(args.onColor ?? "#ff5924");
+				const domeHex =
+					typeof args.domeColor === "string" && args.domeColor.trim().length > 0
+						? args.domeColor.trim()
+						: args.onColor ?? "#ff5924";
+				const onCol = new THREE.Color(domeHex);
+				const offCol =
+					typeof args.offColor === "string" && args.offColor.trim().length > 0
+						? new THREE.Color(args.offColor)
+						: onCol.clone().multiplyScalar(0.28);
+				const domeOpacity =
+					typeof args.domeOpacity === "number" && Number.isFinite(args.domeOpacity)
+						? Math.max(0.05, Math.min(1, args.domeOpacity))
+						: 0.92;
 				const lensMat = new THREE.MeshStandardMaterial({
 					color: offCol.clone(),
 					emissive: 0x000000,
 					emissiveIntensity: 0,
-					roughness: 0.25,
-					metalness: 0.05,
+					roughness: args.roughness ?? 0.18,
+					metalness: args.metalness ?? 0.05,
+					transparent: domeOpacity < 0.995,
+					opacity: domeOpacity,
+					depthWrite: domeOpacity >= 0.995,
 				});
 				const lens = new THREE.Mesh(
-					new THREE.SphereGeometry(radius, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
+					new THREE.SphereGeometry(radius, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.65),
 					lensMat,
 				);
 				lens.rotation.x = Math.PI / 2;
@@ -316,9 +398,11 @@ export const PartSubpartEngine = {
 					lensMat,
 					offColor: offCol,
 					onColor: onCol,
+					domeOpacity,
 					emissiveIntensity: args.emissiveIntensity ?? 2.0,
 					thresholdV: args.thresholdV ?? 25,
 					signalBindingIn: node.signalBindingIn ?? "is_on",
+					subpartIdPath: subIdPath,
 					microPointLight,
 				});
 			} else if (node.template === "housing_panel" || node.template === "mesh") {
@@ -442,19 +526,20 @@ export const PartSubpartEngine = {
 					flareEnabledRequested,
 					flareSize,
 					signalBindingIn: node.signalBindingIn ?? "voltage",
+					subpartIdPath: subIdPath,
 					worldPosition: new THREE.Vector3(),
 				});
 			}
 
 			if (node.children && node.children.length > 0) {
 				node.children.forEach((child, cIdx) => {
-					buildNode(child, nodeGroup, [...pathIndices, cIdx]);
+					buildNode(child, nodeGroup, [...pathIndices, cIdx], nextPathIds);
 				});
 			}
 		};
 
 		subparts.forEach((rootNode, rIdx) => {
-			buildNode(rootNode, rootGroup, [rIdx]);
+			buildNode(rootNode, rootGroup, [rIdx], []);
 		});
 		return handles;
 	},
@@ -479,8 +564,17 @@ export const PartSubpartEngine = {
 		// Pass 1: Process signal outputs from interactive rockers
 		for (const h of handles) {
 			if (h.kind !== "rocker_switch") continue;
-			const active = h.rockerIndex === 1 ? bus.right_rocker : bus.left_rocker;
+			const boundVal = resolveBusSignal(bus, h.signalBindingOut, h.subpartIdPath);
+			const active = typeof boundVal === "boolean"
+				? boundVal
+				: h.rockerIndex === 1
+					? bus.right_rocker
+					: bus.left_rocker;
 			bus[h.signalBindingOut] = active;
+			if (h.subpartIdPath) {
+				bus[`${h.subpartIdPath}.${h.signalBindingOut}`] = active;
+				bus[`@self.${h.subpartIdPath}.${h.signalBindingOut}`] = active;
+			}
 			const angle = active ? -h.maxAngleRad : h.maxAngleRad;
 			if (h.flipAxis === "y") {
 				h.pivot.rotation.y = angle;
@@ -494,7 +588,7 @@ export const PartSubpartEngine = {
 		// Pass 2: Process indicators and light emitters driven by the signal bus
 		for (const h of handles) {
 			if (h.kind === "indicator_bulb") {
-				const rawVal = bus[h.signalBindingIn];
+				const rawVal = resolveBusSignal(bus, h.signalBindingIn, h.subpartIdPath);
 				let activeRatio = 0;
 				if (!options.exploded) {
 					if (typeof rawVal === "boolean") {
@@ -508,6 +602,8 @@ export const PartSubpartEngine = {
 					ambientLightLevel: options.ambientLightLevel ?? 0.35,
 					indirectMode: options.indirectLightingMode ?? "simple",
 				});
+				h.lensMat.opacity = h.domeOpacity;
+				h.lensMat.transparent = h.domeOpacity < 0.995;
 				if (activeRatio > 0.02) {
 					h.lensMat.color.copy(h.onColor);
 					h.lensMat.emissive.copy(h.onColor);
@@ -533,7 +629,7 @@ export const PartSubpartEngine = {
 							h.baseColor.set(bus.bulb_color);
 						}
 					} else {
-						const sig = bus[h.signalBindingIn];
+						const sig = resolveBusSignal(bus, h.signalBindingIn, h.subpartIdPath);
 						outputFactor = PartSubpartUtils.computeSignalDimFactor(
 							sig,
 							h.ratedVoltage,

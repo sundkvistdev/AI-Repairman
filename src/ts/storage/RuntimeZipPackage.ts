@@ -2,10 +2,16 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { ObjCodec } from "../modeling/ObjCodec";
+import { BaseGameOverrides } from "../simulation/BaseGameOverrides";
 import { DeveloperContentStoreTypes } from "../simulation/DeveloperContentStoreTypes";
+import { HouseLoader } from "../simulation/HouseLoader";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
+import { JsonAssetDiscovery } from "../simulation/JsonAssetDiscovery";
+import { MissionCatalog } from "../simulation/MissionCatalog";
 import { MissionCatalogTypes } from "../simulation/MissionCatalogTypes";
+import { PartCatalogLoader } from "../simulation/PartCatalogLoader";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
+import { RoutineBytecode } from "../simulation/RoutineBytecode";
 import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
 import { Crc32Utils } from "./Crc32Utils";
 import { RuntimeZipPackageTypes } from "./RuntimeZipPackageTypes";
@@ -68,6 +74,121 @@ function readListEntries(
 }
 
 export const RuntimeZipPackage = {
+	buildCoreAssetPackBundle(
+		customOverlay?: DeveloperContentStoreTypes.StoredCustomBundle | null,
+		extraBakedObjs: Record<string, string> = {},
+	): DeveloperContentStoreTypes.StoredCustomBundle {
+		const builtinAssets: AssetLibraryTypes.AssetBundleSection = {
+			textures: structuredClone(AssetLibrary.getBuiltinTextures()),
+			materials: structuredClone(AssetLibrary.getBuiltinMaterials()),
+			meshes: structuredClone(AssetLibrary.getBuiltinMeshes()),
+			sounds: structuredClone(AssetLibrary.getBuiltinSounds()),
+		};
+		if (customOverlay?.assets) {
+			Object.assign(builtinAssets.textures, structuredClone(customOverlay.assets.textures));
+			Object.assign(builtinAssets.materials, structuredClone(customOverlay.assets.materials));
+			Object.assign(builtinAssets.meshes, structuredClone(customOverlay.assets.meshes));
+			Object.assign(builtinAssets.sounds, structuredClone(customOverlay.assets.sounds));
+		}
+
+		// Collect all builtin parts (+ custom overlay)
+		const parts: Record<
+			string,
+			{
+				meta: PartCatalogLoaderTypes.PartMetadataFile;
+				geometry: PartCatalogLoaderTypes.FixtureGeometryDefinition | PartCatalogLoaderTypes.BulbGeometryDefinition;
+			}
+		> = {};
+		const coreRegistry = PartCatalogLoader.loadFromPartList(undefined, false);
+		for (const meta of Object.values(coreRegistry.partMetas ?? {})) {
+			let geo:
+				| PartCatalogLoaderTypes.FixtureGeometryDefinition
+				| PartCatalogLoaderTypes.BulbGeometryDefinition
+				| undefined;
+			if (meta.kind === "breaker") geo = coreRegistry.breakerGeometry ?? undefined;
+			else if (meta.kind === "switch") geo = coreRegistry.switchGeometries[meta.id];
+			else if (meta.kind === "lamp_base") geo = coreRegistry.lampBaseGeometries[meta.id];
+			else if (meta.kind === "outlet") geo = coreRegistry.outletGeometries[meta.id];
+			else if (meta.kind === "appliance") geo = coreRegistry.applianceGeometries[meta.id];
+			else if (meta.kind === "bulb") geo = coreRegistry.bulbGeometries[meta.id];
+			else if (meta.kind === "prop") geo = coreRegistry.propGeometries[meta.id];
+			if (geo) {
+				parts[meta.id] = { meta: structuredClone(meta), geometry: structuredClone(geo) };
+			}
+		}
+		for (const [id, entry] of Object.entries(customOverlay?.parts ?? {})) {
+			parts[id] = structuredClone(entry);
+		}
+
+		// Collect houses
+		const houses: Record<string, HouseLoaderTypes.LoadedHouseBundle> = {};
+		for (const houseId of HouseLoader.listHouseIds()) {
+			try {
+				houses[houseId] = structuredClone(HouseLoader.loadHouse(houseId));
+			} catch {
+				// Ignore unreadable entry
+			}
+		}
+		for (const [id, house] of Object.entries(customOverlay?.houses ?? {})) {
+			houses[id] = structuredClone(house);
+		}
+
+		// Collect missions
+		const missions: Record<string, MissionCatalogTypes.MissionDefinition> = {};
+		for (const m of MissionCatalog.getAll()) {
+			missions[m.missionId] = structuredClone(m);
+		}
+		for (const [id, m] of Object.entries(customOverlay?.missions ?? {})) {
+			missions[id] = structuredClone(m);
+		}
+
+		// Collect builtin & custom routines
+		const routines: Record<string, RoutineSystemTypes.SubroutineDefinition> = {};
+		const rManifest = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineListFile>(
+			"subroutines/subroutinelist.json",
+		);
+		for (const file of rManifest?.subroutines ?? []) {
+			const clean = file.replace(/^\/+/, "");
+			const def = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineDefinition>(
+				`subroutines/${clean}`,
+			);
+			if (def?.id) {
+				routines[def.id] = structuredClone(def);
+			}
+		}
+		for (const [id, r] of Object.entries(customOverlay?.routines ?? {})) {
+			routines[id] = structuredClone(r);
+		}
+
+		return {
+			version: 1,
+			parts,
+			houses,
+			missions,
+			routines,
+			bakedObjs: {
+				...(customOverlay?.bakedObjs ?? {}),
+				...extraBakedObjs,
+			},
+			assets: builtinAssets,
+			baseGameOverrides: BaseGameOverrides.normalize(
+				customOverlay?.baseGameOverrides ?? BaseGameOverrides.getDefaults(),
+			),
+		};
+	},
+
+	exportCoreAssetPackZip(
+		customOverlay?: DeveloperContentStoreTypes.StoredCustomBundle | null,
+		extraBakedObjs: Record<string, string> = {},
+		options?: { packageId?: string; packageType?: RuntimeZipPackageTypes.ModPackageType },
+	): Uint8Array {
+		const coreBundle = RuntimeZipPackage.buildCoreAssetPackBundle(customOverlay, extraBakedObjs);
+		return RuntimeZipPackage.exportManifestPackageZip(coreBundle, extraBakedObjs, {
+			packageId: options?.packageId ?? "samsoft.ghr_core_pack",
+			packageType: options?.packageType ?? "replace",
+		});
+	},
+
 	exportManifestPackageZip(
 		bundle: DeveloperContentStoreTypes.StoredCustomBundle,
 		extraBakedObjs: Record<string, string> = {},
@@ -176,11 +297,28 @@ export const RuntimeZipPackage = {
 		}
 		writeJson("missions/list.json", missionList);
 
-		// 8. Routines
+		// 8. Routines (compiling any routine flagged compileForExport === true to .ghbc + bytecodeB64)
 		const routineList: string[] = [];
 		for (const [id, routine] of Object.entries(bundle.routines ?? {})) {
+			let exportedRoutine: RoutineSystemTypes.SubroutineDefinition = routine;
+			if (routine.compileForExport) {
+				const src =
+					routine.sourceCode && routine.sourceCode.trim().length > 0
+						? routine.sourceCode
+						: RoutineBytecode.transpileStepsToSource(routine);
+				const compiled = RoutineBytecode.compile(src, routine.id || id);
+				if (compiled.ok) {
+					exportedRoutine = {
+						...routine,
+						sourceCode: src,
+						bytecodeB64: compiled.bytecodeB64,
+						routineMode: routine.routineMode ?? "bytecode",
+					};
+					VirtualPackageFs.writeFileBytes(vfs, `routines/${id}.ghbc`, compiled.bytecode);
+				}
+			}
 			const fileName = `${id}.routine.json`;
-			writeJson(`routines/${fileName}`, routine);
+			writeJson(`routines/${fileName}`, exportedRoutine);
 			routineList.push(fileName);
 		}
 		writeJson("routines/list.json", routineList);
@@ -600,7 +738,19 @@ export const RuntimeZipPackage = {
 					if (!b) continue;
 					const routine = JSON.parse(strFromU8(b)) as RoutineSystemTypes.SubroutineDefinition;
 					if (routine?.id) {
-						out.routines[routine.id] = { ...routine, isCustom: true };
+						let hydrated: RoutineSystemTypes.SubroutineDefinition = { ...routine, isCustom: true };
+						if (!hydrated.bytecodeB64) {
+							const ghbcSibling = fp.replace(/\.routine\.json$/i, ".ghbc");
+							const ghbcById = `routines/${routine.id}.ghbc`;
+							const ghbcBytes = safeEntries[ghbcSibling] ?? safeEntries[ghbcById];
+							if (ghbcBytes) {
+								hydrated = {
+									...hydrated,
+									bytecodeB64: RoutineBytecode.bytesToBase64(ghbcBytes),
+								};
+							}
+						}
+						out.routines[routine.id] = hydrated;
 						counts.routines++;
 					}
 				}

@@ -1,0 +1,16 @@
+{
+	"id": "pilot_indicator_panel",
+	"kind": "prop",
+	"name": "Pilot Indicator Panel",
+	"codeName": "PROP-IND-PANEL",
+	"description": "Compact control station featuring a nested door->handle->lamp indicator assembly and illuminated rocker switch.",
+	"price": 145,
+	"category": "utility",
+	"interactable": {
+		"enabled": true,
+		"label": "Pilot Panel (Toggle)",
+		"outlineColor": "#fbbf24",
+		"routineId": "sample_door_toggle"
+	},
+	"geometryFile": "pilot_indicator_panel_geometry.json"
+}

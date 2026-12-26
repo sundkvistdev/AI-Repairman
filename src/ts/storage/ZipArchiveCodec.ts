@@ -19,6 +19,14 @@ export const ZipArchiveCodec = {
 		return RuntimeZipPackage.exportManifestPackageZip(bundle, extraBakedObjs, options);
 	},
 
+	exportCoreBundleToZipBytes(
+		bundle?: DeveloperContentStoreTypes.StoredCustomBundle | null,
+		extraBakedObjs: Record<string, string> = {},
+		options?: { packageId?: string; packageType?: RuntimeZipPackageTypes.ModPackageType },
+	): Uint8Array {
+		return RuntimeZipPackage.exportCoreAssetPackZip(bundle, extraBakedObjs, options);
+	},
+
 	importBundleFromZipBytes(
 		zipBytes: Uint8Array,
 		baseBundle?: DeveloperContentStoreTypes.StoredCustomBundle,

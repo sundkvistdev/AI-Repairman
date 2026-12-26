@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { AssetLibrary } from "../assets/AssetLibrary";
 import { Crc32Utils } from "./Crc32Utils";
 import { VirtualPackageFs } from "./VirtualPackageFs";
 import { RuntimeZipPackage } from "./RuntimeZipPackage";
@@ -66,3 +67,61 @@ test("RuntimeZipPackage round-trips manifest addon/replace packages with CRC32 v
 	assert.equal(reimported.packageMeta?.replaceBaseAssets, true);
 	assert.equal(Object.keys(reimported.bundle.assets?.textures ?? {}).length, 2);
 });
+
+test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc binary + bytecodeB64", () => {
+	const bundle = {
+		version: 1 as const,
+		parts: {},
+		houses: {},
+		missions: {},
+		assets: AssetLibrary.createEmptyAssetSection(),
+		routines: {
+			compiled_visual: {
+				id: "compiled_visual",
+				name: "Compiled Visual",
+				contextMode: "part_local" as const,
+				compileForExport: true,
+				steps: [
+					{ type: "set_signal" as const, signal: "@self.door.handle.lamp", value: true },
+				],
+			},
+			uncompiled_visual: {
+				id: "uncompiled_visual",
+				name: "Source Only Visual",
+				contextMode: "global" as const,
+				compileForExport: false,
+				steps: [
+					{ type: "set_signal" as const, signal: "plain_flag", value: true },
+				],
+			},
+		},
+	};
+	const zipBytes = RuntimeZipPackage.exportManifestPackageZip(bundle, {}, { packageType: "addon" });
+	const raw = unzipSync(zipBytes);
+	assert.ok(raw["routines/compiled_visual.ghbc"], "Expected .ghbc binary for compileForExport routine");
+	assert.equal(raw["routines/uncompiled_visual.ghbc"], undefined);
+
+	const reimported = RuntimeZipPackage.importManifestPackageFromZip(zipBytes);
+	assert.equal(reimported.ok, true);
+	assert.ok(reimported.bundle.routines?.compiled_visual?.bytecodeB64);
+	assert.equal(reimported.bundle.routines?.uncompiled_visual?.bytecodeB64, undefined);
+});
+
+test("RuntimeZipPackage exports default Core Asset Pack ZIP and round-trips cleanly", () => {
+	const coreZip = ZipArchiveCodec.exportCoreBundleToZipBytes(null, {}, { packageType: "replace" });
+	const raw = unzipSync(coreZip);
+	assert.ok(raw["manifest.json"]);
+	assert.ok(raw["baseGameOverrides.json"]);
+
+	const reimported = ZipArchiveCodec.importBundleFromZipBytes(coreZip);
+	assert.equal(reimported.ok, true);
+	assert.equal(reimported.checksumMismatches, 0);
+	assert.equal(reimported.packageMeta?.type, "replace");
+	assert.ok((reimported.importedTextures ?? 0) >= 10);
+	assert.ok((reimported.importedMaterials ?? 0) >= 5);
+	assert.ok((reimported.importedParts ?? 0) >= 25);
+	assert.ok(reimported.bundle.parts.pilot_indicator_panel !== undefined);
+	assert.ok((reimported.importedHouses ?? 0) >= 1);
+	assert.ok((reimported.importedRoutines ?? 0) >= 2);
+});
+
