@@ -6,8 +6,9 @@ import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { FixtureMeshes, PropVisualHandle } from "./FixtureMeshes";
 import { HouseMaterialPalette } from "./HouseMaterials";
 import { SkyboxRuntimeHandle, TerrainRuntimeEntry, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
+import { DisposableResource, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
-export interface HouseBuildResult {
+export interface HouseBuildResult extends DisposableResource {
 	root: THREE.Group;
 	surfaceMeshes: THREE.Mesh[];
 	interactableHouseMeshes: THREE.Object3D[];
@@ -61,12 +62,16 @@ function addBox(
 	rot?: [number, number, number],
 	editorTag?: { type: string; index: number },
 	rotDeg?: [number, number, number],
+	scale?: [number, number, number],
 ): THREE.Mesh {
 	const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
 	mesh.position.set(x, y, z);
 	const [rx, ry, rz] = RotationDegreesUtils.resolveEulerRadians(rotDeg, rot, rotY);
 	if (rx !== 0 || ry !== 0 || rz !== 0) {
 		mesh.rotation.set(rx, ry, rz);
+	}
+	if (scale) {
+		mesh.scale.set(scale[0], scale[1], scale[2]);
 	}
 	mesh.receiveShadow = receiveShadow;
 	mesh.castShadow = castShadow;
@@ -94,11 +99,15 @@ function addWindowFrame(
 	editorIndex?: number,
 	rot?: [number, number, number],
 	rotDeg?: [number, number, number],
+	scale?: [number, number, number],
 ): THREE.Group {
 	const winGroup = new THREE.Group();
 	winGroup.position.set(x, y, z);
 	const [rx, ry, rz] = RotationDegreesUtils.resolveEulerRadians(rotDeg, rot, rotY);
 	winGroup.rotation.set(rx, ry, rz);
+	if (scale) {
+		winGroup.scale.set(scale[0], scale[1], scale[2]);
+	}
 	if (editorIndex !== undefined) {
 		winGroup.userData.editorElementType = "window";
 		winGroup.userData.editorIndex = editorIndex;
@@ -242,8 +251,21 @@ export const HouseBuilder = {
 			const handle = FixtureMeshes.buildPropVisual(prop, palette, allowPropLights, index);
 			propHandles.push(handle);
 			root.add(handle.group);
-			if (handle.group.userData.interactable) {
+			if (handle.interactableSubMeshes.length > 0) {
+				for (const sub of handle.interactableSubMeshes) {
+					interactableHouseMeshes.push(sub);
+				}
+			} else if (handle.group.userData.interactable) {
 				interactableHouseMeshes.push(handle.group);
+			}
+			const geoDef = ElectricalCatalog.getGeometryForProp(prop.partId);
+			if (prop.mount ?? geoDef?.mount) {
+				for (const pm of handle.partMeshes) {
+					if (!pm.userData.isEditorOnlyProxy && !pm.userData.interactable) {
+						pm.userData.isMountSurface = true;
+						surfaceMeshes.push(pm);
+					}
+				}
 			}
 		});
 
@@ -265,6 +287,7 @@ export const HouseBuilder = {
 				item.rot,
 				{ type: "floor", index },
 				item.rotDeg,
+				item.scale,
 			);
 			attachInteractableMeta(mesh, item.interactable, item.id, item.routineId, interactableHouseMeshes);
 		});
@@ -287,6 +310,7 @@ export const HouseBuilder = {
 				item.rot,
 				{ type: "wall", index },
 				item.rotDeg,
+				item.scale,
 			);
 			attachInteractableMeta(mesh, item.interactable, item.id, item.routineId, interactableHouseMeshes);
 		});
@@ -340,6 +364,7 @@ export const HouseBuilder = {
 				idx,
 				win.rot,
 				win.rotDeg,
+				win.scale,
 			);
 			attachInteractableMeta(winGroup, win.interactable, win.id, win.interactable?.routineId, interactableHouseMeshes);
 		});
@@ -422,6 +447,7 @@ export const HouseBuilder = {
 				rail.rot,
 				{ type: "railing", index },
 				rail.rotDeg,
+				rail.scale,
 			);
 			attachInteractableMeta(mesh, rail.interactable, rail.id, rail.routineId, interactableHouseMeshes);
 		});
@@ -444,6 +470,7 @@ export const HouseBuilder = {
 				f.rot,
 				{ type: "furnishing", index },
 				f.rotDeg,
+				f.scale,
 			);
 			attachInteractableMeta(mesh, f.interactable, f.id, f.routineId, interactableHouseMeshes);
 		});
@@ -473,6 +500,7 @@ export const HouseBuilder = {
 			slotRings.set(slot.id, ring);
 		}
 
+		let houseDisposed = false;
 		return {
 			root,
 			surfaceMeshes,
@@ -483,6 +511,18 @@ export const HouseBuilder = {
 			billboardObjects,
 			terrainEntries,
 			skyboxHandle,
+			dispose: () => {
+				if (houseDisposed) return;
+				houseDisposed = true;
+				for (const ph of propHandles) {
+					ph.dispose();
+				}
+				for (const te of terrainEntries) {
+					te.dispose();
+				}
+				skyboxHandle?.dispose();
+				ThreeResourceDisposer.disposeObject3D(root);
+			},
 		};
 	},
 };

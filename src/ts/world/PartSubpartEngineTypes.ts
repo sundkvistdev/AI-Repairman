@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
+import { DisposableResource } from "./ThreeResourceDisposer";
 
 export namespace PartSubpartEngineTypes {
 	export interface FixtureSignalBus {
@@ -18,7 +19,7 @@ export namespace PartSubpartEngineTypes {
 		[key: string]: number | boolean | string;
 	}
 
-	export interface RockerSubpartHandle {
+	export interface RockerSubpartHandle extends DisposableResource {
 		kind: "rocker_switch";
 		pivot: THREE.Object3D;
 		rockerIndex: 0 | 1;
@@ -28,7 +29,7 @@ export namespace PartSubpartEngineTypes {
 		subpartIdPath?: string;
 	}
 
-	export interface IndicatorSubpartHandle {
+	export interface IndicatorSubpartHandle extends DisposableResource {
 		kind: "indicator_bulb";
 		lensMat: THREE.MeshStandardMaterial;
 		offColor: THREE.Color;
@@ -41,7 +42,7 @@ export namespace PartSubpartEngineTypes {
 		microPointLight?: THREE.PointLight | null;
 	}
 
-	export interface LightSourceSubpartHandle {
+	export interface LightSourceSubpartHandle extends DisposableResource {
 		kind: "light_source";
 		lightType: PartCatalogLoaderTypes.LightEmitterKind;
 		light: THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight;

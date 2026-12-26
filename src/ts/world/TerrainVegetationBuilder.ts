@@ -5,10 +5,12 @@ import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { TerrainCore } from "../terrain/TerrainCore";
 import { TerrainCoreTypes } from "../terrain/TerrainCoreTypes";
+import { LargeDataAllocator } from "../memory/LargeDataAllocator";
 import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { HouseMaterialPalette } from "./HouseMaterials";
+import { DisposableResource, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
-export interface TerrainRuntimeEntry {
+export interface TerrainRuntimeEntry extends DisposableResource {
 	terrainId: string;
 	index: number;
 	mesh: THREE.Mesh;
@@ -17,7 +19,7 @@ export interface TerrainRuntimeEntry {
 	paintTexture: THREE.CanvasTexture;
 }
 
-export interface SkyboxRuntimeHandle {
+export interface SkyboxRuntimeHandle extends DisposableResource {
 	mesh: THREE.Mesh;
 	material: THREE.MeshBasicMaterial;
 	def: TerrainCoreTypes.SkyboxDef;
@@ -176,6 +178,19 @@ export const TerrainVegetationBuilder = {
 		paintOverlayMesh.renderOrder = 1;
 		mesh.add(paintOverlayMesh);
 
+		const geoAllocId = `terrain_geo:${terrain.id}_${Math.random().toString(36).slice(2, 8)}`;
+		const paintAllocId = `terrain_paint:${terrain.id}_${Math.random().toString(36).slice(2, 8)}`;
+		const geoBytes =
+			buffers.positions.byteLength +
+			buffers.normals.byteLength +
+			buffers.uvs.byteLength +
+			buffers.paintUvs.byteLength +
+			buffers.indices.byteLength;
+		const paintBytes = paintCanvas.width * paintCanvas.height * 4;
+		LargeDataAllocator.getShared().register(geoAllocId, "terrain", `Terrain geometry ${terrain.id}`, geoBytes);
+		LargeDataAllocator.getShared().register(paintAllocId, "texture", `Terrain paint ${terrain.id}`, paintBytes);
+
+		let entryDisposed = false;
 		return {
 			terrainId: terrain.id,
 			index,
@@ -183,6 +198,15 @@ export const TerrainVegetationBuilder = {
 			paintOverlayMesh,
 			paintCanvas,
 			paintTexture,
+			dispose: () => {
+				if (entryDisposed) return;
+				entryDisposed = true;
+				LargeDataAllocator.getShared().release(geoAllocId);
+				LargeDataAllocator.getShared().release(paintAllocId);
+				ThreeResourceDisposer.disposeObject3D(mesh);
+				paintCanvas.width = 0;
+				paintCanvas.height = 0;
+			},
 		};
 	},
 
@@ -469,11 +493,17 @@ export const TerrainVegetationBuilder = {
 		mesh.position.set(def.pos?.[0] ?? 0, def.pos?.[1] ?? 12, def.pos?.[2] ?? 0);
 		mesh.renderOrder = -10;
 		mesh.userData.editorElementType = "skybox";
+		let skyDisposed = false;
 		return {
 			mesh,
 			material,
 			def,
 			currentMode: customTex ? "custom" : "night",
+			dispose: () => {
+				if (skyDisposed) return;
+				skyDisposed = true;
+				ThreeResourceDisposer.disposeObject3D(mesh);
+			},
 		};
 	},
 

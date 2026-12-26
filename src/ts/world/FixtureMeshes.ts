@@ -15,6 +15,7 @@ import { PartSubpartUtils } from "../simulation/PartSubpartUtils";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { MeshBakeCache } from "../modeling/MeshBakeCache";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
+import { DisposableResource, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 const _encBox = new THREE.Box3();
 
@@ -52,7 +53,7 @@ function collectTransparentEnclosures(meshes: THREE.Mesh[]): LightingPhysicsType
 	return out;
 }
 
-export interface FixtureVisualHandle {
+export interface FixtureVisualHandle extends DisposableResource {
 	fixtureId: string;
 	group: THREE.Group;
 	coverGroup: THREE.Group;
@@ -65,16 +66,18 @@ export interface FixtureVisualHandle {
 	hitboxMesh: THREE.Mesh;
 	highlightBox: THREE.LineSegments;
 	partMeshes: THREE.Mesh[];
+	interactableSubMeshes: THREE.Object3D[];
 	signalOverrides?: Record<string, number | boolean | string>;
 }
 
-export interface PropVisualHandle {
+export interface PropVisualHandle extends DisposableResource {
 	propId: string;
 	partId: string;
 	group: THREE.Group;
 	subpartHandles: PartSubpartEngineTypes.SubpartRuntimeHandle[];
 	signalOverrides?: Record<string, number | boolean | string>;
 	partMeshes: THREE.Mesh[];
+	interactableSubMeshes: THREE.Object3D[];
 }
 
 function orientGroupToNormal(group: THREE.Object3D, normal: ElectricalCatalogTypes.Vec3): void {
@@ -461,7 +464,37 @@ export const FixtureMeshes = {
 		highlightBox.visible = false;
 		group.add(highlightBox);
 
-		return {
+		// Collect subobject-level interactables (e.g. specific rockers, switches, handles) when present
+		const interactableSubMeshes: THREE.Object3D[] = [];
+		for (const pm of partMeshes) {
+			if (!pm.userData.isEditorOnlyProxy && pm.userData.interactable && pm.userData.partSubPath) {
+				pm.userData.fixtureId = fixture.id;
+				interactableSubMeshes.push(pm);
+			}
+		}
+		if (leftRockerMesh) {
+			leftRockerMesh.userData.fixtureId = fixture.id;
+			if (!interactableSubMeshes.includes(leftRockerMesh) && (fixture.kind === "switch" || fixture.kind === "breaker" || fixture.kind === "appliance")) {
+				interactableSubMeshes.push(leftRockerMesh);
+			}
+		}
+		if (rightRockerMesh) {
+			rightRockerMesh.userData.fixtureId = fixture.id;
+			if (!interactableSubMeshes.includes(rightRockerMesh)) {
+				interactableSubMeshes.push(rightRockerMesh);
+			}
+		}
+		hitboxMesh.userData.hasSubInteractables = interactableSubMeshes.length > 0;
+
+		let handleDisposed = false;
+		const defaultCenterVec = boundCenter.clone();
+		const defaultScaleVec = new THREE.Vector3(
+			Math.max(0.06, boundSize.x),
+			Math.max(0.06, boundSize.y),
+			Math.max(0.06, boundSize.z),
+		);
+
+		const handle: FixtureVisualHandle = {
 			fixtureId: fixture.id,
 			group,
 			coverGroup,
@@ -474,13 +507,71 @@ export const FixtureMeshes = {
 			hitboxMesh,
 			highlightBox,
 			partMeshes,
+			interactableSubMeshes,
+			dispose: () => {
+				if (handleDisposed) return;
+				handleDisposed = true;
+				for (const sh of subpartHandles) {
+					sh.dispose();
+				}
+				if (bulbGlassMat) {
+					ThreeResourceDisposer.disposeMaterial(bulbGlassMat);
+				}
+				for (const hm of heatIndicatorMats) {
+					ThreeResourceDisposer.disposeMaterial(hm);
+				}
+				ThreeResourceDisposer.disposeObject3D(group);
+			},
 		};
+		(highlightBox.userData as Record<string, unknown>).defaultCenter = defaultCenterVec;
+		(highlightBox.userData as Record<string, unknown>).defaultScale = defaultScaleVec;
+		return handle;
 	},
 
-	setFixtureHovered(handle: FixtureVisualHandle, hovered: boolean, accentHex = 0xffffff): void {
+	setFixtureHovered(
+		handle: FixtureVisualHandle,
+		hovered: boolean,
+		accentHex = 0xffffff,
+		focusSubObject?: THREE.Object3D | null,
+	): void {
 		handle.highlightBox.visible = hovered;
 		if (hovered) {
 			(handle.highlightBox.material as THREE.LineBasicMaterial).color.setHex(accentHex);
+			if (focusSubObject) {
+				handle.group.updateMatrixWorld(true);
+				const invGroupMat = new THREE.Matrix4().copy(handle.group.matrixWorld).invert();
+				const subBox = new THREE.Box3();
+				focusSubObject.traverse((child) => {
+					if (child instanceof THREE.Mesh && !child.userData.isEditorOnlyProxy && child.geometry) {
+						child.geometry.computeBoundingBox();
+						if (child.geometry.boundingBox) {
+							const b = child.geometry.boundingBox
+								.clone()
+								.applyMatrix4(child.matrixWorld)
+								.applyMatrix4(invGroupMat);
+							subBox.union(b);
+						}
+					}
+				});
+				if (!subBox.isEmpty()) {
+					subBox.expandByScalar(0.012);
+					const c = subBox.getCenter(new THREE.Vector3());
+					const s = subBox.getSize(new THREE.Vector3());
+					handle.highlightBox.position.copy(c);
+					handle.highlightBox.scale.set(
+						Math.max(0.035, s.x),
+						Math.max(0.035, s.y),
+						Math.max(0.035, s.z),
+					);
+					return;
+				}
+			}
+			const dc = handle.highlightBox.userData.defaultCenter as THREE.Vector3 | undefined;
+			const ds = handle.highlightBox.userData.defaultScale as THREE.Vector3 | undefined;
+			if (dc && ds) {
+				handle.highlightBox.position.copy(dc);
+				handle.highlightBox.scale.copy(ds);
+			}
 		}
 	},
 
@@ -637,9 +728,18 @@ export const FixtureMeshes = {
 			);
 		}
 
+		// Collect subpart-level interactables first so focus stays strictly on interactable subobjects
+		const interactableSubMeshes: THREE.Object3D[] = [];
+		for (const m of partMeshes) {
+			if (!m.userData.isEditorOnlyProxy && m.userData.interactable && m.userData.partSubPath) {
+				interactableSubMeshes.push(m);
+			}
+		}
+
 		const partInteract = PartSubpartUtils.extractPartInteractableInfo(meta, geoDef);
 		const finalInteract = prop.interactable?.enabled !== undefined ? prop.interactable : partInteract;
-		if (finalInteract?.enabled) {
+		if (interactableSubMeshes.length === 0 && finalInteract?.enabled) {
+			// Only fall back to tagging the whole prop when there are NO specific interactable subparts
 			group.userData.interactable = true;
 			group.userData.interactLabel = finalInteract.label ?? prop.label ?? meta?.name ?? prop.partId;
 			group.userData.outlineColor = finalInteract.outlineColor ?? "#ffffff";
@@ -652,6 +752,7 @@ export const FixtureMeshes = {
 			}
 		}
 
+		let propDisposed = false;
 		return {
 			propId: prop.id,
 			partId: prop.partId,
@@ -659,6 +760,15 @@ export const FixtureMeshes = {
 			subpartHandles,
 			signalOverrides: prop.signalOverrides,
 			partMeshes,
+			interactableSubMeshes,
+			dispose: () => {
+				if (propDisposed) return;
+				propDisposed = true;
+				for (const sh of subpartHandles) {
+					sh.dispose();
+				}
+				ThreeResourceDisposer.disposeObject3D(group);
+			},
 		};
 	},
 

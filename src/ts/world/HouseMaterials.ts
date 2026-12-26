@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 export interface HouseMaterialPalette {
 	woodFloor: THREE.MeshStandardMaterial;
@@ -26,6 +27,10 @@ export interface HouseMaterialPalette {
 	steelBrushed: THREE.MeshStandardMaterial;
 	frostedDome: THREE.MeshPhysicalMaterial;
 	charredSoot: THREE.MeshStandardMaterial;
+	cableCopper: THREE.MeshStandardMaterial;
+	cableAluminum: THREE.MeshStandardMaterial;
+	cableCloth: THREE.MeshStandardMaterial;
+	cableMelted: THREE.MeshStandardMaterial;
 	flashlightCookie: THREE.CanvasTexture;
 	disposables: Array<{ dispose: () => void }>;
 }
@@ -394,9 +399,29 @@ export const HouseMaterials = {
 			metalness: 0.05,
 		});
 
-		const disposables: Array<{ dispose: () => void }> = [
+		const cableCopper = new THREE.MeshStandardMaterial({
+			color: 0x3b424d,
+			roughness: 0.56,
+			metalness: 0.16,
+		});
+		const cableAluminum = new THREE.MeshStandardMaterial({
+			color: 0x626b78,
+			roughness: 0.52,
+			metalness: 0.24,
+		});
+		const cableCloth = new THREE.MeshStandardMaterial({
+			color: 0x7a6e56,
+			roughness: 0.84,
+			metalness: 0.04,
+		});
+		const cableMelted = new THREE.MeshStandardMaterial({
+			color: 0x1a1515,
+			roughness: 0.92,
+			metalness: 0.04,
+		});
+
+		const disposables: Array<THREE.Material | THREE.Texture> = [
 			woodTex,
-			stairTex,
 			kitchenTileTex,
 			bathTileTex,
 			concreteTex,
@@ -429,7 +454,14 @@ export const HouseMaterials = {
 			steelBrushed,
 			frostedDome,
 			charredSoot,
+			cableCopper,
+			cableAluminum,
+			cableCloth,
+			cableMelted,
 		];
+		for (const item of disposables) {
+			ThreeResourceDisposer.markSharedAsset(item as { userData: Record<string, unknown> });
+		}
 
 		return {
 			woodFloor,
@@ -457,6 +489,10 @@ export const HouseMaterials = {
 			steelBrushed,
 			frostedDome,
 			charredSoot,
+			cableCopper,
+			cableAluminum,
+			cableCloth,
+			cableMelted,
 			flashlightCookie,
 			disposables,
 		};

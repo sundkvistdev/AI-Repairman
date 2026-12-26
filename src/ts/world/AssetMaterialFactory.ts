@@ -2,13 +2,16 @@ import * as THREE from "three";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { ProceduralPbrGenerator } from "../assets/ProceduralPbrGenerator";
+import { LargeDataAllocator } from "../memory/LargeDataAllocator";
 import { MeshModelerTypes } from "../modeling/MeshModelerTypes";
 import { ObjCodec } from "../modeling/ObjCodec";
 import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import { HouseMaterialPalette } from "./HouseMaterials";
 import { LightingPhysics } from "./LightingPhysics";
+import { ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 const textureCache = new Map<string, THREE.Texture>();
+const textureAllocIds = new Map<string, string>();
 const materialCache = new Map<string, THREE.Material>();
 const opacityDepthMatCache = new Map<string, THREE.Material>();
 
@@ -93,6 +96,20 @@ function drawProceduralTexture(
 		return canvas;
 	}
 
+	if (preset === "cable_sheath") {
+		ctx.fillStyle = "#d8dce2";
+		ctx.fillRect(0, 0, 256, 256);
+		for (let x = 0; x < 256; x += 8) {
+			ctx.fillStyle = x % 16 === 0 ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.06)";
+			ctx.fillRect(x, 0, 4, 256);
+		}
+		for (let y = 0; y < 256; y += 16) {
+			ctx.fillStyle = "rgba(0,0,0,0.05)";
+			ctx.fillRect(0, y, 256, 2);
+		}
+		return canvas;
+	}
+
 	const pbr = ProceduralPbrGenerator.generatePbrTextureSet(preset, 256, 101);
 	const imgData = new ImageData(new Uint8ClampedArray(pbr.albedoRgba), pbr.width, pbr.height);
 	ctx.putImageData(imgData, 0, 0);
@@ -127,10 +144,13 @@ function configureTextureTransform(
 
 export const AssetMaterialFactory = {
 	clearCaches(): void {
-		for (const tex of textureCache.values()) {
+		const allocator = LargeDataAllocator.getShared();
+		for (const [key, tex] of textureCache.entries()) {
 			tex.dispose();
+			allocator.release(textureAllocIds.get(key));
 		}
 		textureCache.clear();
+		textureAllocIds.clear();
 		for (const mat of materialCache.values()) {
 			mat.dispose();
 		}
@@ -138,9 +158,12 @@ export const AssetMaterialFactory = {
 	},
 
 	invalidateAsset(assetId: string): void {
+		const allocator = LargeDataAllocator.getShared();
 		for (const [key, tex] of textureCache.entries()) {
 			if (key.includes(assetId)) {
 				tex.dispose();
+				allocator.release(textureAllocIds.get(key));
+				textureAllocIds.delete(key);
 				textureCache.delete(key);
 			}
 		}
@@ -184,6 +207,7 @@ export const AssetMaterialFactory = {
 		if (cached) return cached;
 
 		let tex: THREE.Texture;
+		let byteEstimate = 256 * 256 * 4;
 		if (def.dataUrl) {
 			const img = new Image();
 			tex = new THREE.Texture(img);
@@ -191,15 +215,26 @@ export const AssetMaterialFactory = {
 				tex.needsUpdate = true;
 			};
 			img.src = def.dataUrl;
+			byteEstimate = Math.max(def.dataUrl.length, (def.width ?? 256) * (def.height ?? 256) * 4);
 		} else {
 			const canvas = drawProceduralTexture(def.proceduralPreset ?? "grass");
 			tex = new THREE.CanvasTexture(canvas);
+			byteEstimate = canvas.width * canvas.height * 4;
 		}
 
 		tex.colorSpace = colorSpace;
 		tex.channel = 0;
 		configureTextureTransform(tex, wrapMode, repeat, uvOffset, uvRotationDeg);
+		ThreeResourceDisposer.markSharedAsset(tex);
 		textureCache.set(sig, tex);
+		const allocId = LargeDataAllocator.getShared().allocate(
+			`tex_gpu:${def.id}`,
+			"texture",
+			byteEstimate,
+			undefined,
+			colorSpace,
+		);
+		textureAllocIds.set(sig, allocId);
 		return tex;
 	},
 
@@ -360,6 +395,7 @@ export const AssetMaterialFactory = {
 				reflectivity: reflVal,
 				tintHex: matAsset.color || "#ffffff",
 			};
+			ThreeResourceDisposer.markSharedAsset(mat);
 			materialCache.set(pbrSig, mat);
 			return mat;
 		}
@@ -387,6 +423,7 @@ export const AssetMaterialFactory = {
 			};
 			if (map) texMatParams.map = map;
 			const mat = new THREE.MeshStandardMaterial(texMatParams);
+			ThreeResourceDisposer.markSharedAsset(mat);
 			materialCache.set(sig, mat);
 			return mat;
 		}
@@ -414,6 +451,34 @@ export const AssetMaterialFactory = {
 		}
 
 		return palette.plasticCheap;
+	},
+
+	resolveCableMaterial(
+		cableKind: "copper" | "aluminum" | "cloth" | string,
+		melted: boolean,
+		palette: HouseMaterialPalette,
+		customAssets?: AssetLibraryTypes.AssetBundleSection | null,
+	): THREE.MeshStandardMaterial {
+		const matId = melted
+			? "mat_cable_melted"
+			: cableKind === "copper"
+				? "mat_cable_copper"
+				: cableKind === "aluminum"
+					? "mat_cable_aluminum"
+					: "mat_cable_cloth";
+		const resolved = AssetMaterialFactory.resolveMaterialFromAssetOrPalette(matId, palette, {
+			customAssets,
+		});
+		if (resolved instanceof THREE.MeshStandardMaterial) {
+			return resolved;
+		}
+		return melted
+			? palette.cableMelted
+			: cableKind === "copper"
+				? palette.cableCopper
+				: cableKind === "aluminum"
+					? palette.cableAluminum
+					: palette.cableCloth;
 	},
 
 	buildThreeMeshFromEditable(

@@ -27,6 +27,7 @@ export namespace AssetLibraryTypes {
 		| "checker_uv"
 		| "hazard_stripes"
 		| "fabric_weave"
+		| "cable_sheath"
 		| "sky_gradient";
 
 	export interface TextureAssetDef {

@@ -10,6 +10,7 @@ import { HouseMaterialPalette } from "./HouseMaterials";
 import { LightingPhysics } from "./LightingPhysics";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
+import { createDisposeStub, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 let cachedFlareTexture: THREE.CanvasTexture | null = null;
 
@@ -41,6 +42,7 @@ function getSharedFlareTexture(): THREE.CanvasTexture {
 
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
+	ThreeResourceDisposer.markSharedAsset(tex);
 	cachedFlareTexture = tex;
 	return tex;
 }
@@ -326,6 +328,13 @@ export const PartSubpartEngine = {
 				nodeGroup.add(paddle);
 				tagSubMesh(paddle);
 
+				// Tag ONLY paddle as interactable when this rocker_switch node itself is interactable (not bezel)
+				if (nodeGroup.userData.interactable) {
+					bezel.userData.interactable = false;
+					nodeGroup.userData.interactable = false;
+					nodeGroup.userData.interactableSubObject = paddle;
+				}
+
 				handles.push({
 					kind: "rocker_switch",
 					pivot: paddle,
@@ -334,6 +343,7 @@ export const PartSubpartEngine = {
 					maxAngleRad: args.maxAngleRad ?? 0.24,
 					signalBindingOut: node.signalBindingOut ?? "is_on",
 					subpartIdPath: subIdPath,
+					dispose: createDisposeStub(),
 				});
 			} else if (node.template === "indicator_bulb") {
 				const radius = args.radius ?? 0.012;
@@ -404,6 +414,10 @@ export const PartSubpartEngine = {
 					signalBindingIn: node.signalBindingIn ?? "is_on",
 					subpartIdPath: subIdPath,
 					microPointLight,
+					dispose: () => {
+						lensMat.dispose();
+						microPointLight?.dispose?.();
+					},
 				});
 			} else if (node.template === "housing_panel" || node.template === "mesh") {
 				const matKey =
@@ -528,6 +542,13 @@ export const PartSubpartEngine = {
 					signalBindingIn: node.signalBindingIn ?? "voltage",
 					subpartIdPath: subIdPath,
 					worldPosition: new THREE.Vector3(),
+					dispose: () => {
+						light.shadow?.map?.dispose();
+						light.dispose?.();
+						if (flareSprite) {
+							ThreeResourceDisposer.disposeMaterial(flareSprite.material);
+						}
+					},
 				});
 			}
 

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { HouseLayout } from "../simulation/HouseLayout";
+import { DisposableResource, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
-export interface GrandmaActorHandle {
+export interface GrandmaActorHandle extends DisposableResource {
 	group: THREE.Group;
 	leftLeg: THREE.Mesh;
 	rightLeg: THREE.Mesh;
@@ -115,7 +116,14 @@ export const GrandmaActor = {
 			rightArm,
 			hitbox,
 			contactShadow,
+			dispose(): void {
+				ThreeResourceDisposer.disposeObject3D(group, true);
+			},
 		};
+	},
+
+	dispose(handle: GrandmaActorHandle | null | undefined): void {
+		handle?.dispose();
 	},
 
 	setSleepingPose(group: THREE.Group): void {

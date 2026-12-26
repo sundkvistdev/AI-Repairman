@@ -46,7 +46,17 @@ export const AssetPreviewWidget: React.FC<AssetPreviewWidgetProps> = ({
 		return palette[preset] ?? { bg: "#263140", pattern: "linear-gradient(45deg,#1d2633 25%,transparent 25%)" };
 	}, [texture]);
 
-	// On-demand WebGL preview renderer (NO 60Hz animation loop — renders once on asset or drag change)
+	const previewRuntimeRef = useRef<{
+		renderer: THREE.WebGLRenderer;
+		scene: THREE.Scene;
+		camera: THREE.PerspectiveCamera;
+		grid: THREE.GridHelper;
+		previewGroup: THREE.Group;
+		palette: ReturnType<typeof HouseMaterials.create>;
+		maxDim: number;
+	} | null>(null);
+
+	// Persistent WebGL preview context per mount — avoids leaked WebGL contexts & recreated shader palettes
 	useEffect(() => {
 		if (kind !== "mesh" && kind !== "material") return;
 		const host = webglHostRef.current;
@@ -74,10 +84,46 @@ export const AssetPreviewWidget: React.FC<AssetPreviewWidgetProps> = ({
 		grid.position.y = -0.6;
 		scene.add(grid);
 
-		const disposables: Array<{ dispose: () => void }> = [];
 		const previewGroup = new THREE.Group();
 		scene.add(previewGroup);
 		const palette = HouseMaterials.create(renderer, false);
+
+		previewRuntimeRef.current = {
+			renderer,
+			scene,
+			camera,
+			grid,
+			previewGroup,
+			palette,
+			maxDim: 1,
+		};
+
+		return () => {
+			previewRuntimeRef.current = null;
+			ThreeResourceDisposer.clearGroupWithDispose(previewGroup);
+			grid.geometry.dispose();
+			if (Array.isArray(grid.material)) {
+				grid.material.forEach((m) => m.dispose());
+			} else {
+				grid.material.dispose();
+			}
+			hemi.dispose();
+			dir.dispose();
+			for (const d of palette.disposables) {
+				d.dispose();
+			}
+			renderer.dispose();
+			if (renderer.domElement.parentElement === host) {
+				host.removeChild(renderer.domElement);
+			}
+		};
+	}, [kind]);
+
+	// Swap preview asset geometry cleanly when mesh/material selection changes
+	useEffect(() => {
+		const rt = previewRuntimeRef.current;
+		if (!rt) return;
+		ThreeResourceDisposer.clearGroupWithDispose(rt.previewGroup);
 
 		if (kind === "mesh" && mesh) {
 			const editable = AssetLibrary.resolveMeshEditableData(mesh);
@@ -91,67 +137,48 @@ export const AssetPreviewWidget: React.FC<AssetPreviewWidgetProps> = ({
 				geom.computeBoundingBox();
 
 				const mat = mesh.defaultMaterialId
-					? AssetMaterialFactory.resolveMaterialFromAssetOrPalette(mesh.defaultMaterialId, palette)
+					? AssetMaterialFactory.resolveMaterialFromAssetOrPalette(mesh.defaultMaterialId, rt.palette)
 					: new THREE.MeshStandardMaterial({ color: 0x8ea4c2, roughness: 0.55, metalness: 0.25 });
 				const meshObj = new THREE.Mesh(geom, mat);
 				const wire = new THREE.LineSegments(
 					new THREE.WireframeGeometry(geom),
 					new THREE.LineBasicMaterial({ color: 0x38bdf8, opacity: 0.28, transparent: true }),
 				);
-				previewGroup.add(meshObj, wire);
+				rt.previewGroup.add(meshObj, wire);
 
-				const box = geom.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
+				const box =
+					geom.boundingBox ?? new THREE.Box3(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5));
 				const center = box.getCenter(new THREE.Vector3());
 				const size = box.getSize(new THREE.Vector3());
 				const maxDim = Math.max(0.25, size.x, size.y, size.z);
 				meshObj.position.sub(center);
 				wire.position.sub(center);
-				grid.position.y = -size.y * 0.55;
-
-				const radYaw = THREE.MathUtils.degToRad(yawDeg);
-				const radPitch = THREE.MathUtils.degToRad(pitchDeg);
-				const dist = maxDim * 1.9;
-				camera.position.set(
-					Math.cos(radPitch) * Math.sin(radYaw) * dist,
-					Math.sin(radPitch) * dist,
-					Math.cos(radPitch) * Math.cos(radYaw) * dist,
-				);
-				camera.lookAt(0, 0, 0);
-
-				disposables.push(geom, wire.geometry, wire.material as THREE.Material);
+				rt.grid.position.y = -size.y * 0.55;
+				rt.maxDim = maxDim;
 			}
 		} else if (kind === "material" && material) {
-			const mat = AssetMaterialFactory.resolveMaterialFromAssetOrPalette(material.id, palette);
+			const mat = AssetMaterialFactory.resolveMaterialFromAssetOrPalette(material.id, rt.palette);
 			const sphereGeom = new THREE.SphereGeometry(0.48, 28, 20);
 			const sphere = new THREE.Mesh(sphereGeom, mat);
-			// Back checkerboard strip to showcase material transparency & absorption visibly
 			const backPlaneGeom = new THREE.PlaneGeometry(1.5, 1.0);
 			const backPlaneMat = new THREE.MeshBasicMaterial({ color: 0x263244 });
 			const backPlane = new THREE.Mesh(backPlaneGeom, backPlaneMat);
 			backPlane.position.z = -0.6;
-			previewGroup.add(backPlane, sphere);
-			grid.position.y = -0.56;
-
-			const radYaw = THREE.MathUtils.degToRad(yawDeg);
-			const radPitch = THREE.MathUtils.degToRad(pitchDeg);
-			camera.position.set(
-				Math.cos(radPitch) * Math.sin(radYaw) * 1.65,
-				Math.sin(radPitch) * 1.65,
-				Math.cos(radPitch) * Math.cos(radYaw) * 1.65,
-			);
-			camera.lookAt(0, 0, 0);
-			disposables.push(sphereGeom, backPlaneGeom, backPlaneMat);
+			rt.previewGroup.add(backPlane, sphere);
+			rt.grid.position.y = -0.56;
+			rt.maxDim = 1.65 / 1.9;
 		}
 
-		renderer.render(scene, camera);
-
-		return () => {
-			for (const d of disposables) d.dispose();
-			renderer.dispose();
-			if (renderer.domElement.parentElement === host) {
-				host.removeChild(renderer.domElement);
-			}
-		};
+		const radYaw = THREE.MathUtils.degToRad(yawDeg);
+		const radPitch = THREE.MathUtils.degToRad(pitchDeg);
+		const dist = kind === "material" ? 1.65 : rt.maxDim * 1.9;
+		rt.camera.position.set(
+			Math.cos(radPitch) * Math.sin(radYaw) * dist,
+			Math.sin(radPitch) * dist,
+			Math.cos(radPitch) * Math.cos(radYaw) * dist,
+		);
+		rt.camera.lookAt(0, 0, 0);
+		rt.renderer.render(rt.scene, rt.camera);
 	}, [kind, mesh, material, yawDeg, pitchDeg]);
 
 	// Audio waveform canvas preview
