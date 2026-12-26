@@ -1,4 +1,7 @@
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
+import { RuntimeZipPackageTypes } from "../storage/RuntimeZipPackageTypes";
+import { VirtualPackageFsTypes } from "../storage/VirtualPackageFsTypes";
+import { BaseGameOverridesTypes } from "./BaseGameOverridesTypes";
 import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { MissionCatalogTypes } from "./MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
@@ -20,6 +23,9 @@ export namespace DeveloperContentStoreTypes {
 		routines?: Record<string, RoutineSystemTypes.SubroutineDefinition>;
 		bakedObjs?: Record<string, string>;
 		assets?: AssetLibraryTypes.AssetBundleSection;
+		virtualFs?: VirtualPackageFsTypes.SerializedVirtualPackageStore;
+		packageMeta?: RuntimeZipPackageTypes.ModPackageMetadata;
+		baseGameOverrides?: BaseGameOverridesTypes.BaseGameOverrideConfig;
 	}
 
 	export interface ExportSummary {

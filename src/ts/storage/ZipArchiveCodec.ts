@@ -1,4 +1,4 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, unzipSync } from "fflate";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { DeveloperContentStoreTypes } from "../simulation/DeveloperContentStoreTypes";
@@ -6,82 +6,44 @@ import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { MissionCatalogTypes } from "../simulation/MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
+import { RuntimeZipPackage } from "./RuntimeZipPackage";
+import { RuntimeZipPackageTypes } from "./RuntimeZipPackageTypes";
 import { ZipArchiveCodecTypes } from "./ZipArchiveCodecTypes";
 
 export const ZipArchiveCodec = {
 	exportBundleToZipBytes(
 		bundle: DeveloperContentStoreTypes.StoredCustomBundle,
 		extraBakedObjs: Record<string, string> = {},
+		options?: { packageId?: string; packageType?: RuntimeZipPackageTypes.ModPackageType },
 	): Uint8Array {
-		const entries: Record<string, Uint8Array> = {};
-		const allBakedObjs: Record<string, string> = {
-			...(bundle.bakedObjs ?? {}),
-			...extraBakedObjs,
-		};
-		const assets = AssetLibrary.normalizeAssetSection(bundle.assets);
-
-		const manifest: ZipArchiveCodecTypes.BundleZipManifest = {
-			format: "ghr_studio_bundle_v1",
-			exportedAtIso: new Date().toISOString(),
-			parts: Object.keys(bundle.parts ?? {}).length,
-			houses: Object.keys(bundle.houses ?? {}).length,
-			missions: Object.keys(bundle.missions ?? {}).length,
-			routines: Object.keys(bundle.routines ?? {}).length,
-			bakedObjs: Object.keys(allBakedObjs).length,
-			textures: Object.keys(assets.textures).length,
-			materials: Object.keys(assets.materials).length,
-			meshes: Object.keys(assets.meshes).length,
-			sounds: Object.keys(assets.sounds).length,
-		};
-		entries["manifest.json"] = strToU8(JSON.stringify(manifest, null, "\t") + "\n");
-
-		for (const [partId, entry] of Object.entries(bundle.parts ?? {})) {
-			entries[`parts/${partId}.part.json`] = strToU8(JSON.stringify(entry.meta, null, "\t") + "\n");
-			entries[`parts/${partId}_geometry.json`] = strToU8(JSON.stringify(entry.geometry, null, "\t") + "\n");
-		}
-
-		for (const [houseId, houseBundle] of Object.entries(bundle.houses ?? {})) {
-			entries[`houses/${houseId}.house.json`] = strToU8(JSON.stringify(houseBundle.meta, null, "\t") + "\n");
-			entries[`houses/${houseId}_geometry.json`] = strToU8(JSON.stringify(houseBundle.geometry, null, "\t") + "\n");
-		}
-
-		for (const [missionId, mission] of Object.entries(bundle.missions ?? {})) {
-			entries[`missions/${missionId}.mission.json`] = strToU8(JSON.stringify(mission, null, "\t") + "\n");
-		}
-
-		for (const [routineId, routine] of Object.entries(bundle.routines ?? {})) {
-			entries[`subroutines/${routineId}.routine.json`] = strToU8(JSON.stringify(routine, null, "\t") + "\n");
-		}
-
-		for (const [objName, objText] of Object.entries(allBakedObjs)) {
-			const cleanName = objName.endsWith(".obj") ? objName : `${objName}.obj`;
-			entries[`meshes/${cleanName}`] = strToU8(objText);
-		}
-
-		for (const [texId, tex] of Object.entries(assets.textures)) {
-			entries[`assets/textures/${texId}.texture.json`] = strToU8(JSON.stringify(tex, null, "\t") + "\n");
-		}
-
-		for (const [matId, mat] of Object.entries(assets.materials)) {
-			entries[`assets/materials/${matId}.material.json`] = strToU8(JSON.stringify(mat, null, "\t") + "\n");
-		}
-
-		for (const [meshId, meshAsset] of Object.entries(assets.meshes)) {
-			entries[`assets/meshes/${meshId}.mesh.json`] = strToU8(JSON.stringify(meshAsset, null, "\t") + "\n");
-		}
-
-		for (const [soundId, soundAsset] of Object.entries(assets.sounds)) {
-			entries[`assets/sounds/${soundId}.sound.json`] = strToU8(JSON.stringify(soundAsset, null, "\t") + "\n");
-		}
-
-		return zipSync(entries, { level: 6 });
+		return RuntimeZipPackage.exportManifestPackageZip(bundle, extraBakedObjs, options);
 	},
 
 	importBundleFromZipBytes(
 		zipBytes: Uint8Array,
 		baseBundle?: DeveloperContentStoreTypes.StoredCustomBundle,
 	): ZipArchiveCodecTypes.ZipImportResult {
-		const warnings: string[] = [];
+		const manifestRes = RuntimeZipPackage.importManifestPackageFromZip(zipBytes, baseBundle);
+		if (manifestRes.isManifestPackage) {
+			return {
+				ok: manifestRes.ok,
+				bundle: manifestRes.bundle,
+				importedParts: manifestRes.counts.parts,
+				importedHouses: manifestRes.counts.maps,
+				importedMissions: manifestRes.counts.missions,
+				importedRoutines: manifestRes.counts.routines,
+				importedBakedObjs: manifestRes.counts.bakedObjs,
+				importedTextures: manifestRes.counts.textures,
+				importedMaterials: manifestRes.counts.materials,
+				importedMeshAssets: manifestRes.counts.meshes,
+				importedSounds: manifestRes.counts.sounds,
+				checksumMismatches: manifestRes.checksumMismatches,
+				packageMeta: manifestRes.bundle.packageMeta,
+				warnings: manifestRes.warnings,
+			};
+		}
+
+		const warnings: string[] = [...manifestRes.warnings];
 		const out: DeveloperContentStoreTypes.StoredCustomBundle = baseBundle
 			? structuredClone(baseBundle)
 			: {

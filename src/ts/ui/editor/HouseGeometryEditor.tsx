@@ -18,12 +18,14 @@ import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { KeybindManager } from "../../input/KeybindManager";
 import { RotationDegreesUtils } from "../../simulation/RotationDegreesUtils";
 import { AssetLibrary } from "../../assets/AssetLibrary";
+import { EditorSettings } from "../../editor/EditorSettings";
 import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { TerrainCore } from "../../terrain/TerrainCore";
 import { TerrainCoreTypes } from "../../terrain/TerrainCoreTypes";
 import { TerrainRuntimeEntry, TerrainVegetationBuilder } from "../../world/TerrainVegetationBuilder";
 import { EditorLayerPanel } from "./EditorLayerPanel";
-import { EditorHierarchyItem, EditorHierarchyPanel } from "./EditorHierarchyPanel";
+import { EditorHierarchyItem } from "./EditorHierarchyPanel";
+import { MapSceneHierarchyPanel } from "./MapSceneHierarchyPanel";
 import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { ComboAutocomplete, CompactSection, CompactVec3Row } from "./EditorUiPrimitives";
 import {
@@ -45,6 +47,7 @@ import {
 export interface HouseGeometryEditorProps {
 	mode: "house" | "navmesh";
 	initialHouseId: string;
+	externalToolCmd?: { tool: string; seq: number };
 	onHouseSaved: (bundle: HouseLoaderTypes.LoadedHouseBundle) => void;
 }
 
@@ -161,6 +164,7 @@ function getHouseItemWorldCenter(
 export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	mode,
 	initialHouseId,
+	externalToolCmd,
 	onHouseSaved,
 }) => {
 	const [houseIds, setHouseIds] = useState<string[]>(() => HouseLoader.listHouseIds());
@@ -200,9 +204,16 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	// Transform, Grid, Camera & Sidebar Tabs
 	const [gizmoMode, setGizmoMode] = useState<"translate" | "rotate" | "scale">("translate");
 	const [axisConstraint, setAxisConstraint] = useState<EditorCoreTypes.EditorAxisConstraint>("free");
-	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() =>
-		EditorGridHelper.createDefaultHouseGridConfig(),
-	);
+	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() => {
+		const base = EditorGridHelper.createDefaultHouseGridConfig();
+		const prefs = EditorSettings.get();
+		return {
+			...base,
+			visible: prefs.gridVisible,
+			snapEnabled: prefs.defaultSnapEnabled,
+			rotationSnapDeg: prefs.defaultRotSnapDeg,
+		};
+	});
 	const [cameraState, setCameraState] = useState<EditorCoreTypes.EditorCameraState>({
 		mode: "orbit_fixed",
 		fixedOrigin: [0, 1.4, 0],
@@ -354,6 +365,33 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			KeybindManager.clearRuntimeLayerOverride("editor_fly_cam");
 		};
 	}, [cameraState.mode]);
+
+	useEffect(() => {
+		return EditorSettings.subscribe(() => {
+			const prefs = EditorSettings.get();
+			setGridConfig((prev) => ({
+				...prev,
+				visible: prefs.gridVisible,
+				snapEnabled: prefs.defaultSnapEnabled,
+				rotationSnapDeg: prefs.defaultRotSnapDeg,
+			}));
+		});
+	}, []);
+
+	useEffect(() => {
+		if (!externalToolCmd) return;
+		if (externalToolCmd.tool === "select") setSelectionMode("click");
+		else if (externalToolCmd.tool === "move") setGizmoMode("translate");
+		else if (externalToolCmd.tool === "rotate") setGizmoMode("rotate");
+		else if (externalToolCmd.tool === "scale") setGizmoMode("scale");
+		else if (externalToolCmd.tool === "terrain") {
+			setCategory("terrains");
+			setSelectedIndex(0);
+			setSelectedKeys(["terrains:0"]);
+			setSidePanelTab("inspector");
+			setTerrainToolMode("sculpt");
+		}
+	}, [externalToolCmd]);
 
 	// Hierarchy Tree Flat List
 	const hierarchyItems = useMemo<EditorHierarchyItem[]>(() => {
@@ -4162,14 +4200,14 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 					>
 						{houseIds.map((hid) => (
 							<option key={hid} value={hid}>
-								House: {hid}
+								Map: {hid}
 							</option>
 						))}
 					</select>
 
 					<input
 						type="text"
-						aria-label="House ID"
+						aria-label="Map ID"
 						value={bundle.meta.id}
 						onChange={(e) =>
 							setBundle((prev) => ({ ...prev, meta: { ...prev.meta, id: e.target.value } }))
@@ -4178,7 +4216,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 					/>
 					<input
 						type="text"
-						aria-label="House Name"
+						aria-label="Map Name"
 						value={bundle.meta.name}
 						onChange={(e) =>
 							setBundle((prev) => ({ ...prev, meta: { ...prev.meta, name: e.target.value } }))
@@ -4246,7 +4284,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 						className="inline-flex items-center gap-1 rounded-none bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-400"
 					>
 						<Save className="h-3 w-3" />
-						<span>Save House</span>
+						<span>Save Map</span>
 					</button>
 
 					<button
@@ -4512,13 +4550,15 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 							)}
 
 							{sidePanelTab === "hierarchy" && (
-								<EditorHierarchyPanel
+								<MapSceneHierarchyPanel
+									bundle={bundle}
 									layers={layers}
 									activeLayerId={activeLayerId}
 									limitSelectionToActiveLayer={limitSelectionToActiveLayer}
 									items={hierarchyItems}
 									selectedKeys={selectedKeys}
 									primaryKey={primaryKey}
+									onOpenInspector={() => setSidePanelTab("inspector")}
 									onSelectItem={(key, mods) => {
 										const item = hierarchyItems.find((i) => i.key === key);
 										if (

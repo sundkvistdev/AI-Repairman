@@ -47,7 +47,8 @@
 			"radiusTop": 0.12,
 			"radiusBottom": 0.09,
 			"height": 0.09,
-			"segments": 12
+			"segments": 12,
+			"castShadow": true
 		},
 		{
 			"id": "lantern_cage",
@@ -115,10 +116,10 @@
 				"lightType": "point",
 				"color": "#ffbd66",
 				"intensity": 22.0,
-				"distance": 20.0,
-				"decay": 1.5,
+				"distance": 22.0,
+				"decay": 1.45,
 				"watts": 120,
-				"castShadow": false,
+				"castShadow": true,
 				"flareEnabled": true,
 				"flareSize": 0.78,
 				"flareColor": "#ffca7a"

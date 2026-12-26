@@ -5,6 +5,8 @@ export namespace AssetLibraryTypes {
 
 	export type TextureCategory = "terrain" | "surface" | "foliage" | "skybox" | "general";
 
+	export type TextureChannelKind = "albedo" | "normal" | "roughness" | "metalness" | "ao" | "emissive";
+
 	export type ProceduralTexturePreset =
 		| "grass"
 		| "dirt"
@@ -13,16 +15,25 @@ export namespace AssetLibraryTypes {
 		| "brick"
 		| "plaster"
 		| "wood_bark"
+		| "wood_planks"
 		| "foliage_leaf"
 		| "foliage_pine"
 		| "roof_shingle"
 		| "metal_panel"
+		| "copper_brushed"
+		| "diamond_plate"
+		| "concrete_weathered"
+		| "circuit_pcb"
+		| "checker_uv"
+		| "hazard_stripes"
+		| "fabric_weave"
 		| "sky_gradient";
 
 	export interface TextureAssetDef {
 		id: string;
 		name: string;
 		category: TextureCategory;
+		channelKind?: TextureChannelKind;
 		dataUrl?: string;
 		proceduralPreset?: ProceduralTexturePreset;
 		mimeType: string;
@@ -40,12 +51,25 @@ export namespace AssetLibraryTypes {
 		roughness: number;
 		metalness: number;
 		albedoTextureId?: string;
+		normalTextureId?: string;
+		normalScale?: number;
+		roughnessTextureId?: string;
+		metalnessTextureId?: string;
+		aoTextureId?: string;
+		aoIntensity?: number;
+		emissiveTextureId?: string;
+		clearcoat?: number;
+		clearcoatRoughness?: number;
+		anisotropy?: number;
 		wrapMode: AssetWrappingMode;
 		tileScale: [number, number];
 		uvOffset: [number, number];
 		uvRotationDeg: number;
 		alphaTest: number;
 		transparent: boolean;
+		opacity?: number;
+		absorption?: number;
+		reflectivity?: number;
 		doubleSided: boolean;
 		emissiveColor?: string;
 		emissiveIntensity?: number;

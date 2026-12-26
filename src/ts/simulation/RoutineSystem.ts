@@ -1,5 +1,7 @@
 import { DeveloperContentStore } from "./DeveloperContentStore";
 import { JsonAssetDiscovery } from "./JsonAssetDiscovery";
+import { RoutineBytecode } from "./RoutineBytecode";
+import { RoutineBytecodeTypes } from "./RoutineBytecodeTypes";
 import { RoutineSystemTypes } from "./RoutineSystemTypes";
 
 let routineSeq = 0;
@@ -338,8 +340,186 @@ export class RoutineSystem {
 			}
 		}
 
+		if (def.routineMode === "bytecode" || (def.steps.length === 0 && (def.bytecodeB64 || def.sourceCode))) {
+			return this.executeBytecodeRoutine(def, depth, context, contextMode, scopeId);
+		}
+
 		const count = this.executeSteps(def.steps, depth, context, contextMode);
 		return { ok: true, stepsExecuted: count };
+	}
+
+	private resolveVmVariableAddress(
+		rawKey: string,
+		defaultContextMode: RoutineSystemTypes.RoutineContextMode,
+		scopeId: string | undefined,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): { signalKey: string; stepScope: RoutineSystemTypes.RoutineSignalScope; resolvedScopeId: string | undefined } {
+		if (rawKey.startsWith("@self.")) {
+			return {
+				signalKey: rawKey.slice(6),
+				stepScope: "local",
+				resolvedScopeId: scopeId ?? "local:__default__",
+			};
+		}
+		if (rawKey.startsWith("@part.")) {
+			const partScope = context?.partInstanceId ? `part:${context.partInstanceId}` : scopeId;
+			return {
+				signalKey: rawKey.slice(6),
+				stepScope: "local",
+				resolvedScopeId: partScope ?? "local:__default__",
+			};
+		}
+		if (rawKey.startsWith("@fixture.")) {
+			const fixScope = context?.fixtureId ? `fixture:${context.fixtureId}` : scopeId;
+			return {
+				signalKey: rawKey.slice(9),
+				stepScope: "local",
+				resolvedScopeId: fixScope ?? "local:__default__",
+			};
+		}
+		if (rawKey.startsWith("local.")) {
+			return {
+				signalKey: rawKey.slice(6),
+				stepScope: "local",
+				resolvedScopeId: scopeId ?? "local:__default__",
+			};
+		}
+		if (rawKey.startsWith("global.")) {
+			return {
+				signalKey: rawKey.slice(7),
+				stepScope: "global",
+				resolvedScopeId: undefined,
+			};
+		}
+		return {
+			signalKey: rawKey,
+			stepScope: defaultContextMode === "part_local" && scopeId ? "local" : "auto",
+			resolvedScopeId: scopeId,
+		};
+	}
+
+	private executeBytecodeRoutine(
+		def: RoutineSystemTypes.SubroutineDefinition,
+		depth: number,
+		context: RoutineSystemTypes.RoutineExecutionContext | undefined,
+		contextMode: RoutineSystemTypes.RoutineContextMode,
+		scopeId: string | undefined,
+	): { ok: boolean; stepsExecuted: number; error?: string; returnValue?: RoutineBytecodeTypes.ConstValue } {
+		let program: RoutineBytecodeTypes.CompiledProgram | null = null;
+		if (def.bytecodeB64) {
+			try {
+				program = RoutineBytecode.deserializeProgram(RoutineBytecode.base64ToBytes(def.bytecodeB64));
+			} catch {
+				program = null;
+			}
+		}
+		if (!program && def.sourceCode) {
+			const compiled = RoutineBytecode.compile(def.sourceCode, def.id);
+			if (!compiled.ok || !compiled.program) {
+				return {
+					ok: false,
+					stepsExecuted: 0,
+					error: compiled.errors.map((e) => `L${e.line}: ${e.message}`).join("; ") || "Compile error",
+				};
+			}
+			program = compiled.program;
+		}
+		if (!program) {
+			return { ok: false, stepsExecuted: 0, error: `Routine "${def.id}" has no valid bytecode.` };
+		}
+
+		const localMap = scopeId ? this.scopedSignals.get(scopeId) : undefined;
+		const res = RoutineBytecode.executeVm(program, {
+			loadVar: (key) => {
+				const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
+				return this.readScopedOrGlobalSignal(
+					addr.signalKey,
+					addr.stepScope,
+					contextMode,
+					addr.resolvedScopeId,
+				);
+			},
+			saveVar: (key, val) => {
+				const addr = this.resolveVmVariableAddress(key, contextMode, scopeId, context);
+				this.writeScopedOrGlobalSignal(
+					addr.signalKey,
+					val,
+					addr.stepScope,
+					contextMode,
+					addr.resolvedScopeId,
+					context,
+				);
+			},
+			print: (text) => {
+				this.handlers.onHint?.({
+					id: `vm_print_${++routineSeq}`,
+					message: `[VM] ${text}`,
+					timeoutSec: 3,
+					expiresAtMs: Date.now() + 3000,
+				});
+			},
+			callExternalRoutine: (extId) => {
+				const r = this.executeRoutine(extId, undefined, depth + 1, context);
+				return { ok: r.ok };
+			},
+			rotateObject: (rawTarget, rotDeg, mode) => {
+				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+				const stepCtx =
+					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+				this.handlers.rotateObject?.(resolved.targetId, rotDeg, mode, stepCtx);
+			},
+			moveObject: (rawTarget, pos, mode) => {
+				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+				const stepCtx =
+					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+				this.handlers.moveObject?.(resolved.targetId, pos, mode, stepCtx);
+			},
+			setObjectVisible: (rawTarget, visible) => {
+				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+				const stepCtx =
+					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+				this.handlers.setObjectVisible?.(resolved.targetId, visible, stepCtx);
+			},
+			playSound: (soundId) => this.handlers.playSound?.(soundId),
+			setBreaker: (on) => this.handlers.setBreaker?.(on),
+			toggleFixtureSwitch: (rawFix, rocker, state) => {
+				const resolved = RoutineSystem.resolveTargetToken(rawFix, context);
+				this.handlers.toggleFixtureSwitch?.(resolved.targetId, rocker, state, context);
+			},
+			hint: (message, timeoutSec) => {
+				this.handlers.onHint?.({
+					id: `hint_${++routineSeq}`,
+					message: formatMessageTemplate(message, localMap, this.signals, context),
+					timeoutSec,
+					expiresAtMs: Date.now() + timeoutSec * 1000,
+				});
+			},
+			contextMessage: (title, message, buttonLabel) => {
+				this.handlers.onContextMessage?.({
+					id: `ctx_msg_${++routineSeq}`,
+					title: formatMessageTemplate(title, localMap, this.signals, context),
+					message: formatMessageTemplate(message, localMap, this.signals, context),
+					buttonLabel,
+				});
+			},
+			readSolver: (query, targetId) => {
+				const resolved = targetId ? RoutineSystem.resolveTargetToken(targetId, context) : undefined;
+				return this.handlers.querySolver
+					? this.handlers.querySolver(
+							query as RoutineSystemTypes.SolverQueryKind,
+							resolved?.targetId,
+							context,
+						)
+					: 0;
+			},
+		});
+
+		return {
+			ok: res.ok,
+			stepsExecuted: res.stepsExecuted,
+			error: res.error,
+			returnValue: res.returnValue,
+		};
 	}
 
 	public executeSteps(

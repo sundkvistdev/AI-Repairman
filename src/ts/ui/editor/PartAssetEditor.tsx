@@ -22,16 +22,20 @@ import { ObjCodec } from "../../modeling/ObjCodec";
 import { MeshBakeCache } from "../../modeling/MeshBakeCache";
 import { PartSubpartEngine } from "../../world/PartSubpartEngine";
 import { AssetLibrary } from "../../assets/AssetLibrary";
+import { EditorSettings } from "../../editor/EditorSettings";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { AssetMaterialFactory } from "../../world/AssetMaterialFactory";
 import { EditorLayerPanel } from "./EditorLayerPanel";
 import { EditorHierarchyItem, EditorHierarchyPanel } from "./EditorHierarchyPanel";
 import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { PartModelerPanel } from "./PartModelerPanel";
+import { UvEditorPanel } from "./UvEditorPanel";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
 import {
 	Box,
 	Copy,
 	Download,
+	Grid,
 	Layers,
 	Lightbulb,
 	ListTree,
@@ -44,6 +48,7 @@ import {
 } from "lucide-react";
 
 export interface PartAssetEditorProps {
+	externalToolCmd?: { tool: string; seq: number };
 	onPartSaved: (partId: string) => void;
 }
 
@@ -503,7 +508,10 @@ function getItemLayerId(
 	return layers[0]?.id ?? "housing";
 }
 
-export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved }) => {
+export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
+	externalToolCmd,
+	onPartSaved,
+}) => {
 	const [choices, setChoices] = useState<PartEntryChoice[]>(() => listEditableParts());
 	const initialChoice = choices[0] ?? { id: "fixed_brass", kind: "lamp_base" as const, label: "" };
 	const initialPair = loadPartPair(initialChoice.kind, initialChoice.id);
@@ -540,15 +548,59 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 
 	// Transform, Grid, Camera & Workbench UI State
 	const [inspectorTab, setInspectorTab] = useState<"hierarchy" | "layers" | "inspector" | "modeler" | "meta">("hierarchy");
+	const [viewportMode, setViewportMode] = useState<"3d" | "split" | "uv">("3d");
 	const [meshEditMode, setMeshEditMode] = useState<MeshModelerTypes.MeshEditSelectionMode>("object");
 	const [selectedVerts, setSelectedVerts] = useState<number[]>([]);
 	const [selectedEdges, setSelectedEdges] = useState<number[]>([]);
 	const [selectedFaces, setSelectedFaces] = useState<number[]>([]);
 	const [gizmoMode, setGizmoMode] = useState<"translate" | "rotate" | "scale">("translate");
 	const [axisConstraint, setAxisConstraint] = useState<EditorCoreTypes.EditorAxisConstraint>("free");
-	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() =>
-		EditorGridHelper.createDefaultPartGridConfig(),
-	);
+	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() => {
+		const base = EditorGridHelper.createDefaultPartGridConfig();
+		const prefs = EditorSettings.get();
+		return {
+			...base,
+			visible: prefs.gridVisible,
+			snapEnabled: prefs.defaultSnapEnabled,
+			rotationSnapDeg: prefs.defaultRotSnapDeg,
+		};
+	});
+
+	useEffect(() => {
+		return EditorSettings.subscribe(() => {
+			const prefs = EditorSettings.get();
+			setGridConfig((prev) => ({
+				...prev,
+				visible: prefs.gridVisible,
+				snapEnabled: prefs.defaultSnapEnabled,
+				rotationSnapDeg: prefs.defaultRotSnapDeg,
+			}));
+		});
+	}, []);
+
+	useEffect(() => {
+		if (!externalToolCmd) return;
+		if (externalToolCmd.tool === "select") {
+			setSelectionMode("click");
+		} else if (externalToolCmd.tool === "move") {
+			setGizmoMode("translate");
+		} else if (externalToolCmd.tool === "rotate") {
+			setGizmoMode("rotate");
+		} else if (externalToolCmd.tool === "scale") {
+			setGizmoMode("scale");
+		} else if (
+			externalToolCmd.tool === "model" ||
+			externalToolCmd.tool === "carve" ||
+			externalToolCmd.tool === "loopcut" ||
+			externalToolCmd.tool === "subdivide" ||
+			externalToolCmd.tool === "decimate"
+		) {
+			setInspectorTab("modeler");
+			if (meshEditMode === "object") {
+				setMeshEditMode("face");
+			}
+		}
+	}, [externalToolCmd]);
 	const [cameraState, setCameraState] = useState<EditorCoreTypes.EditorCameraState>({
 		mode: "orbit_fixed",
 		fixedOrigin: [0, 0, 0.06],
@@ -888,10 +940,15 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 		if (!host) return;
 
 		const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+		const glCtx = renderer.getContext();
+		const dbgExt = glCtx.getExtension("WEBGL_debug_renderer_info");
+		const rendererStr = dbgExt ? String(glCtx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) ?? "") : "";
+		const isSoftwareGl = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
+
 		const w = host.clientWidth || 640;
 		const h = Math.max(320, host.clientHeight || 480);
 		renderer.setSize(w, h);
-		renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+		renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
 		renderer.outputColorSpace = THREE.SRGBColorSpace;
 		host.appendChild(renderer.domElement);
 
@@ -1240,18 +1297,33 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 
 		const onResize = () => {
 			if (!host) return;
-			const rw = host.clientWidth || 640;
-			const rh = Math.max(320, host.clientHeight || 480);
+			const rw = host.clientWidth || 0;
+			const rh = host.clientHeight || 0;
+			if (rw < 32 || rh < 32) return;
 			camera.aspect = rw / rh;
 			camera.updateProjectionMatrix();
 			renderer.setSize(rw, rh);
 		};
 		window.addEventListener("resize", onResize);
+		const resizeObs = new ResizeObserver(onResize);
+		resizeObs.observe(host);
 
 		let rafId = 0;
+		let timeoutId = 0;
+		let disposed = false;
 		let prevMs = performance.now();
+		const scheduleNextTick = () => {
+			if (disposed) return;
+			if (isSoftwareGl) {
+				timeoutId = window.setTimeout(() => {
+					if (!disposed) rafId = window.requestAnimationFrame(tick);
+				}, 24);
+			} else {
+				rafId = window.requestAnimationFrame(tick);
+			}
+		};
 		const tick = () => {
-			rafId = window.requestAnimationFrame(tick);
+			if (disposed) return;
 			const nowMs = performance.now();
 			const dt = Math.min(0.05, (nowMs - prevMs) / 1000);
 			prevMs = nowMs;
@@ -1281,11 +1353,15 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 				orbit.update();
 			}
 			renderer.render(scene, camera);
+			scheduleNextTick();
 		};
 		tick();
 
 		return () => {
+			disposed = true;
 			window.cancelAnimationFrame(rafId);
+			window.clearTimeout(timeoutId);
+			resizeObs.disconnect();
 			window.removeEventListener("resize", onResize);
 			renderer.domElement.removeEventListener("pointerdown", onPointerDown);
 			window.removeEventListener("pointermove", onPointerMove);
@@ -1497,8 +1573,17 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 					const selSet = new Set(selectedFaces);
 					const matDefault = new THREE.MeshBasicMaterial({ color: 0x34d399, depthTest: false });
 					const matSelected = new THREE.MeshBasicMaterial({ color: 0xfbbf24, depthTest: false });
+					const matFaceHighlight = new THREE.MeshBasicMaterial({
+						color: 0xf59e0b,
+						transparent: true,
+						opacity: 0.36,
+						side: THREE.DoubleSide,
+						depthTest: false,
+					});
 					const octGeo = new THREE.OctahedronGeometry(scaleHint * 0.65, 0);
-					currentEditableMesh.faces.slice(0, 200).forEach((f, fi) => {
+					const triHighlightVerts: number[] = [];
+
+					currentEditableMesh.faces.slice(0, 240).forEach((f, fi) => {
 						if (f.indices.length < 3) return;
 						let cx = 0;
 						let cy = 0;
@@ -1511,13 +1596,32 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 							cz += v[2];
 						}
 						const n = f.indices.length;
-						const handleDot = new THREE.Mesh(octGeo, selSet.has(fi) ? matSelected : matDefault);
+						const isSel = selSet.has(fi);
+						if (isSel) {
+							const v0 = verts[f.indices[0]];
+							for (let ti = 1; ti < n - 1; ti++) {
+								const v1 = verts[f.indices[ti]];
+								const v2 = verts[f.indices[ti + 1]];
+								if (v0 && v1 && v2) {
+									triHighlightVerts.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+								}
+							}
+						}
+						const handleDot = new THREE.Mesh(octGeo, isSel ? matSelected : matDefault);
 						handleDot.position.set(cx / n, cy / n, cz / n);
 						handleDot.renderOrder = 10;
 						handleDot.userData.subObjType = "face";
 						handleDot.userData.subObjIndex = fi;
 						subGroup.add(handleDot);
 					});
+
+					if (triHighlightVerts.length > 0) {
+						const hiGeo = new THREE.BufferGeometry();
+						hiGeo.setAttribute("position", new THREE.Float32BufferAttribute(triHighlightVerts, 3));
+						const hiMesh = new THREE.Mesh(hiGeo, matFaceHighlight);
+						hiMesh.renderOrder = 9;
+						subGroup.add(hiMesh);
+					}
 				}
 
 				ctx.meshSubObjGroup.add(subGroup);
@@ -2242,45 +2346,122 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 			{/* Main Workbench Grid */}
 			<div className="flex min-h-0 flex-1 flex-col gap-1 lg:flex-row">
 				<div className="flex min-h-[360px] min-w-0 flex-1 flex-col gap-0.5">
-					<div className="relative flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0c1118]">
-						<div ref={hostRef} data-testid="part-editor-canvas-host" className="h-full w-full" />
-
-						{marqueeRect && (
-							<div
-								className="pointer-events-none absolute border border-sky-400 bg-sky-400/20"
-								style={{
-									left: `${marqueeRect.left}px`,
-									top: `${marqueeRect.top}px`,
-									width: `${marqueeRect.width}px`,
-									height: `${marqueeRect.height}px`,
-								}}
-							/>
+					{/* Viewport Mode Switcher Strip (3D / Split 3D + UV / UV Editor) */}
+					<div className="flex flex-wrap items-center justify-between gap-1 border border-stone-700 bg-[#10141b] px-1 py-0.5 text-[10px]">
+						<div className="flex items-center gap-0.5">
+							<span className="font-bold text-stone-400">Viewport:</span>
+							{(
+								[
+									["3d", Box, "3D View"],
+									["split", Grid, "Split 3D + UV"],
+									["uv", Layers, "2D UV Editor"],
+								] as const
+							).map(([vm, Icon, lbl]) => (
+								<button
+									key={vm}
+									type="button"
+									data-testid={`part-viewport-mode-${vm}`}
+									onClick={() => setViewportMode(vm)}
+									className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-bold ${
+										viewportMode === vm
+											? "bg-amber-500 text-stone-950"
+											: "bg-stone-900 text-stone-300 hover:bg-stone-800"
+									}`}
+								>
+									<Icon className="h-2.5 w-2.5" />
+									<span>{lbl}</span>
+								</button>
+							))}
+						</div>
+						{currentEditableMesh && (
+							<span className="font-mono text-[9px] text-emerald-300">
+								Active Mesh: {currentEditableMesh.vertices.length}v · {currentEditableMesh.faces.length}f
+							</span>
 						)}
+					</div>
 
-						<div className="pointer-events-none absolute left-1 top-1 rounded-none border border-stone-700/90 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] text-stone-200">
-							<div className="flex items-center gap-1">
-								<span className="font-bold text-amber-300">
-									Sel ({selectedKeys.length}): {primaryKey ?? "none"}
-								</span>
-								<span>·</span>
-								<span className="text-sky-300">
-									Layer: {activeLayerId}
-									{limitSelectionToActiveLayer ? " [LOCK]" : ""}
-								</span>
-							</div>
-							{liveTransformReadout && (
-								<div className="text-[9px] text-emerald-300">
-									Pos:[{liveTransformReadout.pos.join(",")}] Rot°:[{liveTransformReadout.rotDeg.join(",")}] Axis:
-									{liveTransformReadout.activeAxis ?? axisConstraint}
-									{liveTransformReadout.dragging ? " (DRAG)" : ""}
-								</div>
+					{/* Active Viewport Split Area */}
+					<div
+						className={`grid min-h-0 flex-1 gap-1 ${
+							viewportMode === "split" ? "grid-cols-1 xl:grid-cols-2" : "grid-cols-1"
+						}`}
+					>
+						<div
+							className={`relative min-h-[260px] overflow-hidden rounded-none border border-stone-700 bg-[#0c1118] ${
+								viewportMode === "uv" ? "hidden" : ""
+							}`}
+						>
+							<div ref={hostRef} data-testid="part-editor-canvas-host" className="h-full w-full" />
+
+							{marqueeRect && (
+								<div
+									className="pointer-events-none absolute border border-sky-400 bg-sky-400/20"
+									style={{
+										left: `${marqueeRect.left}px`,
+										top: `${marqueeRect.top}px`,
+										width: `${marqueeRect.width}px`,
+										height: `${marqueeRect.height}px`,
+									}}
+								/>
 							)}
-							<div className="text-[9px] text-stone-400">{hoveredHudInfo}</div>
+
+							<div className="pointer-events-none absolute left-1 top-1 rounded-none border border-stone-700/90 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] text-stone-200">
+								<div className="flex items-center gap-1">
+									<span className="font-bold text-amber-300">
+										Sel ({selectedKeys.length}): {primaryKey ?? "none"}
+									</span>
+									<span>·</span>
+									<span className="text-sky-300">
+										Layer: {activeLayerId}
+										{limitSelectionToActiveLayer ? " [LOCK]" : ""}
+									</span>
+								</div>
+								{liveTransformReadout && (
+									<div className="text-[9px] text-emerald-300">
+										Pos:[{liveTransformReadout.pos.join(",")}] Rot°:[{liveTransformReadout.rotDeg.join(",")}] Axis:
+										{liveTransformReadout.activeAxis ?? axisConstraint}
+										{liveTransformReadout.dragging ? " (DRAG)" : ""}
+									</div>
+								)}
+								<div className="text-[9px] text-stone-400">{hoveredHudInfo}</div>
+							</div>
+
+							<div className="pointer-events-none absolute bottom-1 left-1 rounded-none border border-stone-700 bg-black/80 px-1.5 py-0.5 text-[9px] text-stone-300">
+								{statusMsg}
+							</div>
 						</div>
 
-						<div className="pointer-events-none absolute bottom-1 left-1 rounded-none border border-stone-700 bg-black/80 px-1.5 py-0.5 text-[9px] text-stone-300">
-							{statusMsg}
-						</div>
+						{viewportMode !== "3d" && (
+							<div className="min-h-[260px]">
+								<UvEditorPanel
+									mesh={currentEditableMesh}
+									selectedMeshFaces={selectedFaces}
+									activeMaterialId={
+										currentElement?.material ??
+										currentSubpart?.materialId ??
+										currentSubpart?.templateArgs?.materialId ??
+										currentSubpart?.templateArgs?.material
+									}
+									onChangeMeshFaces={setSelectedFaces}
+									onApplyUvEdit={handleApplyMeshEdit}
+									onSaveUvWireframeAsset={(id, name, dataUrl) => {
+										DeveloperContentStore.saveCustomTexture({
+											id,
+											name,
+											category: "surface",
+											channelKind: "albedo",
+											dataUrl,
+											mimeType: "image/png",
+											wrapMode: "stretch",
+											repeat: [1, 1],
+											isCustom: true,
+										});
+										AssetMaterialFactory.clearCaches();
+										setStatusMsg(`Saved UV Wireframe Guide "${id}" to Asset Library -> Textures!`);
+									}}
+								/>
+							</div>
+						)}
 					</div>
 
 					{/* Signal Test Bench */}
@@ -2914,30 +3095,23 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({ onPartSaved })
 										<option value="heatIndicator">heatIndicator</option>
 									</select>
 								</label>
-								<label className="text-[11px] text-stone-400">
-									Material
-									<select
-										value={currentElement.material}
-										onChange={(e) => {
-											const idx = Number(primaryKey.slice(3));
-											const mat = e.target.value;
-											setGeo((prev) => {
-												const next = structuredClone(prev);
-												if (next.elements[idx]) next.elements[idx].material = mat;
-												return next;
-											});
-										}}
-										className="mt-0.5 w-full rounded border border-stone-600 bg-stone-900 px-1 py-1 text-stone-100"
-									>
-										{(PART_MATERIALS.includes(currentElement.material)
-											? PART_MATERIALS
-											: [...PART_MATERIALS, currentElement.material]
-										).map((m) => (
-											<option key={m} value={m}>
-												{m}
-											</option>
-										))}
-									</select>
+								<label className="text-[10px] text-stone-400">
+									Material / PBR Asset
+									<div className="mt-0.5">
+										<ComboAutocomplete
+											value={currentElement.material}
+											onChange={(mat) => {
+												const idx = Number(primaryKey.slice(3));
+												setGeo((prev) => {
+													const next = structuredClone(prev);
+													if (next.elements[idx]) next.elements[idx].material = mat;
+													return next;
+												});
+											}}
+											options={materialOptions}
+											placeholder="Material ID..."
+										/>
+									</div>
 								</label>
 							</div>
 							<div className="grid grid-cols-3 gap-1.5">

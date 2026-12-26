@@ -238,6 +238,9 @@ export namespace RoutineSystemTypes {
 		contextPartId?: string;
 		defaultSignals?: Record<string, RoutineSignalValue>;
 		steps: RoutineStep[];
+		routineMode?: "steps" | "bytecode";
+		sourceCode?: string;
+		bytecodeB64?: string;
 		isCustom?: boolean;
 	}
 

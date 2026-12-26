@@ -7,6 +7,9 @@ import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "./RoutineSystemTypes";
 import { IndexedDbContentStore } from "../storage/IndexedDbContentStore";
 
+import { BaseGameOverrides } from "./BaseGameOverrides";
+import { BaseGameOverridesTypes } from "./BaseGameOverridesTypes";
+
 const CUSTOM_CONTENT_KEY = "ghr_developer_custom_content_v1";
 
 function createEmptyBundle(): DeveloperContentStoreTypes.StoredCustomBundle {
@@ -32,6 +35,11 @@ function normalizeBundle(
 		routines: raw?.routines ?? {},
 		bakedObjs: raw?.bakedObjs ?? {},
 		assets: AssetLibrary.normalizeAssetSection(raw?.assets),
+		virtualFs: raw?.virtualFs,
+		packageMeta: raw?.packageMeta,
+		baseGameOverrides: raw?.baseGameOverrides
+			? BaseGameOverrides.normalize(raw.baseGameOverrides)
+			: undefined,
 	};
 }
 
@@ -68,6 +76,7 @@ export const DeveloperContentStore = {
 	saveBundle(bundle: DeveloperContentStoreTypes.StoredCustomBundle): void {
 		const normalized = normalizeBundle(bundle);
 		inMemoryOverride = normalized;
+		AssetLibrary.setReplaceBaseAssets(Boolean(normalized.packageMeta?.replaceBaseAssets));
 		// Primary persistent backing: IndexedDB (handles large baked OBJs, textures, and sounds without 5MB localStorage caps)
 		void IndexedDbContentStore.writeBundle(normalized);
 		// Lightweight sync mirror to localStorage when size fits comfortably (< 3.5MB)
@@ -87,6 +96,7 @@ export const DeveloperContentStore = {
 		const idbBundle = await IndexedDbContentStore.readBundle();
 		if (idbBundle) {
 			inMemoryOverride = normalizeBundle(idbBundle);
+			AssetLibrary.setReplaceBaseAssets(Boolean(inMemoryOverride.packageMeta?.replaceBaseAssets));
 			const s = DeveloperContentStore.getSummary();
 			const hasContent =
 				s.partCount +
@@ -103,6 +113,7 @@ export const DeveloperContentStore = {
 		const legacy = readLegacyLocalStorage();
 		if (legacy) {
 			inMemoryOverride = legacy;
+			AssetLibrary.setReplaceBaseAssets(Boolean(inMemoryOverride.packageMeta?.replaceBaseAssets));
 			await IndexedDbContentStore.writeBundle(legacy);
 			const s = DeveloperContentStore.getSummary();
 			const hasContent =
@@ -122,6 +133,20 @@ export const DeveloperContentStore = {
 
 	setInMemoryBundle(bundle: DeveloperContentStoreTypes.StoredCustomBundle | null): void {
 		inMemoryOverride = bundle ? normalizeBundle(bundle) : null;
+		AssetLibrary.setReplaceBaseAssets(Boolean(inMemoryOverride?.packageMeta?.replaceBaseAssets));
+	},
+
+	getEffectiveBaseGameOverrides(): BaseGameOverridesTypes.BaseGameOverrideConfig {
+		const b = DeveloperContentStore.loadBundle();
+		return b.baseGameOverrides ? BaseGameOverrides.normalize(b.baseGameOverrides) : BaseGameOverrides.load();
+	},
+
+	saveBaseGameOverrides(cfg: BaseGameOverridesTypes.BaseGameOverrideConfig): void {
+		const normalized = BaseGameOverrides.normalize(cfg);
+		BaseGameOverrides.save(normalized);
+		const bundle = DeveloperContentStore.loadBundle();
+		bundle.baseGameOverrides = normalized;
+		DeveloperContentStore.saveBundle(bundle);
 	},
 
 	saveCustomPart(

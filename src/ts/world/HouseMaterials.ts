@@ -326,10 +326,19 @@ export const HouseMaterials = {
 			color: 0xa6c4de,
 			roughness: 0.12,
 			metalness: 0.05,
+			reflectivity: 0.72,
+			ior: 1.5,
 			transparent: true,
 			opacity: isSoftwareGl ? 0.35 : 0.45,
 			depthWrite: false,
 		});
+		windowGlass.userData.optical = {
+			transparent: true,
+			opacity: windowGlass.opacity,
+			absorption: 0.12,
+			reflectivity: 0.72,
+			tintHex: "#a6c4de",
+		};
 		const plasticCheap = new THREE.MeshStandardMaterial({
 			color: 0xe5dfd1,
 			roughness: 0.55,
@@ -367,10 +376,18 @@ export const HouseMaterials = {
 			color: 0xf6efe2,
 			roughness: 0.32,
 			metalness: 0.0,
+			reflectivity: 0.38,
 			transparent: true,
 			opacity: isSoftwareGl ? 0.58 : 0.72,
 			depthWrite: false,
 		});
+		frostedDome.userData.optical = {
+			transparent: true,
+			opacity: frostedDome.opacity,
+			absorption: 0.28,
+			reflectivity: 0.38,
+			tintHex: "#f6efe2",
+		};
 		const charredSoot = new THREE.MeshStandardMaterial({
 			color: 0x161414,
 			roughness: 0.96,

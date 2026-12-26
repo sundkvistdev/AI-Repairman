@@ -494,6 +494,195 @@ export const MeshModelerCore = {
 		return MeshModelerCore.translateVertices(mesh, verts, delta);
 	},
 
+	collectSubObjectVertices(
+		mesh: MeshModelerTypes.EditableMeshData,
+		mode: MeshModelerTypes.MeshEditSelectionMode,
+		indices: number[],
+		edgePairs: Array<[number, number]> = [],
+	): number[] {
+		const set = new Set<number>();
+		if (mode === "vertex" && indices.length > 0) {
+			for (const vi of indices) {
+				if (vi >= 0 && vi < mesh.vertices.length) set.add(vi);
+			}
+		} else if (mode === "edge" && edgePairs.length > 0) {
+			for (const [a, b] of edgePairs) {
+				if (a >= 0 && a < mesh.vertices.length) set.add(a);
+				if (b >= 0 && b < mesh.vertices.length) set.add(b);
+			}
+		} else if (mode === "face" && indices.length > 0) {
+			for (const fi of indices) {
+				const f = mesh.faces[fi];
+				if (f) {
+					for (const vi of f.indices) set.add(vi);
+				}
+			}
+		} else {
+			for (let i = 0; i < mesh.vertices.length; i++) set.add(i);
+		}
+		return Array.from(set);
+	},
+
+	rotateSubObjects(
+		mesh: MeshModelerTypes.EditableMeshData,
+		mode: MeshModelerTypes.MeshEditSelectionMode,
+		indices: number[],
+		rotDeg: MeshModelerTypes.Vec3Tuple,
+		edgePairs: Array<[number, number]> = [],
+	): MeshModelerTypes.EditableMeshData {
+		const targetVerts = MeshModelerCore.collectSubObjectVertices(mesh, mode, indices, edgePairs);
+		if (targetVerts.length === 0) return mesh;
+		const out = MeshModelerCore.cloneMesh(mesh);
+
+		let cx = 0;
+		let cy = 0;
+		let cz = 0;
+		for (const vi of targetVerts) {
+			cx += out.vertices[vi][0];
+			cy += out.vertices[vi][1];
+			cz += out.vertices[vi][2];
+		}
+		cx /= targetVerts.length;
+		cy /= targetVerts.length;
+		cz /= targetVerts.length;
+
+		for (const vi of targetVerts) {
+			const v = out.vertices[vi];
+			const rel: MeshModelerTypes.Vec3Tuple = [v[0] - cx, v[1] - cy, v[2] - cz];
+			const transformed = rotateAndTranslateVec3(rel, [1, 1, 1], rotDeg, [cx, cy, cz]);
+			out.vertices[vi] = transformed;
+		}
+		return out;
+	},
+
+	scaleSubObjects(
+		mesh: MeshModelerTypes.EditableMeshData,
+		mode: MeshModelerTypes.MeshEditSelectionMode,
+		indices: number[],
+		scale: MeshModelerTypes.Vec3Tuple,
+		edgePairs: Array<[number, number]> = [],
+	): MeshModelerTypes.EditableMeshData {
+		const targetVerts = MeshModelerCore.collectSubObjectVertices(mesh, mode, indices, edgePairs);
+		if (targetVerts.length === 0) return mesh;
+		const out = MeshModelerCore.cloneMesh(mesh);
+
+		let cx = 0;
+		let cy = 0;
+		let cz = 0;
+		for (const vi of targetVerts) {
+			cx += out.vertices[vi][0];
+			cy += out.vertices[vi][1];
+			cz += out.vertices[vi][2];
+		}
+		cx /= targetVerts.length;
+		cy /= targetVerts.length;
+		cz /= targetVerts.length;
+
+		for (const vi of targetVerts) {
+			const v = out.vertices[vi];
+			out.vertices[vi] = [
+				cx + (v[0] - cx) * scale[0],
+				cy + (v[1] - cy) * scale[1],
+				cz + (v[2] - cz) * scale[2],
+			];
+		}
+		return out;
+	},
+
+	decimateMesh(
+		mesh: MeshModelerTypes.EditableMeshData,
+		targetRatio = 0.5,
+	): MeshModelerTypes.EditableMeshData {
+		const triMesh = MeshModelerCore.triangulate(mesh);
+		const triCount = triMesh.faces.length;
+		if (triCount <= 4 || triMesh.vertices.length <= 4) return triMesh;
+
+		const ratio = Math.max(0.05, Math.min(0.98, targetRatio));
+		const targetFaces = Math.max(4, Math.floor(triCount * ratio));
+		const bounds = getMeshBounds(triMesh);
+		const maxExtent = Math.max(bounds.size[0], bounds.size[1], bounds.size[2], 0.01);
+
+		// Binary search spatial clustering grid size to approach targetFaces cleanly
+		let bestMesh = triMesh;
+		let lo = maxExtent * 0.002;
+		let hi = maxExtent * 0.65;
+
+		const clusterAtGrid = (grid: number): MeshModelerTypes.EditableMeshData => {
+			const buckets = new Map<string, number[]>();
+			triMesh.vertices.forEach((v, idx) => {
+				const kx = Math.round((v[0] - bounds.min[0]) / grid);
+				const ky = Math.round((v[1] - bounds.min[1]) / grid);
+				const kz = Math.round((v[2] - bounds.min[2]) / grid);
+				const key = `${kx}:${ky}:${kz}`;
+				const arr = buckets.get(key) ?? [];
+				arr.push(idx);
+				buckets.set(key, arr);
+			});
+
+			const newVerts: MeshModelerTypes.Vec3Tuple[] = [];
+			const oldToNew = new Array<number>(triMesh.vertices.length);
+			for (const arr of buckets.values()) {
+				const newIdx = newVerts.length;
+				let ax = 0;
+				let ay = 0;
+				let az = 0;
+				for (const oi of arr) {
+					ax += triMesh.vertices[oi][0];
+					ay += triMesh.vertices[oi][1];
+					az += triMesh.vertices[oi][2];
+					oldToNew[oi] = newIdx;
+				}
+				newVerts.push([ax / arr.length, ay / arr.length, az / arr.length]);
+			}
+
+			const seenFaces = new Set<string>();
+			const newFaces: MeshModelerTypes.MeshFace[] = [];
+			for (const f of triMesh.faces) {
+				const mapped = f.indices.map((i) => oldToNew[i]);
+				const dedup: number[] = [];
+				for (const m of mapped) {
+					if (dedup[dedup.length - 1] !== m) dedup.push(m);
+				}
+				if (dedup.length > 1 && dedup[0] === dedup[dedup.length - 1]) dedup.pop();
+				if (dedup.length < 3) continue;
+				const unique = new Set(dedup);
+				if (unique.size < 3) continue;
+				const sortedKey = [...dedup].sort((a, b) => a - b).join(":");
+				if (seenFaces.has(sortedKey)) continue;
+				seenFaces.add(sortedKey);
+				newFaces.push({
+					indices: dedup,
+					materialIndex: f.materialIndex,
+					groupName: f.groupName,
+				});
+			}
+
+			return compactUnusedVertices({
+				name: triMesh.name,
+				meshClass: triMesh.meshClass,
+				materialSlots: triMesh.materialSlots ? [...triMesh.materialSlots] : undefined,
+				vertices: newVerts,
+				faces: newFaces,
+			});
+		};
+
+		for (let iter = 0; iter < 12; iter++) {
+			const mid = (lo + hi) * 0.5;
+			const cand = clusterAtGrid(mid);
+			if (cand.faces.length >= 4 && Math.abs(cand.faces.length - targetFaces) < Math.abs(bestMesh.faces.length - targetFaces)) {
+				bestMesh = cand;
+			}
+			if (cand.faces.length > targetFaces) {
+				lo = mid;
+			} else {
+				hi = mid;
+			}
+		}
+
+		return bestMesh.faces.length >= 3 ? bestMesh : triMesh;
+	},
+
+
 	translateAlongNormals(
 		mesh: MeshModelerTypes.EditableMeshData,
 		mode: MeshModelerTypes.MeshEditSelectionMode,

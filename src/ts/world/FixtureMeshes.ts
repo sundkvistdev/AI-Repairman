@@ -14,6 +14,43 @@ import { GraphicsSettingsTypes } from "../simulation/GraphicsSettingsTypes";
 import { PartSubpartUtils } from "../simulation/PartSubpartUtils";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { MeshBakeCache } from "../modeling/MeshBakeCache";
+import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
+
+const _encBox = new THREE.Box3();
+
+function collectTransparentEnclosures(meshes: THREE.Mesh[]): LightingPhysicsTypes.TransparentEnclosure[] {
+	const out: LightingPhysicsTypes.TransparentEnclosure[] = [];
+	for (let i = 0; i < meshes.length; i++) {
+		const m = meshes[i];
+		if (!m.visible || m.userData.isEditorOnlyProxy) continue;
+		const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as
+			| THREE.MeshStandardMaterial
+			| undefined;
+		if (!mat || !mat.transparent) continue;
+		const optical = mat.userData?.optical as LightingPhysicsTypes.OpticalMaterialProps | undefined;
+		const op = optical?.opacity ?? mat.opacity ?? 0.55;
+		if (op >= 0.96) continue;
+		m.updateWorldMatrix(true, false);
+		if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+		if (!m.geometry.boundingBox) continue;
+		_encBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+		out.push({
+			id: `enc_${i}`,
+			bounds: {
+				min: [_encBox.min.x, _encBox.min.y, _encBox.min.z],
+				max: [_encBox.max.x, _encBox.max.y, _encBox.max.z],
+			},
+			optical: {
+				transparent: true,
+				opacity: op,
+				absorption: optical?.absorption ?? 0.25,
+				reflectivity: optical?.reflectivity ?? 0.35,
+				tintHex: optical?.tintHex ?? `#${mat.color.getHexString()}`,
+			},
+		});
+	}
+	return out;
+}
 
 export interface FixtureVisualHandle {
 	fixtureId: string;
@@ -160,11 +197,12 @@ function buildElementMesh(
 	if (el.scale) {
 		mesh.scale.set(el.scale[0], el.scale[1], el.scale[2]);
 	}
-	if (el.castShadow) {
-		mesh.castShadow = true;
+	AssetMaterialFactory.applyOpacityShadowSupport(mesh);
+	if (el.castShadow === false) {
+		mesh.castShadow = false;
 	}
-	if (el.receiveShadow !== false) {
-		mesh.receiveShadow = true;
+	if (el.receiveShadow === false) {
+		mesh.receiveShadow = false;
 	}
 	if (el.renderOrder !== undefined) {
 		mesh.renderOrder = el.renderOrder;
@@ -460,6 +498,7 @@ export const FixtureMeshes = {
 		allowShadowCast = false,
 		allowLightEmission = true,
 		localSignals?: Record<string, number | boolean | string>,
+		ambientLightLevel = 0.35,
 	): void {
 		handle.coverGroup.visible = !fixture.coverRemoved && !exploded;
 
@@ -533,6 +572,8 @@ export const FixtureMeshes = {
 			...(handle.signalOverrides ?? {}),
 		};
 
+		const transparentEnclosures = collectTransparentEnclosures(handle.partMeshes);
+
 		PartSubpartEngine.syncSubparts(handle.subpartHandles, bus, {
 			allowShadowCast,
 			allowLightEmission,
@@ -540,6 +581,9 @@ export const FixtureMeshes = {
 			flaresEnabled: graphics.flaresEnabled,
 			flareIntensity: graphics.flareIntensity,
 			exploded,
+			ambientLightLevel,
+			indirectLightingMode: graphics.indirectLightingMode,
+			transparentEnclosures,
 		});
 	},
 
@@ -624,6 +668,8 @@ export const FixtureMeshes = {
 		allowLightEmission: boolean,
 		graphics: GraphicsSettingsTypes.GraphicsSettings,
 		localScopedSignals?: Record<string, number | boolean | string>,
+		allowShadowCast = false,
+		ambientLightLevel = 0.25,
 	): void {
 		if (handle.subpartHandles.length === 0) return;
 		const bus: PartSubpartEngineTypes.FixtureSignalBus = {
@@ -643,13 +689,17 @@ export const FixtureMeshes = {
 			...(handle.signalOverrides ?? {}),
 			...(localScopedSignals ?? {}),
 		};
+		const transparentEnclosures = collectTransparentEnclosures(handle.partMeshes);
 		PartSubpartEngine.syncSubparts(handle.subpartHandles, bus, {
-			allowShadowCast: false,
+			allowShadowCast,
 			allowLightEmission,
 			shadowMapSize: graphics.shadowMapSize,
 			flaresEnabled: graphics.flaresEnabled,
 			flareIntensity: graphics.flareIntensity,
 			exploded: false,
+			ambientLightLevel,
+			indirectLightingMode: graphics.indirectLightingMode,
+			transparentEnclosures,
 		});
 	},
 };

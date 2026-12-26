@@ -35,6 +35,7 @@ export namespace PartSubpartEngineTypes {
 		emissiveIntensity: number;
 		thresholdV: number;
 		signalBindingIn: string;
+		microPointLight?: THREE.PointLight | null;
 	}
 
 	export interface LightSourceSubpartHandle {

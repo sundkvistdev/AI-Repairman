@@ -4,5 +4,8 @@ export namespace EditorCatalogOptionsTypes {
 		label: string;
 		group: string;
 		detail?: string;
+		previewColor?: string;
+		previewDataUrl?: string;
 	}
 }
+

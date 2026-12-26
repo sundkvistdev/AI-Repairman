@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { EditorCatalogOptionsTypes } from "../../editor/EditorCatalogOptionsTypes";
+import { EditorSettings } from "../../editor/EditorSettings";
 
 export interface CompactSectionProps {
 	title: string;
@@ -108,11 +109,18 @@ export const ComboAutocomplete: React.FC<ComboAutocompleteProps> = ({
 }) => {
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState(value);
+	const [showPreviews, setShowPreviews] = useState(() => EditorSettings.get().showDropdownPreviews);
 	const wrapRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
 		setQuery(value);
 	}, [value]);
+
+	useEffect(() => {
+		return EditorSettings.subscribe(() => {
+			setShowPreviews(EditorSettings.get().showDropdownPreviews);
+		});
+	}, []);
 
 	useEffect(() => {
 		if (!open) return;
@@ -205,11 +213,25 @@ export const ComboAutocomplete: React.FC<ComboAutocompleteProps> = ({
 											: "text-stone-200 hover:bg-stone-800"
 									}`}
 								>
-									<div className="min-w-0 flex-1">
-										<div className="truncate font-mono text-[10px]">{opt.value}</div>
-										{opt.label !== opt.value && (
-											<div className="truncate text-[9px] text-stone-400">{opt.label}</div>
+									<div className="flex min-w-0 flex-1 items-center gap-1.5">
+										{showPreviews && (opt.previewDataUrl || opt.previewColor) && (
+											<span
+												className="inline-block h-4 w-4 shrink-0 border border-stone-600 bg-stone-950"
+												style={{
+													backgroundColor: opt.previewColor ?? undefined,
+													backgroundImage: opt.previewDataUrl
+														? `url(${opt.previewDataUrl})`
+														: undefined,
+													backgroundSize: "cover",
+												}}
+											/>
 										)}
+										<div className="min-w-0 flex-1">
+											<div className="truncate font-mono text-[10px]">{opt.value}</div>
+											{opt.label !== opt.value && (
+												<div className="truncate text-[9px] text-stone-400">{opt.label}</div>
+											)}
+										</div>
 									</div>
 									<div className="shrink-0 text-right">
 										<span className="border border-stone-700 bg-stone-900 px-1 py-0 text-[8px] uppercase text-sky-300">

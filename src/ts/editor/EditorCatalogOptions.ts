@@ -151,18 +151,24 @@ export const EditorCatalogOptions = {
 			label: t.name,
 			group: t.isCustom ? `Custom Texture (${t.category})` : `Texture · ${t.category}`,
 			detail: `${t.wrapMode} · ${t.id}`,
+			previewDataUrl: t.dataUrl,
 		}));
 	},
 
 	getMaterialOptions(includeLegacy = true): EditorCatalogOptionsTypes.AutocompleteOption[] {
 		const assets = DeveloperContentStore.getAssets();
 		const assetOpts: EditorCatalogOptionsTypes.AutocompleteOption[] = AssetLibrary.listAllMaterials(assets).map(
-			(m) => ({
-				value: m.id,
-				label: m.name,
-				group: m.isCustom ? "Custom Material" : "Material Asset",
-				detail: `${m.wrapMode} · ${m.id}`,
-			}),
+			(m) => {
+				const tex = m.albedoTextureId ? AssetLibrary.getTextureById(m.albedoTextureId, assets) : null;
+				return {
+					value: m.id,
+					label: m.name,
+					group: m.isCustom ? "Custom Material" : "Material Asset",
+					detail: `${m.wrapMode} · ${m.id}`,
+					previewColor: m.color,
+					previewDataUrl: tex?.dataUrl,
+				};
+			},
 		);
 		return includeLegacy ? [...assetOpts, ...BUILTIN_HOUSE_MATERIAL_OPTIONS] : assetOpts;
 	},

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { HouseLayout } from "../simulation/HouseLayout";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
+import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { FixtureMeshes, PropVisualHandle } from "./FixtureMeshes";
 import { HouseMaterialPalette } from "./HouseMaterials";
 import { SkyboxRuntimeHandle, TerrainRuntimeEntry, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
@@ -138,6 +139,7 @@ function addWindowFrame(
 	winGroup.add(mullionH);
 
 	const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.2 * sx, 1.26 * sy), palette.windowGlass);
+	AssetMaterialFactory.applyOpacityShadowSupport(glass);
 	winGroup.add(glass);
 
 	parent.add(winGroup);
@@ -257,7 +259,7 @@ export const HouseBuilder = {
 				item.pos[2],
 				getPaletteMat(palette, item.material),
 				true,
-				Boolean(item.castShadow),
+				item.castShadow !== false,
 				item.mount ? surfaceMeshes : undefined,
 				item.rotY ?? 0,
 				item.rot,

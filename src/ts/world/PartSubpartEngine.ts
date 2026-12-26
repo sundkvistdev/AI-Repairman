@@ -7,6 +7,8 @@ import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { MeshBakeCache } from "../modeling/MeshBakeCache";
 import { AssetMaterialFactory } from "./AssetMaterialFactory";
 import { HouseMaterialPalette } from "./HouseMaterials";
+import { LightingPhysics } from "./LightingPhysics";
+import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
 
 let cachedFlareTexture: THREE.CanvasTexture | null = null;
@@ -182,6 +184,9 @@ export const PartSubpartEngine = {
 					m.userData.outlineColor = nodeGroup.userData.outlineColor;
 					m.userData.routineId = nodeGroup.userData.routineId;
 				}
+				if (!m.userData.isEditorOnlyProxy) {
+					AssetMaterialFactory.applyOpacityShadowSupport(m);
+				}
 				collectMeshes.push(m);
 			};
 
@@ -298,6 +303,14 @@ export const PartSubpartEngine = {
 				nodeGroup.add(lens);
 				tagSubMesh(lens);
 
+				let microPointLight: THREE.PointLight | null = null;
+				if (allowLights && args.castIndicatorLight !== false) {
+					microPointLight = new THREE.PointLight(onCol, 0, 1.85, 2.0);
+					microPointLight.position.set(0, 0, 0.015);
+					microPointLight.castShadow = false;
+					nodeGroup.add(microPointLight);
+				}
+
 				handles.push({
 					kind: "indicator_bulb",
 					lensMat,
@@ -306,6 +319,7 @@ export const PartSubpartEngine = {
 					emissiveIntensity: args.emissiveIntensity ?? 2.0,
 					thresholdV: args.thresholdV ?? 25,
 					signalBindingIn: node.signalBindingIn ?? "is_on",
+					microPointLight,
 				});
 			} else if (node.template === "housing_panel" || node.template === "mesh") {
 				const matKey =
@@ -455,6 +469,9 @@ export const PartSubpartEngine = {
 			flaresEnabled: boolean;
 			flareIntensity: number;
 			exploded: boolean;
+			ambientLightLevel?: number;
+			indirectLightingMode?: LightingPhysicsTypes.IndirectLightingMode;
+			transparentEnclosures?: LightingPhysicsTypes.TransparentEnclosure[];
 		},
 	): void {
 		if (handles.length === 0) return;
@@ -486,14 +503,26 @@ export const PartSubpartEngine = {
 						activeRatio = rawVal >= h.thresholdV ? Math.min(1.2, rawVal / 230) : 0;
 					}
 				}
+				const glow = LightingPhysics.computeIndicatorGlowLevel({
+					activeRatio,
+					ambientLightLevel: options.ambientLightLevel ?? 0.35,
+					indirectMode: options.indirectLightingMode ?? "simple",
+				});
 				if (activeRatio > 0.02) {
 					h.lensMat.color.copy(h.onColor);
 					h.lensMat.emissive.copy(h.onColor);
-					h.lensMat.emissiveIntensity = h.emissiveIntensity * activeRatio;
+					h.lensMat.emissiveIntensity = Math.max(h.emissiveIntensity * activeRatio, glow.emissiveIntensity);
+					if (h.microPointLight) {
+						h.microPointLight.color.copy(h.onColor);
+						h.microPointLight.intensity = options.allowLightEmission ? glow.microPointIntensity : 0;
+					}
 				} else {
 					h.lensMat.color.copy(h.offColor);
 					h.lensMat.emissive.setHex(0x000000);
 					h.lensMat.emissiveIntensity = 0;
+					if (h.microPointLight) {
+						h.microPointLight.intensity = 0;
+					}
 				}
 			} else if (h.kind === "light_source") {
 				let outputFactor = 0;
@@ -518,9 +547,22 @@ export const PartSubpartEngine = {
 					: Math.sqrt(Math.max(5, h.watts) / 60);
 				const effectiveWattScale = Math.min(2.1, Math.max(0.4, wattScale));
 
-				h.light.color.copy(h.baseColor);
+				h.light.getWorldPosition(h.worldPosition);
+				let transportScale = 1;
+				let finalColorHex = `#${h.baseColor.getHexString()}`;
+				if (options.transparentEnclosures && options.transparentEnclosures.length > 0 && outputFactor > 0.02) {
+					const transport = LightingPhysics.evaluateTransparentLightTransport({
+						lightWorldPos: [h.worldPosition.x, h.worldPosition.y, h.worldPosition.z],
+						lightColorHex: finalColorHex,
+						enclosures: options.transparentEnclosures,
+					});
+					transportScale = transport.transmittedIntensityScale;
+					finalColorHex = transport.exitingColorHex;
+				}
+
+				h.light.color.set(finalColorHex);
 				if (options.allowLightEmission && outputFactor > 0.02) {
-					h.light.intensity = outputFactor * h.baseIntensity * effectiveWattScale;
+					h.light.intensity = outputFactor * h.baseIntensity * effectiveWattScale * transportScale;
 					const canShadow = options.allowShadowCast && h.castShadowRequested;
 					if (h.light.castShadow !== canShadow) {
 						h.light.castShadow = canShadow;
@@ -541,8 +583,8 @@ export const PartSubpartEngine = {
 					h.flareSprite.visible = showFlare;
 					if (showFlare) {
 						const mat = h.flareSprite.material as THREE.SpriteMaterial;
-						mat.color.copy(h.baseColor);
-						mat.opacity = Math.min(0.85, outputFactor * options.flareIntensity * 0.95);
+						mat.color.set(finalColorHex);
+						mat.opacity = Math.min(0.85, outputFactor * options.flareIntensity * 0.95 * Math.max(0.45, transportScale));
 						const scale = h.flareSize * (0.6 + 0.55 * Math.min(1.4, outputFactor));
 						h.flareSprite.scale.set(scale, scale, 1);
 					}

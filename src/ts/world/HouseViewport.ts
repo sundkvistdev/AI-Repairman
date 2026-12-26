@@ -19,6 +19,8 @@ import { SparkPool } from "./SparkPool";
 import { KeybindManager } from "../input/KeybindManager";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
+import { LightingPhysics } from "./LightingPhysics";
+import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { SkyboxRuntimeHandle, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
 
 export interface CrosshairTargetInfo {
@@ -189,6 +191,7 @@ export class HouseViewport {
 	private readonly hemiLight: THREE.HemisphereLight;
 	private readonly skyKeyLight: THREE.DirectionalLight;
 	private readonly headlamp: THREE.SpotLight;
+	private readonly indirectBounceLights: THREE.PointLight[] = [];
 
 	private composer: EffectComposer | null = null;
 	private bloomPass: UnrealBloomPass | null = null;
@@ -354,6 +357,13 @@ export class HouseViewport {
 
 		this.palette = HouseMaterials.create(this.renderer, this.isSoftwareGl);
 
+		for (let i = 0; i < 4; i++) {
+			const bLight = new THREE.PointLight(0xffdfb8, 0, 9.5, 1.8);
+			bLight.castShadow = false;
+			this.scene.add(bLight);
+			this.indirectBounceLights.push(bLight);
+		}
+
 		// Brighter, warmer, flimsy incandescent headlamp with realistic projector cookie
 		this.headlamp = new THREE.SpotLight(0xffe7b8, 2.8, 15.0, Math.PI / 4.8, 0.55, 1.35);
 		this.headlamp.map = this.palette.flashlightCookie;
@@ -476,26 +486,27 @@ export class HouseViewport {
 		this.lastTimeOfDay = timeOfDay;
 
 		if (timeOfDay === "day") {
-			this.scene.background = new THREE.Color(0x4b5b70);
-			this.sceneFog.color.setHex(0x4b5b70);
-			this.sceneFog.density = 0.014;
+			this.scene.background = new THREE.Color(0x52647c);
+			this.sceneFog.color.setHex(0x52647c);
+			this.sceneFog.density = 0.013;
 			this.scene.environmentIntensity = 0.09;
 			this.hemiLight.color.setHex(0xc4d3e3);
 			this.hemiLight.groundColor.setHex(0x28221b);
 			this.hemiLight.intensity = 0.14;
-			this.skyKeyLight.color.setHex(0xeef4fc);
-			this.skyKeyLight.intensity = 0.36;
-			this.renderer.toneMappingExposure = 1.05;
+			this.skyKeyLight.color.setHex(0xf2f6fc);
+			this.skyKeyLight.intensity = 0.42;
+			this.renderer.toneMappingExposure = 1.04;
 		} else {
-			this.scene.background = new THREE.Color(0x04060b);
-			this.sceneFog.color.setHex(0x04060b);
-			this.sceneFog.density = 0.038;
-			this.scene.environmentIntensity = 0.04;
-			this.hemiLight.color.setHex(0x3a527a);
-			this.hemiLight.groundColor.setHex(0x14100d);
-			this.hemiLight.intensity = 0.06;
-			this.skyKeyLight.color.setHex(0x7aa4e0);
-			this.skyKeyLight.intensity = 0.14;
+			// Moody midnight atmosphere: cool moon rim & deep indigo fog outside while dark interior stays atmospheric
+			this.scene.background = new THREE.Color(0x040712);
+			this.sceneFog.color.setHex(0x040712);
+			this.sceneFog.density = 0.036;
+			this.scene.environmentIntensity = 0.03;
+			this.hemiLight.color.setHex(0x2d4369);
+			this.hemiLight.groundColor.setHex(0x0c0a09);
+			this.hemiLight.intensity = 0.045;
+			this.skyKeyLight.color.setHex(0x7aa4e4);
+			this.skyKeyLight.intensity = 0.22;
 			this.renderer.toneMappingExposure = 1.02;
 		}
 		TerrainVegetationBuilder.syncSkyboxForSunFactor(
@@ -613,12 +624,6 @@ export class HouseViewport {
 		if (next.graphicsSettings) {
 			this.applyGraphicsSettings(next.graphicsSettings);
 		}
-		for (const ph of this.propHandles) {
-			const scoped =
-				this.scopedRoutineSignals[`part:${ph.propId}`] ??
-				this.scopedRoutineSignals[ph.propId];
-			FixtureMeshes.syncPropVisuals(ph, this.routineSignals, true, this.graphicsSettings, scoped);
-		}
 
 		const fixSig = next.fixtures
 			.map((f) => `${f.id}:${f.exploded}:${f.coverRemoved}:${f.installedBulb?.bulbType ?? "none"}`)
@@ -628,16 +633,76 @@ export class HouseViewport {
 			this.lastFixtureSignature = fixSig;
 		}
 
-		// Sort fixtures by distance to camera so nearest maxActiveLights get dynamic emission
 		const camPos = this.camera.position;
+		const ambientLightLevel =
+			next.timeOfDay === "day" && this.lastRoom !== "basement"
+				? 0.65
+				: this.lastRoom === "basement"
+					? 0.04
+					: 0.14;
+
+		let shadowBudget =
+			this.isSoftwareGl || !this.graphicsSettings.shadowsEnabled
+				? 0
+				: this.graphicsSettings.allLightsCastShadows
+					? Math.min(8, this.graphicsSettings.maxActiveLights)
+					: 3;
+		let activeLightBudget = this.graphicsSettings.maxActiveLights;
+		const activeSamples: LightingPhysicsTypes.ActiveLightSample[] = [];
+
+		// Sync light-bearing props (streetlights, outdoor sconces, etc.) ordered by camera distance
+		const orderedProps = [...this.propHandles].sort((a, b) => {
+			const da = a.group.position.distanceToSquared(camPos);
+			const db = b.group.position.distanceToSquared(camPos);
+			return da - db;
+		});
+		for (const ph of orderedProps) {
+			const scoped =
+				this.scopedRoutineSignals[`part:${ph.propId}`] ??
+				this.scopedRoutineSignals[ph.propId];
+			const hasLight = ph.subpartHandles.some((sh) => sh.kind === "light_source");
+			let allowLight = true;
+			let allowShadow = false;
+			if (hasLight) {
+				if (activeLightBudget > 0) {
+					allowLight = true;
+					activeLightBudget--;
+				} else {
+					allowLight = false;
+				}
+				const wantsShadow = ph.subpartHandles.some((sh) => sh.kind === "light_source" && sh.castShadowRequested);
+				if (allowLight && wantsShadow && shadowBudget > 0) {
+					allowShadow = true;
+					shadowBudget--;
+				}
+			}
+			FixtureMeshes.syncPropVisuals(
+				ph,
+				this.routineSignals,
+				allowLight,
+				this.graphicsSettings,
+				scoped,
+				allowShadow,
+				ambientLightLevel,
+			);
+			for (const sh of ph.subpartHandles) {
+				if (sh.kind === "light_source" && sh.light.intensity > 0.2) {
+					activeSamples.push({
+						id: ph.propId,
+						pos: [sh.worldPosition.x, sh.worldPosition.y, sh.worldPosition.z],
+						colorHex: `#${sh.light.color.getHexString()}`,
+						intensity: sh.light.intensity,
+					});
+				}
+			}
+		}
+
+		// Sort fixtures by distance to camera so nearest maxActiveLights get dynamic emission & shadows
 		const orderedFixtures = [...next.fixtures].sort((a, b) => {
 			const da = Math.hypot(a.position.x - camPos.x, a.position.y - camPos.y, a.position.z - camPos.z);
 			const db = Math.hypot(b.position.x - camPos.x, b.position.y - camPos.y, b.position.z - camPos.z);
 			return da - db;
 		});
-
-		let shadowLampBudget = this.isSoftwareGl || !this.graphicsSettings.shadowsEnabled ? 0 : 2;
-		let activeLightBudget = this.graphicsSettings.maxActiveLights;
 
 		for (const f of orderedFixtures) {
 			const handle = this.fixtureHandles.get(f.id);
@@ -666,9 +731,9 @@ export class HouseViewport {
 			}
 
 			let allowShadowCast = false;
-			if (allowLightEmission && shadowLampBudget > 0 && brightness > 0.05) {
+			if (allowLightEmission && shadowBudget > 0 && brightness > 0.05) {
 				allowShadowCast = true;
-				shadowLampBudget--;
+				shadowBudget--;
 			}
 
 			const localFxSignals =
@@ -685,12 +750,49 @@ export class HouseViewport {
 				allowShadowCast,
 				allowLightEmission,
 				localFxSignals,
+				ambientLightLevel,
 			);
+			for (const sh of handle.subpartHandles) {
+				if (sh.kind === "light_source" && sh.light.intensity > 0.2) {
+					activeSamples.push({
+						id: f.id,
+						pos: [sh.worldPosition.x, sh.worldPosition.y, sh.worldPosition.z],
+						colorHex: `#${sh.light.color.getHexString()}`,
+						intensity: sh.light.intensity,
+						room: f.room,
+					});
+				}
+			}
 			if (f.slotId) {
 				const ring = this.slotRings.get(f.slotId);
 				if (ring) {
 					ring.visible = false;
 				}
+			}
+		}
+
+		// Apply Indirect Lighting Rig ("off" | "simple" | "complex")
+		const indirectRig = LightingPhysics.computeIndirectLightingRig({
+			mode: this.graphicsSettings.indirectLightingMode,
+			timeOfDay: next.timeOfDay,
+			activeLights: activeSamples,
+			playerPos: [this.playerPos.x, this.playerPos.y, this.playerPos.z],
+			playerRoom: this.lastRoom,
+		});
+		this.hemiLight.intensity = indirectRig.hemisphereIntensity;
+		this.hemiLight.color.set(indirectRig.skyColorHex);
+		this.hemiLight.groundColor.set(indirectRig.groundColorHex);
+		this.scene.environmentIntensity = indirectRig.environmentIntensity;
+		for (let i = 0; i < this.indirectBounceLights.length; i++) {
+			const bLight = this.indirectBounceLights[i];
+			const node = indirectRig.bounceNodes[i];
+			if (node) {
+				bLight.position.set(node.pos[0], node.pos[1], node.pos[2]);
+				bLight.color.set(node.colorHex);
+				bLight.intensity = node.intensity;
+				bLight.distance = node.distance;
+			} else {
+				bLight.intensity = 0;
 			}
 		}
 

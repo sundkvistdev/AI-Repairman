@@ -497,10 +497,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 							</div>
 
 							<div className="rounded-xl border border-stone-700/80 bg-[#10141b] p-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-								<div className="flex items-center justify-between sm:col-span-2 border-b border-stone-800 pb-2.5">
+								<div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
 									<div>
 										<div className="text-xs font-bold text-stone-100">Dynamic Real-Time Shadows</div>
-										<div className="text-[11px] text-stone-400">Disable on integrated GPUs for highest FPS</div>
+										<div className="text-[11px] text-stone-400">Opaque &amp; translucent shadow maps</div>
 									</div>
 									<input
 										type="checkbox"
@@ -515,6 +515,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 										className="h-4 w-4 accent-amber-500"
 									/>
 								</div>
+
+								<div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
+									<div>
+										<div className="text-xs font-bold text-stone-100">All Lights Cast Shadows</div>
+										<div className="text-[11px] text-stone-400">Lamps, streetlights &amp; indicator pools</div>
+									</div>
+									<input
+										type="checkbox"
+										data-testid="toggle-all-shadows"
+										checked={graphicsSettings.allLightsCastShadows}
+										disabled={!graphicsSettings.shadowsEnabled}
+										onChange={(e) =>
+											onChangeGraphicsSettings({
+												...graphicsSettings,
+												allLightsCastShadows: e.target.checked,
+											})
+										}
+										className="h-4 w-4 accent-amber-500"
+									/>
+								</div>
+
+								<label className="text-xs text-stone-300">
+									Indirect Lighting Mode
+									<select
+										data-testid="select-indirect-lighting"
+										value={graphicsSettings.indirectLightingMode}
+										onChange={(e) =>
+											onChangeGraphicsSettings({
+												...graphicsSettings,
+												indirectLightingMode: e.target.value as "off" | "simple" | "complex",
+											})
+										}
+										className="mt-1 w-full rounded border border-stone-600 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100"
+									>
+										<option value="off">Off (Direct Lights Only)</option>
+										<option value="simple">Simple (Room-Aware Ambient Fill)</option>
+										<option value="complex">Complex (Multi-Bounce Fill Nodes)</option>
+									</select>
+								</label>
 
 								<label className="text-xs text-stone-300">
 									Shadow Map Resolution
@@ -553,9 +592,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 									</select>
 								</label>
 
-								<label className="text-xs text-stone-300 sm:col-span-2">
+								<label className="text-xs text-stone-300">
 									<div className="flex justify-between font-mono text-[11px]">
-										<span>Max Concurrent Active Fixture Lights</span>
+										<span>Max Active Lights</span>
 										<span>{graphicsSettings.maxActiveLights}</span>
 									</div>
 									<input
@@ -570,7 +609,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 												maxActiveLights: Number(e.target.value),
 											})
 										}
-										className="mt-1 w-full accent-amber-500"
+										className="mt-2.5 w-full accent-amber-500"
 									/>
 								</label>
 							</div>

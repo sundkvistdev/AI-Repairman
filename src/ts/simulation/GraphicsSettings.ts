@@ -13,6 +13,8 @@ export const GraphicsSettings = {
 			flaresEnabled: true,
 			flareIntensity: 0.38,
 			shadowsEnabled: true,
+			allLightsCastShadows: true,
+			indirectLightingMode: "complex",
 			shadowMapSize: 1024,
 			pixelRatioScale: 1.5,
 			maxActiveLights: 8,
@@ -30,6 +32,8 @@ export const GraphicsSettings = {
 				flaresEnabled: false,
 				flareIntensity: 0.25,
 				shadowsEnabled: false,
+				allLightsCastShadows: false,
+				indirectLightingMode: "off",
 				shadowMapSize: 512,
 				pixelRatioScale: 0.75,
 				maxActiveLights: 3,
@@ -45,6 +49,8 @@ export const GraphicsSettings = {
 				flaresEnabled: true,
 				flareIntensity: 0.32,
 				shadowsEnabled: true,
+				allLightsCastShadows: false,
+				indirectLightingMode: "simple",
 				shadowMapSize: 512,
 				pixelRatioScale: 1.0,
 				maxActiveLights: 5,
@@ -88,6 +94,16 @@ export const GraphicsSettings = {
 						: defaults.flareIntensity,
 				shadowsEnabled:
 					typeof parsed.shadowsEnabled === "boolean" ? parsed.shadowsEnabled : defaults.shadowsEnabled,
+				allLightsCastShadows:
+					typeof parsed.allLightsCastShadows === "boolean"
+						? parsed.allLightsCastShadows
+						: defaults.allLightsCastShadows,
+				indirectLightingMode:
+					parsed.indirectLightingMode === "off" ||
+					parsed.indirectLightingMode === "simple" ||
+					parsed.indirectLightingMode === "complex"
+						? parsed.indirectLightingMode
+						: defaults.indirectLightingMode,
 				shadowMapSize:
 					parsed.shadowMapSize === 512 || parsed.shadowMapSize === 1024 || parsed.shadowMapSize === 2048
 						? parsed.shadowMapSize

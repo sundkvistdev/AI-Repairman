@@ -135,6 +135,66 @@ const BUILTIN_TEXTURES: Record<string, AssetLibraryTypes.TextureAssetDef> = {
 		wrapMode: "stretch",
 		repeat: [1, 1],
 	},
+	tex_checker_uv: {
+		id: "tex_checker_uv",
+		name: "UV Test Checkerboard",
+		category: "general",
+		channelKind: "albedo",
+		proceduralPreset: "checker_uv",
+		mimeType: "image/png",
+		width: 256,
+		height: 256,
+		wrapMode: "stretch",
+		repeat: [1, 1],
+	},
+	tex_diamond_plate: {
+		id: "tex_diamond_plate",
+		name: "Industrial Diamond Plate",
+		category: "surface",
+		channelKind: "albedo",
+		proceduralPreset: "diamond_plate",
+		mimeType: "image/png",
+		width: 256,
+		height: 256,
+		wrapMode: "tile_uniform",
+		repeat: [2, 2],
+	},
+	tex_hazard_stripes: {
+		id: "tex_hazard_stripes",
+		name: "High-Voltage Hazard Stripes",
+		category: "surface",
+		channelKind: "albedo",
+		proceduralPreset: "hazard_stripes",
+		mimeType: "image/png",
+		width: 256,
+		height: 256,
+		wrapMode: "tile_uniform",
+		repeat: [2, 2],
+	},
+	tex_wood_planks: {
+		id: "tex_wood_planks",
+		name: "Varnished Wood Planks",
+		category: "surface",
+		channelKind: "albedo",
+		proceduralPreset: "wood_planks",
+		mimeType: "image/png",
+		width: 256,
+		height: 256,
+		wrapMode: "tile_uniform",
+		repeat: [2, 2],
+	},
+	tex_circuit_pcb: {
+		id: "tex_circuit_pcb",
+		name: "Circuit Board PCB",
+		category: "surface",
+		channelKind: "albedo",
+		proceduralPreset: "circuit_pcb",
+		mimeType: "image/png",
+		width: 256,
+		height: 256,
+		wrapMode: "stretch",
+		repeat: [1, 1],
+	},
 };
 
 const BUILTIN_MATERIALS: Record<string, AssetLibraryTypes.MaterialAssetDef> = {
@@ -206,6 +266,36 @@ const BUILTIN_MATERIALS: Record<string, AssetLibraryTypes.MaterialAssetDef> = {
 		metalness: 0.78,
 		albedoTextureId: "tex_metal_panel",
 		wrapMode: "tile_uniform",
+		tileScale: [1, 1],
+		uvOffset: [0, 0],
+		uvRotationDeg: 0,
+		alphaTest: 0,
+		transparent: false,
+		doubleSided: false,
+	},
+	mat_diamond_plate: {
+		id: "mat_diamond_plate",
+		name: "Diamond Tread Steel",
+		color: "#ffffff",
+		roughness: 0.38,
+		metalness: 0.82,
+		albedoTextureId: "tex_diamond_plate",
+		wrapMode: "tile_uniform",
+		tileScale: [2, 2],
+		uvOffset: [0, 0],
+		uvRotationDeg: 0,
+		alphaTest: 0,
+		transparent: false,
+		doubleSided: false,
+	},
+	mat_checker_uv: {
+		id: "mat_checker_uv",
+		name: "UV Calibration Checker",
+		color: "#ffffff",
+		roughness: 0.5,
+		metalness: 0.04,
+		albedoTextureId: "tex_checker_uv",
+		wrapMode: "stretch",
 		tileScale: [1, 1],
 		uvOffset: [0, 0],
 		uvRotationDeg: 0,
@@ -316,7 +406,17 @@ const BUILTIN_SOUNDS: Record<string, AssetLibraryTypes.SoundAssetDef> = {
 	cable_tag: { id: "cable_tag", name: "Cable Label / Tag", source: "builtin", category: "Tools", mimeType: "audio/wav" },
 };
 
+let replaceBaseAssetsFlag = false;
+
 export const AssetLibrary = {
+	setReplaceBaseAssets(active: boolean): void {
+		replaceBaseAssetsFlag = Boolean(active);
+	},
+
+	isReplaceBaseAssetsActive(): boolean {
+		return replaceBaseAssetsFlag;
+	},
+
 	createEmptyAssetSection(): AssetLibraryTypes.AssetBundleSection {
 		return {
 			textures: {},
@@ -356,40 +456,48 @@ export const AssetLibrary = {
 	listAllTextures(
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.TextureAssetDef[] {
-		const merged: Record<string, AssetLibraryTypes.TextureAssetDef> = {
-			...BUILTIN_TEXTURES,
-			...(custom?.textures ?? {}),
-		};
+		const merged: Record<string, AssetLibraryTypes.TextureAssetDef> = replaceBaseAssetsFlag
+			? { ...(custom?.textures ?? {}) }
+			: {
+					...BUILTIN_TEXTURES,
+					...(custom?.textures ?? {}),
+			  };
 		return Object.values(merged).sort((a, b) => a.name.localeCompare(b.name));
 	},
 
 	listAllMaterials(
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.MaterialAssetDef[] {
-		const merged: Record<string, AssetLibraryTypes.MaterialAssetDef> = {
-			...BUILTIN_MATERIALS,
-			...(custom?.materials ?? {}),
-		};
+		const merged: Record<string, AssetLibraryTypes.MaterialAssetDef> = replaceBaseAssetsFlag
+			? { ...(custom?.materials ?? {}) }
+			: {
+					...BUILTIN_MATERIALS,
+					...(custom?.materials ?? {}),
+			  };
 		return Object.values(merged).sort((a, b) => a.name.localeCompare(b.name));
 	},
 
 	listAllMeshes(
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.MeshAssetDef[] {
-		const merged: Record<string, AssetLibraryTypes.MeshAssetDef> = {
-			...BUILTIN_MESHES,
-			...(custom?.meshes ?? {}),
-		};
+		const merged: Record<string, AssetLibraryTypes.MeshAssetDef> = replaceBaseAssetsFlag
+			? { ...(custom?.meshes ?? {}) }
+			: {
+					...BUILTIN_MESHES,
+					...(custom?.meshes ?? {}),
+			  };
 		return Object.values(merged).sort((a, b) => a.name.localeCompare(b.name));
 	},
 
 	listAllSounds(
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.SoundAssetDef[] {
-		const merged: Record<string, AssetLibraryTypes.SoundAssetDef> = {
-			...BUILTIN_SOUNDS,
-			...(custom?.sounds ?? {}),
-		};
+		const merged: Record<string, AssetLibraryTypes.SoundAssetDef> = replaceBaseAssetsFlag
+			? { ...(custom?.sounds ?? {}) }
+			: {
+					...BUILTIN_SOUNDS,
+					...(custom?.sounds ?? {}),
+			  };
 		return Object.values(merged).sort((a, b) => a.name.localeCompare(b.name));
 	},
 
@@ -398,7 +506,7 @@ export const AssetLibrary = {
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.TextureAssetDef | undefined {
 		if (!id) return undefined;
-		return custom?.textures?.[id] ?? BUILTIN_TEXTURES[id];
+		return custom?.textures?.[id] ?? (replaceBaseAssetsFlag ? undefined : BUILTIN_TEXTURES[id]);
 	},
 
 	getMaterialById(
@@ -406,7 +514,7 @@ export const AssetLibrary = {
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.MaterialAssetDef | undefined {
 		if (!id) return undefined;
-		return custom?.materials?.[id] ?? BUILTIN_MATERIALS[id];
+		return custom?.materials?.[id] ?? (replaceBaseAssetsFlag ? undefined : BUILTIN_MATERIALS[id]);
 	},
 
 	getMeshById(
@@ -414,7 +522,7 @@ export const AssetLibrary = {
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.MeshAssetDef | undefined {
 		if (!id) return undefined;
-		return custom?.meshes?.[id] ?? BUILTIN_MESHES[id];
+		return custom?.meshes?.[id] ?? (replaceBaseAssetsFlag ? undefined : BUILTIN_MESHES[id]);
 	},
 
 	getSoundById(
@@ -422,7 +530,7 @@ export const AssetLibrary = {
 		custom?: AssetLibraryTypes.AssetBundleSection | null,
 	): AssetLibraryTypes.SoundAssetDef | undefined {
 		if (!id) return undefined;
-		return custom?.sounds?.[id] ?? BUILTIN_SOUNDS[id];
+		return custom?.sounds?.[id] ?? (replaceBaseAssetsFlag ? undefined : BUILTIN_SOUNDS[id]);
 	},
 
 	resolveMeshEditableData(

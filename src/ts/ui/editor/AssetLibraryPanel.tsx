@@ -1,14 +1,20 @@
 import React, { useMemo, useRef, useState } from "react";
 import { AssetLibrary } from "../../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../../assets/AssetLibraryTypes";
+import { MediaCompression } from "../../assets/MediaCompression";
+import { MediaCompressionTypes } from "../../assets/MediaCompressionTypes";
 import { SoundEngine } from "../../audio/SoundEngine";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { EditorSettings } from "../../editor/EditorSettings";
 import { MeshModelerCore } from "../../modeling/MeshModelerCore";
+import { MeshModelerTypes } from "../../modeling/MeshModelerTypes";
 import { ObjCodec } from "../../modeling/ObjCodec";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { AssetMaterialFactory } from "../../world/AssetMaterialFactory";
+import { AssetPreviewWidget } from "./AssetPreviewWidget";
 import { ComboAutocomplete, CompactListRow, CompactSection } from "./EditorUiPrimitives";
-import { Box, Download, Image, Layers, Music, Play, Plus, Save, Trash2, Upload } from "lucide-react";
+import { TexturePainterPanel } from "./TexturePainterPanel";
+import { Box, Brush, Download, Image, Layers, Music, Play, Plus, Save, Shrink, Trash2, Upload } from "lucide-react";
 
 export interface AssetLibraryPanelProps {
 	onAssetsChanged?: () => void;
@@ -40,6 +46,7 @@ function downloadTextFile(filename: string, content: string, mime = "application
 
 export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsChanged }) => {
 	const [subTab, setSubTab] = useState<AssetSubTab>("textures");
+	const [textureInspectorView, setTextureInspectorView] = useState<"studio" | "props">("studio");
 	const [revision, setRevision] = useState(0);
 	const [statusMsg, setStatusMsg] = useState<string | null>(null);
 	const [search, setSearch] = useState("");
@@ -90,6 +97,24 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 		() => structuredClone(sounds[0] ?? AssetLibrary.getBuiltinSounds().switch_on),
 	);
 
+	// Compression & OBJ Import Correction State
+	const [imgCompScale, setImgCompScale] = useState<number>(0.5);
+	const [imgCompBits, setImgCompBits] = useState<4 | 5 | 6 | 8>(6);
+	const [imgCompFormat, setImgCompFormat] = useState<MediaCompressionTypes.ImageFormatKind>("image/webp");
+	const [imgCompQuality, setImgCompQuality] = useState<number>(0.8);
+	const [audCompRate, setAudCompRate] = useState<number>(22050);
+	const [audCompBits, setAudCompBits] = useState<8 | 16>(16);
+	const [audCompChannels, setAudCompChannels] = useState<1 | 2>(1);
+	const [pendingObjImport, setPendingObjImport] = useState<{
+		id: string;
+		name: string;
+		rawObjText: string;
+		upAxis: "y" | "z" | "-z";
+		scale: number;
+		flipWinding: boolean;
+		centerOrigin: boolean;
+	} | null>(null);
+
 	const notifyChange = (msg: string) => {
 		AssetMaterialFactory.clearCaches();
 		setRevision((r) => r + 1);
@@ -132,28 +157,50 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 			const objText = typeof reader.result === "string" ? reader.result : "";
 			if (!objText.trim()) return;
 			const id = slugifyId(file.name, "mesh");
-			const parsed = ObjCodec.parseFromObj(objText, id);
-			const next: AssetLibraryTypes.MeshAssetDef = {
+			const settings = EditorSettings.get();
+			setPendingObjImport({
 				id,
 				name: file.name.replace(/\.[^.]+$/, ""),
-				meshClass:
-					parsed.meshClass === "exterior" || parsed.meshClass === "interior" || parsed.meshClass === "combined"
-						? parsed.meshClass
-						: "general",
-				editableMesh: parsed,
-				objText,
-				defaultMaterialId: "mat_brick_exterior",
-				isCustom: true,
-			};
-			DeveloperContentStore.saveCustomMeshAsset(next);
-			setSelectedMeshId(id);
-			setMeshDraft(structuredClone(next));
-			notifyChange(
-				`Imported OBJ "${id}" (${parsed.vertices.length}v, ${parsed.faces.length}f) into Asset Library.`,
-			);
+				rawObjText: objText,
+				upAxis: settings.preferredObjUpAxis,
+				scale: settings.preferredObjScale,
+				flipWinding: false,
+				centerOrigin: false,
+			});
 		};
 		reader.readAsText(file);
 		if (objUploadRef.current) objUploadRef.current.value = "";
+	};
+
+	const commitPendingObjImport = () => {
+		if (!pendingObjImport) return;
+		const opts: MeshModelerTypes.ObjImportOptions = {
+			upAxis: pendingObjImport.upAxis,
+			scale: pendingObjImport.scale,
+			flipWinding: pendingObjImport.flipWinding,
+			centerOrigin: pendingObjImport.centerOrigin,
+		};
+		const parsed = ObjCodec.parseFromObj(pendingObjImport.rawObjText, pendingObjImport.id, opts);
+		const normalizedObj = ObjCodec.serializeToObj(parsed, pendingObjImport.name || pendingObjImport.id);
+		const next: AssetLibraryTypes.MeshAssetDef = {
+			id: pendingObjImport.id,
+			name: pendingObjImport.name || pendingObjImport.id,
+			meshClass:
+				parsed.meshClass === "exterior" || parsed.meshClass === "interior" || parsed.meshClass === "combined"
+					? parsed.meshClass
+					: "general",
+			editableMesh: parsed,
+			objText: normalizedObj,
+			defaultMaterialId: "mat_brick_exterior",
+			isCustom: true,
+		};
+		DeveloperContentStore.saveCustomMeshAsset(next);
+		setSelectedMeshId(next.id);
+		setMeshDraft(structuredClone(next));
+		setPendingObjImport(null);
+		notifyChange(
+			`Imported OBJ "${next.id}" (up:${opts.upAxis}, scale:${opts.scale}x, ${parsed.vertices.length}v/${parsed.faces.length}f).`,
+		);
 	};
 
 	const handleUploadSound = (file: File | null) => {
@@ -434,144 +481,288 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 				{/* Right Asset Inspector */}
 				<div className="min-h-0 overflow-y-auto border border-stone-700 bg-[#0b0e14] p-1 lg:col-span-7">
 					{subTab === "textures" && (
-						<CompactSection title={`Texture Inspector: ${texDraft.id}`} accentClass="text-sky-300">
-							<div className="grid grid-cols-2 gap-1">
-								<label className="text-[9px] text-stone-400">
-									Asset ID
-									<input
-										type="text"
-										value={texDraft.id}
-										onChange={(e) => setTexDraft({ ...texDraft, id: e.target.value })}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
-									/>
-								</label>
-								<label className="text-[9px] text-stone-400">
-									Display Name
-									<input
-										type="text"
-										value={texDraft.name}
-										onChange={(e) => setTexDraft({ ...texDraft, name: e.target.value })}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
-									/>
-								</label>
-								<label className="text-[9px] text-stone-400">
-									Category
-									<select
-										value={texDraft.category}
-										onChange={(e) =>
-											setTexDraft({
-												...texDraft,
-												category: e.target.value as AssetLibraryTypes.TextureCategory,
-											})
-										}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
-									>
-										<option value="terrain">terrain</option>
-										<option value="surface">surface</option>
-										<option value="foliage">foliage</option>
-										<option value="skybox">skybox</option>
-										<option value="general">general</option>
-									</select>
-								</label>
-								<label className="text-[9px] text-stone-400">
-									Wrapping Mode
-									<select
-										value={texDraft.wrapMode}
-										onChange={(e) =>
-											setTexDraft({
-												...texDraft,
-												wrapMode: e.target.value as AssetLibraryTypes.AssetWrappingMode,
-											})
-										}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
-									>
-										<option value="tile_uniform">tile_uniform (hills &amp; tiled)</option>
-										<option value="stretch">stretch (flat ground / 1:1)</option>
-									</select>
-								</label>
-								<label className="text-[9px] text-stone-400">
-									Repeat U
-									<input
-										type="number"
-										step={1}
-										min={1}
-										value={texDraft.repeat[0]}
-										onChange={(e) =>
-											setTexDraft({
-												...texDraft,
-												repeat: [Math.max(1, Number(e.target.value) || 1), texDraft.repeat[1]],
-											})
-										}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
-									/>
-								</label>
-								<label className="text-[9px] text-stone-400">
-									Repeat V
-									<input
-										type="number"
-										step={1}
-										min={1}
-										value={texDraft.repeat[1]}
-										onChange={(e) =>
-											setTexDraft({
-												...texDraft,
-												repeat: [texDraft.repeat[0], Math.max(1, Number(e.target.value) || 1)],
-											})
-										}
-										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
-									/>
-								</label>
+						<div className="space-y-1">
+							<div className="flex items-center gap-0.5 border border-stone-800 bg-[#111620] p-0.5">
+								<button
+									type="button"
+									data-testid="tex-view-studio-btn"
+									onClick={() => setTextureInspectorView("studio")}
+									className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold ${
+										textureInspectorView === "studio"
+											? "bg-amber-500 text-stone-950"
+											: "bg-stone-900 text-stone-300 hover:bg-stone-800"
+									}`}
+								>
+									<Brush className="h-3 w-3" />
+									<span>Texture Paint &amp; PBR Studio</span>
+								</button>
+								<button
+									type="button"
+									data-testid="tex-view-props-btn"
+									onClick={() => setTextureInspectorView("props")}
+									className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold ${
+										textureInspectorView === "props"
+											? "bg-sky-600 text-white"
+											: "bg-stone-900 text-stone-300 hover:bg-stone-800"
+									}`}
+								>
+									<Image className="h-3 w-3" />
+									<span>Texture Properties ({texDraft.id})</span>
+								</button>
 							</div>
 
-							{texDraft.dataUrl && (
-								<div className="border border-stone-800 bg-stone-950 p-1">
-									<img
-										src={texDraft.dataUrl}
-										alt={texDraft.name}
-										className="h-28 w-28 border border-stone-700 object-contain"
-									/>
-								</div>
+							{textureInspectorView === "studio" && (
+								<TexturePainterPanel
+									activeTexture={texDraft}
+									onSavePaintedTexture={(savedTex) => {
+										DeveloperContentStore.saveCustomTexture(savedTex);
+										setSelectedTexId(savedTex.id);
+										setTexDraft(structuredClone(savedTex));
+										notifyChange(`Saved painted texture "${savedTex.id}" to Asset Library.`);
+									}}
+									onSaveGeneratedPbrSet={(bundle) => {
+										DeveloperContentStore.saveCustomTexture(bundle.albedo);
+										DeveloperContentStore.saveCustomTexture(bundle.normal);
+										DeveloperContentStore.saveCustomTexture(bundle.roughness);
+										DeveloperContentStore.saveCustomTexture(bundle.ao);
+										DeveloperContentStore.saveCustomMaterial(bundle.material);
+										setSelectedTexId(bundle.albedo.id);
+										setTexDraft(structuredClone(bundle.albedo));
+										setSelectedMatId(bundle.material.id);
+										setMatDraft(structuredClone(bundle.material));
+										notifyChange(
+											`Generated & saved PBR material "${bundle.material.id}" + 4 texture maps!`,
+										);
+									}}
+									onStatusMessage={(m) => setStatusMsg(m)}
+								/>
 							)}
 
-							<div className="flex flex-wrap items-center gap-1 pt-1">
-								<button
-									type="button"
-									data-testid="asset-save-texture-btn"
-									onClick={() => {
-										DeveloperContentStore.saveCustomTexture(texDraft);
-										setSelectedTexId(texDraft.id);
-										notifyChange(`Saved texture "${texDraft.id}" to IndexedDB.`);
-									}}
-									className="inline-flex items-center gap-1 bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-500"
-								>
-									<Save className="h-3 w-3" />
-									<span>Save Texture</span>
-								</button>
-								<button
-									type="button"
-									onClick={() =>
-										downloadTextFile(`${texDraft.id}.texture.json`, JSON.stringify(texDraft, null, "\t"))
-									}
-									className="inline-flex items-center gap-1 border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-200 hover:bg-stone-800"
-								>
-									<Download className="h-3 w-3" />
-									<span>Export .json</span>
-								</button>
-								{customAssets.textures[texDraft.id] && (
-									<button
-										type="button"
-										onClick={() => {
-											DeveloperContentStore.deleteCustomTexture(texDraft.id);
-											notifyChange(`Deleted custom texture "${texDraft.id}".`);
-										}}
-										className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-950/60 px-1.5 py-0.5 text-[10px] text-rose-200 hover:bg-rose-900"
-									>
-										<Trash2 className="h-3 w-3" />
-										<span>Delete</span>
-									</button>
-								)}
-							</div>
-						</CompactSection>
+							{textureInspectorView === "props" && (
+								<CompactSection title={`Texture Inspector: ${texDraft.id}`} accentClass="text-sky-300">
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Asset ID
+											<input
+												type="text"
+												value={texDraft.id}
+												onChange={(e) => setTexDraft({ ...texDraft, id: e.target.value })}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Display Name
+											<input
+												type="text"
+												value={texDraft.name}
+												onChange={(e) => setTexDraft({ ...texDraft, name: e.target.value })}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Category
+											<select
+												value={texDraft.category}
+												onChange={(e) =>
+													setTexDraft({
+														...texDraft,
+														category: e.target.value as AssetLibraryTypes.TextureCategory,
+													})
+												}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											>
+												<option value="terrain">terrain</option>
+												<option value="surface">surface</option>
+												<option value="foliage">foliage</option>
+												<option value="skybox">skybox</option>
+												<option value="general">general</option>
+											</select>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Wrapping Mode
+											<select
+												value={texDraft.wrapMode}
+												onChange={(e) =>
+													setTexDraft({
+														...texDraft,
+														wrapMode: e.target.value as AssetLibraryTypes.AssetWrappingMode,
+													})
+												}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											>
+												<option value="tile_uniform">tile_uniform (hills &amp; tiled)</option>
+												<option value="stretch">stretch (flat ground / 1:1)</option>
+											</select>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Repeat U
+											<input
+												type="number"
+												step={1}
+												min={1}
+												value={texDraft.repeat[0]}
+												onChange={(e) =>
+													setTexDraft({
+														...texDraft,
+														repeat: [Math.max(1, Number(e.target.value) || 1), texDraft.repeat[1]],
+													})
+												}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Repeat V
+											<input
+												type="number"
+												step={1}
+												min={1}
+												value={texDraft.repeat[1]}
+												onChange={(e) =>
+													setTexDraft({
+														...texDraft,
+														repeat: [texDraft.repeat[0], Math.max(1, Number(e.target.value) || 1)],
+													})
+												}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+									</div>
+
+									<AssetPreviewWidget kind="texture" texture={texDraft} />
+
+									{/* Texture Image Compression Tool (Resolution, Color Space, Format/Quality) */}
+									{texDraft.dataUrl && (
+										<div className="space-y-1 border border-cyan-500/40 bg-cyan-950/20 p-1">
+											<div className="flex items-center gap-1 text-[9px] font-bold uppercase text-cyan-300">
+												<Shrink className="h-3 w-3" />
+												<span>Image Compression (Res / Color Bits / Codec)</span>
+											</div>
+											<div className="grid grid-cols-4 gap-1">
+												<label className="text-[9px] text-stone-400">
+													Res Scale
+													<select
+														value={imgCompScale}
+														onChange={(e) => setImgCompScale(Number(e.target.value) || 0.5)}
+														className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+													>
+														<option value={1}>100%</option>
+														<option value={0.75}>75%</option>
+														<option value={0.5}>50%</option>
+														<option value={0.25}>25%</option>
+													</select>
+												</label>
+												<label className="text-[9px] text-stone-400">
+													Color Space
+													<select
+														value={imgCompBits}
+														onChange={(e) => setImgCompBits(Number(e.target.value) as 4 | 5 | 6 | 8)}
+														className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+													>
+														<option value={8}>24-bit (8bpc)</option>
+														<option value={6}>18-bit (6bpc)</option>
+														<option value={5}>15-bit (5bpc)</option>
+														<option value={4}>12-bit (4bpc)</option>
+													</select>
+												</label>
+												<label className="text-[9px] text-stone-400">
+													Format
+													<select
+														value={imgCompFormat}
+														onChange={(e) => setImgCompFormat(e.target.value as MediaCompressionTypes.ImageFormatKind)}
+														className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+													>
+														<option value="image/webp">WebP</option>
+														<option value="image/jpeg">JPEG</option>
+														<option value="image/png">PNG</option>
+													</select>
+												</label>
+												<label className="text-[9px] text-stone-400">
+													Quality
+													<input
+														type="number"
+														min={0.1}
+														max={1}
+														step={0.1}
+														value={imgCompQuality}
+														onChange={(e) => setImgCompQuality(Math.max(0.1, Math.min(1, Number(e.target.value) || 0.8)))}
+														className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+													/>
+												</label>
+											</div>
+											<button
+												type="button"
+												data-testid="asset-compress-texture-btn"
+												onClick={() => {
+													if (!texDraft.dataUrl) return;
+													void MediaCompression.compressTextureDataUrl(texDraft.dataUrl, {
+														scaleFactor: imgCompScale,
+														colorBitsPerChannel: imgCompBits,
+														format: imgCompFormat,
+														quality: imgCompQuality,
+													}).then((res) => {
+														const updated: AssetLibraryTypes.TextureAssetDef = {
+															...texDraft,
+															dataUrl: res.dataUrl,
+															mimeType: res.mimeType,
+															isCustom: true,
+														};
+														DeveloperContentStore.saveCustomTexture(updated);
+														setTexDraft(updated);
+														setSelectedTexId(updated.id);
+														notifyChange(
+															`Compressed "${updated.id}" (${res.width}x${res.height}, ${imgCompBits}bpc): ${(res.originalBytes / 1024).toFixed(1)}KB -> ${(res.compressedBytes / 1024).toFixed(1)}KB`,
+														);
+													});
+												}}
+												className="inline-flex items-center gap-1 bg-cyan-700 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-cyan-600"
+											>
+												<Shrink className="h-3 w-3" />
+												<span>Compress Texture Asset</span>
+											</button>
+										</div>
+									)}
+
+									<div className="flex flex-wrap items-center gap-1 pt-1">
+										<button
+											type="button"
+											data-testid="asset-save-texture-btn"
+											onClick={() => {
+												DeveloperContentStore.saveCustomTexture(texDraft);
+												setSelectedTexId(texDraft.id);
+												notifyChange(`Saved texture "${texDraft.id}" to IndexedDB.`);
+											}}
+											className="inline-flex items-center gap-1 bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-500"
+										>
+											<Save className="h-3 w-3" />
+											<span>Save Texture</span>
+										</button>
+										<button
+											type="button"
+											onClick={() =>
+												downloadTextFile(`${texDraft.id}.texture.json`, JSON.stringify(texDraft, null, "\t"))
+											}
+											className="inline-flex items-center gap-1 border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-200 hover:bg-stone-800"
+										>
+											<Download className="h-3 w-3" />
+											<span>Export .json</span>
+										</button>
+										{customAssets.textures[texDraft.id] && (
+											<button
+												type="button"
+												onClick={() => {
+													DeveloperContentStore.deleteCustomTexture(texDraft.id);
+													notifyChange(`Deleted custom texture "${texDraft.id}".`);
+												}}
+												className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-950/60 px-1.5 py-0.5 text-[10px] text-rose-200 hover:bg-rose-900"
+											>
+												<Trash2 className="h-3 w-3" />
+												<span>Delete</span>
+											</button>
+										)}
+									</div>
+								</CompactSection>
+							)}
+						</div>
 					)}
 
 					{subTab === "materials" && (
@@ -707,6 +898,15 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 										<label className="flex items-center gap-1 text-[9px] text-stone-200">
 											<input
 												type="checkbox"
+												checked={matDraft.transparent}
+												onChange={(e) => setMatDraft({ ...matDraft, transparent: e.target.checked })}
+												className="h-3 w-3 accent-amber-500"
+											/>
+											<span>Transparent</span>
+										</label>
+										<label className="flex items-center gap-1 text-[9px] text-stone-200">
+											<input
+												type="checkbox"
 												checked={matDraft.doubleSided}
 												onChange={(e) => setMatDraft({ ...matDraft, doubleSided: e.target.checked })}
 												className="h-3 w-3 accent-amber-500"
@@ -715,6 +915,210 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 										</label>
 									</div>
 								</label>
+							</div>
+
+							{/* Optical Transmission / Absorption / Reflectivity */}
+							<div className="grid grid-cols-3 gap-1 border-t border-stone-800 pt-1">
+								<label className="text-[9px] text-stone-400">
+									Opacity (0..1)
+									<input
+										type="number"
+										step={0.05}
+										min={0.05}
+										max={1}
+										data-testid="mat-opacity-input"
+										value={matDraft.opacity ?? 1}
+										onChange={(e) => {
+											const op = Math.max(0.05, Math.min(1, Number(e.target.value) || 1));
+											setMatDraft({
+												...matDraft,
+												opacity: op,
+												transparent: op < 0.999 ? true : matDraft.transparent,
+											});
+										}}
+										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+									/>
+								</label>
+								<label className="text-[9px] text-stone-400">
+									Light Absorption
+									<input
+										type="number"
+										step={0.05}
+										min={0}
+										max={1}
+										data-testid="mat-absorption-input"
+										value={matDraft.absorption ?? (matDraft.transparent ? 0.14 : 0.9)}
+										onChange={(e) =>
+											setMatDraft({
+												...matDraft,
+												absorption: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
+											})
+										}
+										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+									/>
+								</label>
+								<label className="text-[9px] text-stone-400">
+									Reflectivity
+									<input
+										type="number"
+										step={0.05}
+										min={0}
+										max={1}
+										data-testid="mat-reflectivity-input"
+										value={matDraft.reflectivity ?? 0.08}
+										onChange={(e) =>
+											setMatDraft({
+												...matDraft,
+												reflectivity: Math.max(0, Math.min(1, Number(e.target.value) || 0)),
+											})
+										}
+										className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+									/>
+								</label>
+							</div>
+
+							<AssetPreviewWidget kind="material" material={matDraft} />
+
+							{/* Multi-Channel PBR Maps & Physical Clearcoat */}
+							<div className="space-y-1 border-t border-stone-800 pt-1">
+								<div className="text-[9px] font-bold uppercase text-cyan-300">
+									PBR Channels (Normal / Rough / Metal / AO / Emission)
+								</div>
+								<div className="grid grid-cols-2 gap-1">
+									<label className="text-[9px] text-stone-400">
+										Normal Map
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={matDraft.normalTextureId ?? ""}
+												onChange={(v) => setMatDraft({ ...matDraft, normalTextureId: v || undefined })}
+												options={textureOptions}
+												placeholder="Optional normal map..."
+											/>
+										</div>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										Normal Scale
+										<input
+											type="number"
+											step={0.1}
+											min={0}
+											max={4}
+											value={matDraft.normalScale ?? 1}
+											onChange={(e) => setMatDraft({ ...matDraft, normalScale: Number(e.target.value) || 0 })}
+											className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+										/>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										Roughness Map
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={matDraft.roughnessTextureId ?? ""}
+												onChange={(v) => setMatDraft({ ...matDraft, roughnessTextureId: v || undefined })}
+												options={textureOptions}
+												placeholder="Optional roughness map..."
+											/>
+										</div>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										Metalness Map
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={matDraft.metalnessTextureId ?? ""}
+												onChange={(v) => setMatDraft({ ...matDraft, metalnessTextureId: v || undefined })}
+												options={textureOptions}
+												placeholder="Optional metalness map..."
+											/>
+										</div>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										AO Map
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={matDraft.aoTextureId ?? ""}
+												onChange={(v) => setMatDraft({ ...matDraft, aoTextureId: v || undefined })}
+												options={textureOptions}
+												placeholder="Optional AO map..."
+											/>
+										</div>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										AO Intensity
+										<input
+											type="number"
+											step={0.1}
+											min={0}
+											max={2}
+											value={matDraft.aoIntensity ?? 1}
+											onChange={(e) => setMatDraft({ ...matDraft, aoIntensity: Number(e.target.value) || 0 })}
+											className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+										/>
+									</label>
+									<label className="text-[9px] text-stone-400">
+										Emissive Map
+										<div className="mt-0.5">
+											<ComboAutocomplete
+												value={matDraft.emissiveTextureId ?? ""}
+												onChange={(v) => setMatDraft({ ...matDraft, emissiveTextureId: v || undefined })}
+												options={textureOptions}
+												placeholder="Optional glow map..."
+											/>
+										</div>
+									</label>
+									<div className="grid grid-cols-2 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Clearcoat
+											<input
+												type="number"
+												step={0.1}
+												min={0}
+												max={1}
+												value={matDraft.clearcoat ?? 0}
+												onChange={(e) => setMatDraft({ ...matDraft, clearcoat: Number(e.target.value) || 0 })}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Glow Int.
+											<input
+												type="number"
+												step={0.1}
+												min={0}
+												max={5}
+												value={matDraft.emissiveIntensity ?? 0}
+												onChange={(e) =>
+													setMatDraft({ ...matDraft, emissiveIntensity: Number(e.target.value) || 0 })
+												}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+											/>
+										</label>
+									</div>
+								</div>
+
+								{/* Map Thumbnail Previews */}
+								<div className="grid grid-cols-4 gap-1 pt-0.5">
+									{(
+										[
+											["Albedo", matDraft.albedoTextureId],
+											["Normal", matDraft.normalTextureId],
+											["Rough", matDraft.roughnessTextureId],
+											["AO", matDraft.aoTextureId],
+										] as const
+									).map(([lbl, tid]) => {
+										const tDef = tid ? AssetLibrary.getTextureById(tid, customAssets) : null;
+										return (
+											<div key={lbl} className="border border-stone-800 bg-[#090c12] p-1 text-center">
+												{tDef?.dataUrl ? (
+													<img src={tDef.dataUrl} alt={lbl} className="mx-auto aspect-square h-14 w-14 object-contain" />
+												) : (
+													<div className="mx-auto flex h-14 w-14 items-center justify-center font-mono text-[8px] text-stone-600">
+														{tDef ? tDef.proceduralPreset ?? "proc" : "none"}
+													</div>
+												)}
+												<div className="mt-0.5 truncate font-mono text-[8px] text-stone-400">{lbl}</div>
+											</div>
+										);
+									})}
+								</div>
 							</div>
 							<div className="flex flex-wrap items-center gap-1 pt-1">
 								<button
@@ -811,6 +1215,8 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 									</div>
 								</label>
 							</div>
+
+							<AssetPreviewWidget kind="mesh" mesh={meshDraft} />
 
 							<div className="border border-stone-800 bg-stone-950 p-1 font-mono text-[9px] text-stone-300">
 								Verts: {meshDraft.editableMesh?.vertices.length ?? 0} · Faces:{" "}
@@ -961,6 +1367,93 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 									/>
 								</label>
 							</div>
+							<AssetPreviewWidget kind="sound" sound={soundDraft} onPlaySound={previewSound} />
+
+							{/* Audio Compression (Sample Rate / Sample Size / Channels / Bitrate) */}
+							{soundDraft.source === "uploaded" && soundDraft.dataUrl && (
+								<div className="space-y-1 border border-cyan-500/40 bg-cyan-950/20 p-1">
+									<div className="flex items-center gap-1 text-[9px] font-bold uppercase text-cyan-300">
+										<Shrink className="h-3 w-3" />
+										<span>
+											Audio Compression (Est. Bitrate:{" "}
+											{Math.round((audCompRate * audCompBits * audCompChannels) / 1000)} kbps)
+										</span>
+									</div>
+									<div className="grid grid-cols-3 gap-1">
+										<label className="text-[9px] text-stone-400">
+											Sample Rate
+											<select
+												value={audCompRate}
+												onChange={(e) => setAudCompRate(Number(e.target.value) || 22050)}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											>
+												<option value={44100}>44,100 Hz</option>
+												<option value={22050}>22,050 Hz</option>
+												<option value={16000}>16,000 Hz</option>
+												<option value={11025}>11,025 Hz</option>
+												<option value={8000}>8,000 Hz</option>
+											</select>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Sample Size
+											<select
+												value={audCompBits}
+												onChange={(e) => setAudCompBits(Number(e.target.value) === 8 ? 8 : 16)}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											>
+												<option value={16}>16-bit PCM</option>
+												<option value={8}>8-bit PCM</option>
+											</select>
+										</label>
+										<label className="text-[9px] text-stone-400">
+											Channels
+											<select
+												value={audCompChannels}
+												onChange={(e) => setAudCompChannels(Number(e.target.value) === 2 ? 2 : 1)}
+												className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+											>
+												<option value={1}>Mono (1ch)</option>
+												<option value={2}>Stereo (2ch)</option>
+											</select>
+										</label>
+									</div>
+									<button
+										type="button"
+										data-testid="asset-compress-sound-btn"
+										onClick={() => {
+											if (!soundDraft.dataUrl) return;
+											void MediaCompression.compressAudioDataUrl(soundDraft.dataUrl, {
+												targetSampleRate: audCompRate,
+												bitsPerSample: audCompBits,
+												channels: audCompChannels,
+											})
+												.then((res) => {
+													const updated: AssetLibraryTypes.SoundAssetDef = {
+														...soundDraft,
+														dataUrl: res.dataUrl,
+														mimeType: res.mimeType,
+														isCustom: true,
+													};
+													DeveloperContentStore.saveCustomSound(updated);
+													soundEngineRef.current?.invalidateCustomSound(updated.id);
+													setSoundDraft(updated);
+													setSelectedSoundId(updated.id);
+													notifyChange(
+														`Compressed "${updated.id}" (${res.sampleRate}Hz, ${res.bitsPerSample}-bit, ${res.bitrateKbps} kbps): ${(res.originalBytes / 1024).toFixed(1)}KB -> ${(res.compressedBytes / 1024).toFixed(1)}KB`,
+													);
+												})
+												.catch((err) => {
+													setStatusMsg(`Audio compression failed: ${String(err)}`);
+												});
+										}}
+										className="inline-flex items-center gap-1 bg-cyan-700 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-cyan-600"
+									>
+										<Shrink className="h-3 w-3" />
+										<span>Compress Audio Asset</span>
+									</button>
+								</div>
+							)}
+
 							<div className="flex flex-wrap items-center gap-1 pt-1">
 								<button
 									type="button"
@@ -1013,6 +1506,107 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ onAssetsCh
 					)}
 				</div>
 			</div>
+
+			{/* OBJ Coordinate System & Scale Correction Import Dialog */}
+			{pendingObjImport && (
+				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3">
+					<div
+						data-testid="obj-import-dialog"
+						className="w-full max-w-md space-y-2 border border-amber-500/60 bg-[#0d1118] p-2.5 text-[10px] text-stone-100 shadow-2xl"
+					>
+						<div className="border-b border-stone-700 pb-1 text-xs font-bold text-amber-300">
+							OBJ Import Coordinate &amp; Scale Correction
+						</div>
+						<div className="grid grid-cols-2 gap-1.5">
+							<label className="text-[9px] text-stone-400">
+								Mesh Asset ID
+								<input
+									type="text"
+									value={pendingObjImport.id}
+									onChange={(e) => setPendingObjImport({ ...pendingObjImport, id: e.target.value })}
+									className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+								/>
+							</label>
+							<label className="text-[9px] text-stone-400">
+								Source Up-Axis (to +Y)
+								<select
+									data-testid="obj-import-up-axis"
+									value={pendingObjImport.upAxis}
+									onChange={(e) =>
+										setPendingObjImport({
+											...pendingObjImport,
+											upAxis: e.target.value as "y" | "z" | "-z",
+										})
+									}
+									className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
+								>
+									<option value="y">+Y Up (Engine Native)</option>
+									<option value="z">+Z Up (Blender / CAD)</option>
+									<option value="-z">-Z Up (Inverted Forward)</option>
+								</select>
+							</label>
+							<label className="text-[9px] text-stone-400">
+								Scale Multiplier
+								<input
+									type="number"
+									step={0.01}
+									min={0.001}
+									data-testid="obj-import-scale"
+									value={pendingObjImport.scale}
+									onChange={(e) =>
+										setPendingObjImport({
+											...pendingObjImport,
+											scale: Math.max(0.001, Number(e.target.value) || 1),
+										})
+									}
+									className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+								/>
+							</label>
+							<div className="flex flex-col justify-end gap-1 pb-0.5">
+								<label className="flex items-center gap-1 text-[9px] text-stone-200">
+									<input
+										type="checkbox"
+										checked={pendingObjImport.centerOrigin}
+										onChange={(e) =>
+											setPendingObjImport({ ...pendingObjImport, centerOrigin: e.target.checked })
+										}
+										className="h-3 w-3 accent-amber-500"
+									/>
+									<span>Center Bounding Origin</span>
+								</label>
+								<label className="flex items-center gap-1 text-[9px] text-stone-200">
+									<input
+										type="checkbox"
+										checked={pendingObjImport.flipWinding}
+										onChange={(e) =>
+											setPendingObjImport({ ...pendingObjImport, flipWinding: e.target.checked })
+										}
+										className="h-3 w-3 accent-amber-500"
+									/>
+									<span>Flip Face Winding</span>
+								</label>
+							</div>
+						</div>
+						<div className="flex items-center justify-end gap-1 border-t border-stone-800 pt-1.5">
+							<button
+								type="button"
+								onClick={() => setPendingObjImport(null)}
+								className="border border-stone-700 bg-stone-900 px-2 py-0.5 text-[10px] text-stone-300 hover:bg-stone-800"
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								data-testid="obj-import-confirm-btn"
+								onClick={commitPendingObjImport}
+								className="bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-500"
+							>
+								Import Corrected OBJ
+							</button>
+						</div>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 };

@@ -12,12 +12,96 @@ import {
 } from "lucide-react";
 import { AssetLibrary } from "../../assets/AssetLibrary";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
+import { AdvancedModelingOps } from "../../modeling/AdvancedModelingOps";
+import { AdvancedModelingOpsTypes } from "../../modeling/AdvancedModelingOpsTypes";
 import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { MeshModelerTypes } from "../../modeling/MeshModelerTypes";
 import { ObjCodec } from "../../modeling/ObjCodec";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { PartCatalogLoaderTypes } from "../../simulation/PartCatalogLoaderTypes";
 import { ComboAutocomplete, CompactSection } from "./EditorUiPrimitives";
+
+const PROFILE_PRESETS: Record<
+	string,
+	{ label: string; lathe: MeshModelerTypes.Vec2Tuple[]; extrude2d: MeshModelerTypes.Vec2Tuple[] }
+> = {
+	insulator: {
+		label: "Insulator Sheds",
+		lathe: [
+			[0.01, -0.18],
+			[0.14, -0.18],
+			[0.06, -0.12],
+			[0.16, -0.05],
+			[0.06, 0.02],
+			[0.15, 0.09],
+			[0.07, 0.16],
+			[0.01, 0.18],
+		],
+		extrude2d: [
+			[-0.14, -0.14],
+			[0.14, -0.14],
+			[0.14, 0.04],
+			[0.04, 0.04],
+			[0.04, 0.14],
+			[-0.14, 0.14],
+		],
+	},
+	knob: {
+		label: "Rotary Dial / Knob",
+		lathe: [
+			[0.01, -0.06],
+			[0.16, -0.06],
+			[0.15, 0.03],
+			[0.11, 0.08],
+			[0.01, 0.08],
+		],
+		extrude2d: [
+			[-0.12, -0.12],
+			[0.12, -0.12],
+			[0.16, 0],
+			[0.12, 0.12],
+			[-0.12, 0.12],
+			[-0.16, 0],
+		],
+	},
+	shade: {
+		label: "Lamp Bell Shade",
+		lathe: [
+			[0.24, -0.16],
+			[0.22, -0.1],
+			[0.12, 0.08],
+			[0.06, 0.16],
+			[0.01, 0.16],
+		],
+		extrude2d: [
+			[0, -0.18],
+			[0.16, -0.08],
+			[0.16, 0.08],
+			[0, 0.18],
+			[-0.16, 0.08],
+			[-0.16, -0.08],
+		],
+	},
+	flange: {
+		label: "Conduit Flange / Bracket",
+		lathe: [
+			[0.05, -0.08],
+			[0.2, -0.08],
+			[0.2, -0.04],
+			[0.09, -0.04],
+			[0.09, 0.12],
+			[0.05, 0.12],
+		],
+		extrude2d: [
+			[-0.18, -0.16],
+			[0.18, -0.16],
+			[0.18, -0.06],
+			[-0.08, -0.06],
+			[-0.08, 0.16],
+			[-0.18, 0.16],
+		],
+	},
+};
 
 export interface PartModelerPanelProps {
 	meta: PartCatalogLoaderTypes.PartMetadataFile;
@@ -97,6 +181,9 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 
 	// Sub-object transform, normal move, loop cut & extrusion state
 	const [moveDelta, setMoveDelta] = useState<[number, number, number]>([0, 0.05, 0]);
+	const [subRotDeg, setSubRotDeg] = useState<[number, number, number]>([0, 15, 0]);
+	const [subScaleVec, setSubScaleVec] = useState<[number, number, number]>([1.1, 1.1, 1.1]);
+	const [decimateRatio, setDecimateRatio] = useState<number>(0.5);
 	const [normalMoveMode, setNormalMoveMode] = useState<boolean>(false);
 	const [normalDist, setNormalDist] = useState<number>(0.04);
 	const [extrudeDist, setExtrudeDist] = useState<number>(0.08);
@@ -110,6 +197,23 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 	const [uvRotDeg, setUvRotDeg] = useState<number>(0);
 	const [assignMatId, setAssignMatId] = useState<string>("mat_metal_brushed");
 	const [shellGapPadding, setShellGapPadding] = useState<number>(0.12);
+
+	// Advanced Modeling ops state
+	const [bevelWidth, setBevelWidth] = useState<number>(0.025);
+	const [bevelSegs, setBevelSegs] = useState<number>(2);
+	const [insetRatio, setInsetRatio] = useState<number>(0.22);
+	const [insetDepth, setInsetDepth] = useState<number>(0.02);
+	const [bisectAxis, setBisectAxis] = useState<AdvancedModelingOpsTypes.SymmetryAxis>("y");
+	const [bisectOffset, setBisectOffset] = useState<number>(0);
+	const [bisectClear, setBisectClear] = useState<AdvancedModelingOpsTypes.BisectClearSide>("positive");
+	const [bisectCap, setBisectCap] = useState<boolean>(true);
+	const [smoothFactor, setSmoothFactor] = useState<number>(0.45);
+	const [arrayCount, setArrayCount] = useState<number>(3);
+	const [arrayOffset, setArrayOffset] = useState<[number, number, number]>([0.25, 0, 0]);
+	const [profilePreset, setProfilePreset] = useState<string>("insulator");
+	const [latheSegs, setLatheSegs] = useState<number>(16);
+	const [latheAngleDeg, setLatheAngleDeg] = useState<number>(360);
+	const [extrude2dDepth, setExtrude2dDepth] = useState<number>(0.14);
 
 	// CSG Boolean state
 	const [csgOp, setCsgOp] = useState<MeshModelerTypes.CsgBooleanOp>("subtract");
@@ -360,19 +464,24 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 						) : (
 							<div className="grid grid-cols-4 gap-0.5">
 								{(["dX", "dY", "dZ"] as const).map((lbl, i) => (
-									<input
+									<label
 										key={lbl}
-										type="number"
-										step={0.01}
-										value={moveDelta[i]}
-										onChange={(e) => {
-											const next: [number, number, number] = [...moveDelta];
-											next[i] = Number(e.target.value) || 0;
-											setMoveDelta(next);
-										}}
-										aria-label={lbl}
-										className="border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
-									/>
+										className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500"
+									>
+										<span>{lbl[1]}</span>
+										<input
+											type="number"
+											step={0.01}
+											value={moveDelta[i]}
+											onChange={(e) => {
+												const next: [number, number, number] = [...moveDelta];
+												next[i] = Number(e.target.value) || 0;
+												setMoveDelta(next);
+											}}
+											aria-label={lbl}
+											className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+										/>
+									</label>
 								))}
 								<button
 									type="button"
@@ -404,6 +513,99 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 								</button>
 							</div>
 						)}
+
+						{/* Rotate & Scale Selected Sub-Objects Around Centroid */}
+						<div className="grid grid-cols-4 gap-0.5 pt-0.5">
+							{(["rX°", "rY°", "rZ°"] as const).map((lbl, i) => (
+								<label
+									key={lbl}
+									className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500"
+								>
+									<span>{lbl[1]}°</span>
+									<input
+										type="number"
+										step={5}
+										value={subRotDeg[i]}
+										onChange={(e) => {
+											const next: [number, number, number] = [...subRotDeg];
+											next[i] = Number(e.target.value) || 0;
+											setSubRotDeg(next);
+										}}
+										aria-label={lbl}
+										className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+									/>
+								</label>
+							))}
+							<button
+								type="button"
+								data-testid="btn-modeler-rotate-sub"
+								onClick={() => {
+									const indices =
+										meshEditMode === "vertex"
+											? selectedVerts
+											: meshEditMode === "face"
+												? selectedFaces
+												: [];
+									const pairs =
+										meshEditMode === "edge"
+											? selectedEdges.map((ei) => currentEdges[ei]).filter((p): p is [number, number] => Boolean(p))
+											: [];
+									onApplyMeshEdit(
+										(mesh) => MeshModelerCore.rotateSubObjects(mesh, meshEditMode, indices, subRotDeg, pairs),
+										`Rotated selected ${meshEditMode}(s) by [${subRotDeg.join("°, ")}°]`,
+									);
+								}}
+								className="bg-indigo-600 px-1 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-500"
+							>
+								Rotate
+							</button>
+						</div>
+
+						<div className="grid grid-cols-4 gap-0.5">
+							{(["sX", "sY", "sZ"] as const).map((lbl, i) => (
+								<label
+									key={lbl}
+									className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500"
+								>
+									<span>{lbl}</span>
+									<input
+										type="number"
+										step={0.05}
+										value={subScaleVec[i]}
+										onChange={(e) => {
+											const next: [number, number, number] = [...subScaleVec];
+											next[i] = Number(e.target.value) || 1;
+											setSubScaleVec(next);
+										}}
+										aria-label={lbl}
+										className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+									/>
+								</label>
+							))}
+							<button
+								type="button"
+								data-testid="btn-modeler-scale-sub"
+								onClick={() => {
+									const indices =
+										meshEditMode === "vertex"
+											? selectedVerts
+											: meshEditMode === "face"
+												? selectedFaces
+												: [];
+									const pairs =
+										meshEditMode === "edge"
+											? selectedEdges.map((ei) => currentEdges[ei]).filter((p): p is [number, number] => Boolean(p))
+											: [];
+									onApplyMeshEdit(
+										(mesh) => MeshModelerCore.scaleSubObjects(mesh, meshEditMode, indices, subScaleVec, pairs),
+										`Scaled selected ${meshEditMode}(s) by [${subScaleVec.join(", ")}]`,
+									);
+								}}
+								className="bg-purple-600 px-1 py-0.5 text-[10px] font-bold text-white hover:bg-purple-500"
+							>
+								Scale
+							</button>
+						</div>
 					</div>
 
 					{/* Extrude Faces & Extrude Edges */}
@@ -594,12 +796,444 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 								Weld
 							</button>
 						</div>
+
+						{/* Triangle Count Optimization (Decimate) */}
+						<div className="flex items-center gap-1 pt-0.5">
+							<label className="flex items-center gap-1 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-400">
+								<span>Tri Ratio:</span>
+								<input
+									type="number"
+									min={0.1}
+									max={0.95}
+									step={0.1}
+									data-testid="input-decimate-ratio"
+									value={decimateRatio}
+									onChange={(e) => setDecimateRatio(Math.max(0.1, Math.min(0.95, Number(e.target.value) || 0.5)))}
+									className="w-11 bg-transparent font-mono text-[10px] text-stone-100"
+								/>
+							</label>
+							<button
+								type="button"
+								data-testid="btn-modeler-decimate"
+								onClick={() =>
+									onApplyMeshEdit(
+										(mesh) => MeshModelerCore.decimateMesh(mesh, decimateRatio),
+										`Decimated mesh to ~${Math.round(decimateRatio * 100)}% tris`,
+									)
+								}
+								className="flex-1 border border-amber-500/40 bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 hover:bg-amber-900"
+							>
+								Optimize / Reduce Tri Count
+							</button>
+						</div>
 					</div>
 				</CompactSection>
 			) : (
 				<div className="border border-stone-800 bg-[#0b0e14] p-1 text-[10px] text-stone-400">
 					Select a mesh element (<span className="font-mono text-amber-300">el:0</span>) or mesh subpart (<span className="font-mono text-lime-300">sub:0</span>) to edit vertices, edges, faces, UVs, and materials.
 				</div>
+			)}
+
+			{/* Advanced 3D Modeling Operations */}
+			{currentEditableMesh && (
+				<CompactSection title="Advanced Ops: Bevel, Inset, Knife, Mirror, Lathe" accentClass="text-cyan-300" defaultOpen={true}>
+					{/* Bevel Edges */}
+					<div className="grid grid-cols-4 items-center gap-0.5">
+						<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+							<span>W</span>
+							<input
+								type="number"
+								step={0.005}
+								min={0.002}
+								value={bevelWidth}
+								onChange={(e) => setBevelWidth(Math.max(0.002, Number(e.target.value) || 0.02))}
+								aria-label="Bevel Width"
+								className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+							/>
+						</label>
+						<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+							<span>Seg</span>
+							<input
+								type="number"
+								step={1}
+								min={1}
+								max={4}
+								value={bevelSegs}
+								onChange={(e) => setBevelSegs(Math.max(1, Math.min(4, Math.round(Number(e.target.value) || 1))))}
+								aria-label="Bevel Segments"
+								className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+							/>
+						</label>
+						<button
+							type="button"
+							data-testid="btn-modeler-bevel"
+							disabled={currentEdges.length === 0}
+							onClick={() => {
+								const targets = (selectedEdges.length > 0 ? selectedEdges : currentEdges.map((_, i) => i))
+									.map((ei) => currentEdges[ei])
+									.filter((p): p is [number, number] => Boolean(p));
+								onApplyMeshEdit((mesh) => {
+									const res = AdvancedModelingOps.bevelEdges(mesh, targets, bevelWidth, bevelSegs);
+									onChangeSelectedFaces(res.bevelFaceIndices);
+									return res.mesh;
+								}, `Beveled ${targets.length} edge(s) (${bevelWidth}m, ${bevelSegs} segs)`);
+							}}
+							className="col-span-2 bg-cyan-700 px-1 py-0.5 text-[10px] font-bold text-white hover:bg-cyan-600 disabled:opacity-40"
+						>
+							Bevel Edge(s)
+						</button>
+					</div>
+
+					{/* Inset Faces */}
+					<div className="grid grid-cols-4 items-center gap-0.5">
+						<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+							<span>R</span>
+							<input
+								type="number"
+								step={0.04}
+								min={0.02}
+								max={0.85}
+								value={insetRatio}
+								onChange={(e) => setInsetRatio(Math.max(0.02, Math.min(0.85, Number(e.target.value) || 0.2)))}
+								aria-label="Inset Ratio"
+								className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+							/>
+						</label>
+						<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+							<span>D</span>
+							<input
+								type="number"
+								step={0.01}
+								value={insetDepth}
+								onChange={(e) => setInsetDepth(Number(e.target.value) || 0)}
+								aria-label="Inset Depth"
+								className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+							/>
+						</label>
+						<button
+							type="button"
+							data-testid="btn-modeler-inset"
+							onClick={() => {
+								const targets = selectedFaces.length > 0 ? selectedFaces : [0];
+								onApplyMeshEdit((mesh) => {
+									const res = AdvancedModelingOps.insetFaces(mesh, targets, insetRatio, insetDepth);
+									onChangeSelectedFaces(res.innerFaceIndices);
+									return res.mesh;
+								}, `Inset ${targets.length} face(s) (${Math.round(insetRatio * 100)}%)`);
+							}}
+							className="col-span-2 bg-emerald-700 px-1 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-600"
+						>
+							Inset Face(s)
+						</button>
+					</div>
+
+					{/* Planar Bisect / Knife Slice */}
+					<div className="space-y-0.5 border-t border-stone-800 pt-1">
+						<div className="grid grid-cols-4 gap-0.5">
+							<select
+								data-testid="bisect-axis-select"
+								value={bisectAxis}
+								onChange={(e) => setBisectAxis(e.target.value as AdvancedModelingOpsTypes.SymmetryAxis)}
+								className="border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px]"
+							>
+								<option value="x">Plane X</option>
+								<option value="y">Plane Y</option>
+								<option value="z">Plane Z</option>
+							</select>
+							<input
+								type="number"
+								step={0.05}
+								value={bisectOffset}
+								onChange={(e) => setBisectOffset(Number(e.target.value) || 0)}
+								aria-label="Bisect Offset"
+								className="border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px]"
+							/>
+							<select
+								value={bisectClear}
+								onChange={(e) => setBisectClear(e.target.value as AdvancedModelingOpsTypes.BisectClearSide)}
+								className="border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px]"
+							>
+								<option value="none">Keep Both</option>
+								<option value="positive">Clip +</option>
+								<option value="negative">Clip -</option>
+							</select>
+							<button
+								type="button"
+								data-testid="btn-modeler-bisect"
+								onClick={() =>
+									onApplyMeshEdit((mesh) => {
+										const res = AdvancedModelingOps.bisectMeshPlane(
+											mesh,
+											bisectAxis,
+											bisectOffset,
+											bisectClear,
+											bisectCap,
+										);
+										onChangeSelectedVerts(res.cutVertexIndices);
+										return res.mesh;
+									}, `Bisected along ${bisectAxis.toUpperCase()}=${bisectOffset} (${bisectClear})`)
+								}
+								className="bg-amber-600 px-1 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-500"
+							>
+								Knife Cut
+							</button>
+						</div>
+						<label className="flex items-center gap-1 text-[9px] text-stone-400">
+							<input
+								type="checkbox"
+								checked={bisectCap}
+								onChange={(e) => setBisectCap(e.target.checked)}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Fill Cut Cap Polygon</span>
+						</label>
+					</div>
+
+					{/* Mirror, Smooth, Bridge, Cap Holes, Delete Faces */}
+					<div className="grid grid-cols-3 gap-0.5 border-t border-stone-800 pt-1">
+						{(["x", "y", "z"] as const).map((ax) => (
+							<button
+								key={ax}
+								type="button"
+								data-testid={`btn-modeler-mirror-${ax}`}
+								onClick={() =>
+									onApplyMeshEdit(
+										(mesh) => AdvancedModelingOps.mirrorMesh(mesh, ax, 0.004, true),
+										`Mirrored mesh across ${ax.toUpperCase()} axis`,
+									)
+								}
+								className="bg-indigo-700 px-1 py-0.5 text-[9px] font-bold text-white hover:bg-indigo-600"
+							>
+								Mirror {ax.toUpperCase()}
+							</button>
+						))}
+						<button
+							type="button"
+							data-testid="btn-modeler-smooth"
+							onClick={() =>
+								onApplyMeshEdit(
+									(mesh) =>
+										AdvancedModelingOps.smoothVertices(
+											mesh,
+											selectedVerts.length > 0 ? selectedVerts : undefined,
+											smoothFactor,
+											2,
+										),
+									`Smoothed vertices (k=${smoothFactor})`,
+								)
+							}
+							className="bg-stone-800 px-1 py-0.5 text-[9px] font-semibold text-stone-200 hover:bg-stone-700"
+						>
+							Smooth ({smoothFactor})
+						</button>
+						<button
+							type="button"
+							data-testid="btn-modeler-bridge"
+							disabled={selectedEdges.length < 2}
+							onClick={() => {
+								const pairs = selectedEdges
+									.map((ei) => currentEdges[ei])
+									.filter((p): p is [number, number] => Boolean(p));
+								const mid = Math.floor(pairs.length / 2);
+								onApplyMeshEdit(
+									(mesh) =>
+										AdvancedModelingOps.bridgeEdgeLoops(
+											mesh,
+											pairs.slice(0, mid),
+											pairs.slice(mid),
+										),
+									`Bridged ${mid} edge pair(s)`,
+								);
+							}}
+							className="bg-stone-800 px-1 py-0.5 text-[9px] font-semibold text-stone-200 hover:bg-stone-700 disabled:opacity-40"
+						>
+							Bridge Edges
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								onApplyMeshEdit((mesh) => AdvancedModelingOps.capOpenHoles(mesh), "Capped open boundary holes")
+							}
+							className="bg-stone-800 px-1 py-0.5 text-[9px] font-semibold text-stone-200 hover:bg-stone-700"
+						>
+							Cap Holes
+						</button>
+					</div>
+
+					<div className="grid grid-cols-5 items-center gap-0.5">
+						<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-0.5 py-0.5 text-[9px] text-stone-500">
+							<span>×</span>
+							<input
+								type="number"
+								min={2}
+								max={16}
+								value={arrayCount}
+								onChange={(e) => setArrayCount(Math.max(2, Math.min(16, Math.round(Number(e.target.value) || 2))))}
+								aria-label="Array Count"
+								className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+							/>
+						</label>
+						{[0, 1, 2].map((ax) => (
+							<label
+								key={ax}
+								className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-0.5 py-0.5 text-[9px] text-stone-500"
+							>
+								<span>{["X", "Y", "Z"][ax]}</span>
+								<input
+									type="number"
+									step={0.05}
+									value={arrayOffset[ax]}
+									onChange={(e) => {
+										const next: [number, number, number] = [...arrayOffset];
+										next[ax] = Number(e.target.value) || 0;
+										setArrayOffset(next);
+									}}
+									aria-label={`Array Offset ${ax}`}
+									className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+								/>
+							</label>
+						))}
+						<button
+							type="button"
+							data-testid="btn-modeler-array"
+							onClick={() =>
+								onApplyMeshEdit(
+									(mesh) => AdvancedModelingOps.arrayDuplicate(mesh, arrayCount, arrayOffset),
+									`Array duplicated ×${arrayCount}`,
+								)
+							}
+							className="bg-teal-700 px-1 py-0.5 text-[9px] font-bold text-white hover:bg-teal-600"
+						>
+							Array
+						</button>
+					</div>
+
+					<div className="grid grid-cols-2 gap-1">
+						<label className="flex items-center gap-1 border border-stone-800 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-400">
+							<span>Smooth k</span>
+							<input
+								type="number"
+								step={0.1}
+								min={0.1}
+								max={1}
+								value={smoothFactor}
+								onChange={(e) => setSmoothFactor(Math.max(0.1, Math.min(1, Number(e.target.value) || 0.45)))}
+								className="w-12 bg-transparent text-right font-mono text-stone-100"
+							/>
+						</label>
+						<button
+							type="button"
+							data-testid="btn-modeler-delete-faces"
+							disabled={selectedFaces.length === 0}
+							onClick={() => {
+								onApplyMeshEdit(
+									(mesh) => AdvancedModelingOps.deleteFaces(mesh, selectedFaces),
+									`Deleted ${selectedFaces.length} face(s)`,
+								);
+								onChangeSelectedFaces([]);
+							}}
+							className="border border-rose-600/50 bg-rose-950/60 px-1 py-0.5 text-[9px] font-bold text-rose-200 hover:bg-rose-900 disabled:opacity-40"
+						>
+							Delete Face(s)
+						</button>
+					</div>
+
+					{/* Lathe / 2D Profile Extrude Generator */}
+					<div className="space-y-1 border-t border-stone-800 pt-1">
+						<div className="grid grid-cols-3 gap-0.5">
+							<select
+								value={profilePreset}
+								onChange={(e) => setProfilePreset(e.target.value)}
+								className="col-span-2 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px]"
+							>
+								{Object.entries(PROFILE_PRESETS).map(([k, info]) => (
+									<option key={k} value={k}>
+										{info.label}
+									</option>
+								))}
+							</select>
+							<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+								<span>Seg</span>
+								<input
+									type="number"
+									min={6}
+									max={36}
+									value={latheSegs}
+									onChange={(e) => setLatheSegs(Math.max(6, Math.min(36, Number(e.target.value) || 16)))}
+									aria-label="Lathe Segments"
+									className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+								/>
+							</label>
+						</div>
+						<div className="grid grid-cols-4 gap-0.5">
+							<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+								<span>°</span>
+								<input
+									type="number"
+									min={45}
+									max={360}
+									step={45}
+									value={latheAngleDeg}
+									onChange={(e) => setLatheAngleDeg(Math.max(45, Math.min(360, Number(e.target.value) || 360)))}
+									aria-label="Lathe Sweep Deg"
+									className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+								/>
+							</label>
+							<button
+								type="button"
+								data-testid="btn-modeler-lathe"
+								onClick={() => {
+									const preset = PROFILE_PRESETS[profilePreset] ?? PROFILE_PRESETS.insulator;
+									onApplyMeshEdit(
+										() =>
+											AdvancedModelingOps.revolveLatheProfile(
+												preset.lathe,
+												latheSegs,
+												latheAngleDeg,
+												`${meta.id}_${profilePreset}_lathe`,
+											),
+										`Generated Lathe "${preset.label}" (${latheSegs} segs, ${latheAngleDeg}°)`,
+									);
+								}}
+								className="bg-sky-700 px-1 py-0.5 text-[9px] font-bold text-white hover:bg-sky-600"
+							>
+								Lathe Mesh
+							</button>
+							<label className="flex items-center gap-0.5 border border-stone-700 bg-stone-950 px-1 py-0.5 text-[9px] text-stone-500">
+								<span>D</span>
+								<input
+									type="number"
+									step={0.02}
+									min={0.02}
+									value={extrude2dDepth}
+									onChange={(e) => setExtrude2dDepth(Math.max(0.02, Number(e.target.value) || 0.14))}
+									aria-label="2D Extrude Depth"
+									className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-stone-100 outline-none"
+								/>
+							</label>
+							<button
+								type="button"
+								data-testid="btn-modeler-extrude-2d"
+								onClick={() => {
+									const preset = PROFILE_PRESETS[profilePreset] ?? PROFILE_PRESETS.flange;
+									onApplyMeshEdit(
+										() =>
+											AdvancedModelingOps.extrudePolygon2d(
+												preset.extrude2d,
+												extrude2dDepth,
+												0.05,
+												`${meta.id}_${profilePreset}_2d`,
+											),
+										`Extruded 2D profile "${preset.label}" (${extrude2dDepth}m)`,
+									);
+								}}
+								className="bg-purple-700 px-1 py-0.5 text-[9px] font-bold text-white hover:bg-purple-600"
+							>
+								2D Extrude
+							</button>
+						</div>
+					</div>
+				</CompactSection>
 			)}
 
 			{/* UV Projection, Materials & Building Shell Class */}
@@ -823,18 +1457,15 @@ export const PartModelerPanel: React.FC<PartModelerPanelProps> = ({
 						</select>
 					</label>
 					<label className="text-[9px] text-stone-400">
-						Material
-						<select
-							value={spawnMaterial}
-							onChange={(e) => setSpawnMaterial(e.target.value)}
-							className="mt-0.5 w-full border border-stone-700 bg-stone-950 px-1 py-0.5 text-[10px] text-stone-100"
-						>
-							{materialsList.map((m) => (
-								<option key={m} value={m}>
-									{m}
-								</option>
-							))}
-						</select>
+						Material / PBR Asset
+						<div className="mt-0.5">
+							<ComboAutocomplete
+								value={spawnMaterial}
+								onChange={setSpawnMaterial}
+								options={materialOptions}
+								placeholder="Material ID..."
+							/>
+						</div>
 					</label>
 				</div>
 

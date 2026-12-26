@@ -1,4 +1,5 @@
 import { DeveloperContentStoreTypes } from "../simulation/DeveloperContentStoreTypes";
+import { RuntimeZipPackageTypes } from "./RuntimeZipPackageTypes";
 
 export namespace ZipArchiveCodecTypes {
 	export interface BundleZipManifest {
@@ -27,6 +28,9 @@ export namespace ZipArchiveCodecTypes {
 		importedMaterials?: number;
 		importedMeshAssets?: number;
 		importedSounds?: number;
+		checksumMismatches?: number;
+		packageMeta?: RuntimeZipPackageTypes.ModPackageMetadata;
 		warnings: string[];
 	}
 }
+

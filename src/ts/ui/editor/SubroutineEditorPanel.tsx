@@ -1,16 +1,19 @@
 import React, { useMemo, useRef, useState } from "react";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { HouseLoader } from "../../simulation/HouseLoader";
+import { RoutineBytecode } from "../../simulation/RoutineBytecode";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { SoundEngine } from "../../audio/SoundEngine";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
+import { RoutineCodeEditor } from "./RoutineCodeEditor";
 import {
 	ArrowDown,
 	ArrowUp,
 	Code2,
 	Copy,
+	Cpu,
 	Play,
 	Plus,
 	Save,
@@ -150,10 +153,10 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			}
 		);
 	});
-	const [jsonMode, setJsonMode] = useState(false);
+	const [editorMode, setEditorMode] = useState<"visual" | "code" | "json">("visual");
 	const [jsonText, setJsonText] = useState("");
 	const [statusMsg, setStatusMsg] = useState(
-		"Author part-local (@self) or global routines with autocomplete pickers and live sandbox runner.",
+		"Author part-local (@self) or global routines with Visual Steps, Code/Bytecode VM, and live sandbox runner.",
 	);
 
 	// Sound preview helper
@@ -255,7 +258,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 	const handleSave = () => {
 		let toSave = draft;
-		if (jsonMode) {
+		if (editorMode === "json") {
 			try {
 				const parsed = JSON.parse(jsonText) as RoutineSystemTypes.SubroutineDefinition;
 				if (!parsed || typeof parsed.id !== "string" || !Array.isArray(parsed.steps)) {
@@ -267,6 +270,19 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				setStatusMsg(`JSON parse error: ${(err as Error).message}`);
 				return;
 			}
+		} else if (editorMode === "code" && draft.sourceCode) {
+			const compiled = RoutineBytecode.compile(draft.sourceCode, draft.id || "main");
+			if (!compiled.ok) {
+				setStatusMsg(
+					`Bytecode compile failed: ${compiled.errors.map((e) => `L${e.line}: ${e.message}`).join("; ")}`,
+				);
+				return;
+			}
+			toSave = {
+				...draft,
+				routineMode: "bytecode",
+				bytecodeB64: compiled.bytecodeB64,
+			};
 		}
 
 		const cleanId =
@@ -280,7 +296,11 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		DeveloperContentStore.saveCustomRoutine(finalized);
 		refreshRoutines(cleanId);
 		onRoutineSaved?.(cleanId);
-		setStatusMsg(`Saved custom routine "${finalized.id}" (${finalized.steps.length} steps).`);
+		setStatusMsg(
+			finalized.routineMode === "bytecode"
+				? `Saved bytecode routine "${finalized.id}" (${finalized.bytecodeB64?.length ?? 0} B64 chars).`
+				: `Saved custom routine "${finalized.id}" (${finalized.steps.length} steps).`,
+		);
 	};
 
 	const handleDelete = (id: string) => {
@@ -1325,30 +1345,77 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								className="w-full rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-100"
 							/>
 						</label>
-						<div className="flex items-center gap-1">
+						<div className="flex items-center gap-0.5">
 						<button
 							type="button"
+							data-testid="routine-mode-visual"
 							onClick={() => {
-								if (!jsonMode) {
-									setJsonText(JSON.stringify(draft, null, "\t"));
-								} else {
+								if (editorMode === "json") {
 									try {
-										const parsed = JSON.parse(jsonText) as RoutineSystemTypes.SubroutineDefinition;
-										setDraft(parsed);
+										setDraft(JSON.parse(jsonText) as RoutineSystemTypes.SubroutineDefinition);
 									} catch {
-										// Keep existing draft if JSON is invalid
+										// keep draft
 									}
 								}
-								setJsonMode((m) => !m);
+								setDraft((prev) => ({ ...prev, routineMode: "steps" }));
+								setEditorMode("visual");
 							}}
 							className={`inline-flex items-center gap-0.5 rounded-none border px-1.5 py-0.5 text-[10px] font-semibold ${
-								jsonMode
+								editorMode === "visual"
+									? "border-sky-400 bg-sky-950/60 text-sky-200"
+									: "border-stone-600 bg-stone-800 text-stone-200 hover:bg-stone-700"
+							}`}
+						>
+							<Workflow className="h-3 w-3" />
+							<span>Visual</span>
+						</button>
+						<button
+							type="button"
+							data-testid="routine-mode-code"
+							onClick={() => {
+								if (editorMode === "json") {
+									try {
+										setDraft(JSON.parse(jsonText) as RoutineSystemTypes.SubroutineDefinition);
+									} catch {
+										// keep draft
+									}
+								}
+								setDraft((prev) => ({
+									...prev,
+									routineMode: "bytecode",
+									sourceCode:
+										prev.sourceCode ||
+										RoutineBytecode.SAMPLE_PROGRAMS.part_toggle_rotate.source.replace(
+											"part_toggle_rotate",
+											prev.id || "custom_routine",
+										),
+								}));
+								setEditorMode("code");
+							}}
+							className={`inline-flex items-center gap-0.5 rounded-none border px-1.5 py-0.5 text-[10px] font-semibold ${
+								editorMode === "code"
+									? "border-amber-400 bg-amber-950/60 text-amber-200"
+									: "border-stone-600 bg-stone-800 text-stone-200 hover:bg-stone-700"
+							}`}
+						>
+							<Cpu className="h-3 w-3" />
+							<span>Code/VM</span>
+						</button>
+						<button
+							type="button"
+							data-testid="routine-mode-json"
+							onClick={() => {
+								setJsonText(JSON.stringify(draft, null, "\t"));
+								setEditorMode("json");
+							}}
+							className={`inline-flex items-center gap-0.5 rounded-none border px-1.5 py-0.5 text-[10px] font-semibold ${
+								editorMode === "json"
 									? "border-sky-400 bg-sky-950/60 text-sky-200"
 									: "border-stone-600 bg-stone-800 text-stone-200 hover:bg-stone-700"
 							}`}
 						>
 							<Code2 className="h-3 w-3" />
-							<span>{jsonMode ? "Visual" : "JSON"}</span>
+							<span>JSON</span>
 						</button>
 						<button
 							type="button"
@@ -1365,12 +1432,28 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 				<div className="mb-1 text-[10px] text-amber-200/90">{statusMsg}</div>
 
-				{jsonMode ? (
+				{editorMode === "json" ? (
 					<textarea
 						value={jsonText}
 						onChange={(e) => setJsonText(e.target.value)}
 						className="min-h-0 flex-1 rounded-none border border-stone-700 bg-stone-950 p-1.5 font-mono text-[10px] text-stone-200"
 						spellCheck={false}
+					/>
+				) : editorMode === "code" ? (
+					<RoutineCodeEditor
+						routineId={draft.id}
+						sourceCode={draft.sourceCode ?? ""}
+						bytecodeB64={draft.bytecodeB64}
+						signalSuggestions={signalOptions.map((o) => o.value)}
+						onChangeSource={(sourceCode, bytecodeB64) =>
+							setDraft((prev) => ({
+								...prev,
+								routineMode: "bytecode",
+								sourceCode,
+								bytecodeB64,
+							}))
+						}
+						onRunBytecode={handleRunSandbox}
 					/>
 				) : (
 					<>

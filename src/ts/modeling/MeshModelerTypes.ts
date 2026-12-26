@@ -65,4 +65,16 @@ export namespace MeshModelerTypes {
 		triangleCount: number;
 		vertexCount: number;
 	}
+
+	export interface ObjImportOptions {
+		/** Source OBJ up-axis converted into engine Y-up ("y" = native, "z" = Blender/CAD +Z up, "-z" = -Z up) */
+		upAxis?: "y" | "z" | "-z";
+		/** Uniform scale multiplier (e.g. 0.01 for cm->m, 1 for native meters) */
+		scale?: number;
+		/** Reverse face winding order */
+		flipWinding?: boolean;
+		/** Recenter mesh bounding box origin at [0, 0, 0] */
+		centerOrigin?: boolean;
+	}
 }
+

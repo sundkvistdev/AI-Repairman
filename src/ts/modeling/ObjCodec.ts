@@ -99,7 +99,11 @@ export const ObjCodec = {
 		return `${lines.join("\n")}\n`;
 	},
 
-	parseFromObj(objText: string, fallbackName = "ImportedObj"): MeshModelerTypes.EditableMeshData {
+	parseFromObj(
+		objText: string,
+		fallbackName = "ImportedObj",
+		options?: MeshModelerTypes.ObjImportOptions,
+	): MeshModelerTypes.EditableMeshData {
 		const vertices: MeshModelerTypes.Vec3Tuple[] = [];
 		const uvs: MeshModelerTypes.Vec2Tuple[] = [];
 		const faces: MeshModelerTypes.MeshFace[] = [];
@@ -191,6 +195,58 @@ export const ObjCodec = {
 						materialIndex: currentMatIdx,
 						uvs: allHaveUvs && faceUvs.length === indices.length ? faceUvs : undefined,
 					});
+				}
+			}
+		}
+
+		// Apply coordinate system & scale correction options
+		if (options) {
+			const upAxis = options.upAxis ?? "y";
+			const scale = Number.isFinite(options.scale) && (options.scale ?? 1) > 0 ? (options.scale as number) : 1;
+			for (let i = 0; i < vertices.length; i++) {
+				const [vx, vy, vz] = vertices[i];
+				let cx = vx;
+				let cy = vy;
+				let cz = vz;
+				if (upAxis === "z") {
+					cx = vx;
+					cy = vz;
+					cz = -vy;
+				} else if (upAxis === "-z") {
+					cx = vx;
+					cy = -vz;
+					cz = vy;
+				}
+				vertices[i] = [cx * scale, cy * scale, cz * scale];
+			}
+
+			if (options.centerOrigin && vertices.length > 0) {
+				let minX = Infinity;
+				let minY = Infinity;
+				let minZ = Infinity;
+				let maxX = -Infinity;
+				let maxY = -Infinity;
+				let maxZ = -Infinity;
+				for (const v of vertices) {
+					if (v[0] < minX) minX = v[0];
+					if (v[1] < minY) minY = v[1];
+					if (v[2] < minZ) minZ = v[2];
+					if (v[0] > maxX) maxX = v[0];
+					if (v[1] > maxY) maxY = v[1];
+					if (v[2] > maxZ) maxZ = v[2];
+				}
+				const ox = (minX + maxX) * 0.5;
+				const oy = (minY + maxY) * 0.5;
+				const oz = (minZ + maxZ) * 0.5;
+				for (let i = 0; i < vertices.length; i++) {
+					vertices[i] = [vertices[i][0] - ox, vertices[i][1] - oy, vertices[i][2] - oz];
+				}
+			}
+
+			if (options.flipWinding) {
+				for (const f of faces) {
+					f.indices.reverse();
+					if (f.uvs) f.uvs.reverse();
 				}
 			}
 		}

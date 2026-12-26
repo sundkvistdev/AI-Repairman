@@ -5,21 +5,35 @@ import { ElectricalCatalog } from "../simulation/ElectricalCatalog";
 import { IndexedDbContentStore } from "../storage/IndexedDbContentStore";
 import { ZipArchiveCodec } from "../storage/ZipArchiveCodec";
 import { KeybindManager } from "../input/KeybindManager";
+import { EditorSettings } from "../editor/EditorSettings";
+import { EditorSettingsTypes } from "../editor/EditorSettingsTypes";
 import { HouseGeometryEditor } from "./editor/HouseGeometryEditor";
 import { PartAssetEditor } from "./editor/PartAssetEditor";
 import { MissionEditorPanel } from "./editor/MissionEditorPanel";
 import { SubroutineEditorPanel } from "./editor/SubroutineEditorPanel";
 import { AssetLibraryPanel } from "./editor/AssetLibraryPanel";
+import { BaseGameEditorPanel } from "./editor/BaseGameEditorPanel";
 import {
+	AlertTriangle,
 	Archive,
-	Building2,
+	Box,
 	ClipboardList,
 	Cpu,
 	Database,
 	Download,
 	FolderOpen,
 	Keyboard,
+	Map as MapIcon,
+	MousePointer,
+	Move,
+	Mountain,
 	Navigation,
+	RotateCw,
+	Scale,
+	Scissors,
+	Settings2,
+	Sliders,
+	Sparkles,
 	Trash2,
 	Upload,
 	Workflow,
@@ -38,6 +52,81 @@ export interface DeveloperEditorModalProps {
 	onClose: () => void;
 }
 
+type StudioWorkspace =
+	| "house"
+	| "navmesh"
+	| "parts"
+	| "assets"
+	| "missions"
+	| "routines"
+	| "baseGameEditor";
+
+interface GlobalStudioToolDef {
+	id: string;
+	label: string;
+	icon: React.FC<{ className?: string }>;
+	availableIn: StudioWorkspace[];
+	switchToWorkspace?: StudioWorkspace;
+}
+
+const GLOBAL_STUDIO_TOOLS: GlobalStudioToolDef[] = [
+	{
+		id: "select",
+		label: "Select",
+		icon: MousePointer,
+		availableIn: ["house", "navmesh", "parts"],
+	},
+	{
+		id: "move",
+		label: "Move [G]",
+		icon: Move,
+		availableIn: ["house", "navmesh", "parts"],
+	},
+	{
+		id: "rotate",
+		label: "Rotate [R]",
+		icon: RotateCw,
+		availableIn: ["house", "parts"],
+	},
+	{
+		id: "scale",
+		label: "Scale [S]",
+		icon: Scale,
+		availableIn: ["house", "parts"],
+	},
+	{
+		id: "model",
+		label: "Mesh Edit",
+		icon: Box,
+		availableIn: ["parts"],
+	},
+	{
+		id: "carve",
+		label: "Weld / Carve",
+		icon: Scissors,
+		availableIn: ["parts"],
+	},
+	{
+		id: "loopcut",
+		label: "Loop / Subdiv",
+		icon: Sparkles,
+		availableIn: ["parts"],
+	},
+	{
+		id: "terrain",
+		label: "Terrain Brush",
+		icon: Mountain,
+		availableIn: ["house"],
+	},
+	{
+		id: "navmesh",
+		label: "NavMesh Link",
+		icon: Navigation,
+		availableIn: ["house", "navmesh"],
+		switchToWorkspace: "navmesh",
+	},
+];
+
 export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	activeHouseId,
 	onHouseSaved,
@@ -49,17 +138,29 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	onClearCustomContent,
 	onClose,
 }) => {
-	const [workspace, setWorkspace] = useState<"house" | "navmesh" | "parts" | "assets" | "missions" | "routines">("house");
+	const [workspace, setWorkspace] = useState<StudioWorkspace>("house");
+	const [activeStudioTool, setActiveStudioTool] = useState<string>("move");
+	const [toolSeq, setToolSeq] = useState<number>(0);
+	const [showEditorSettings, setShowEditorSettings] = useState<boolean>(false);
+	const [editorSettings, setEditorSettings] = useState<EditorSettingsTypes.EditorSettingsData>(() =>
+		EditorSettings.get(),
+	);
+
 	const [activeKeybindGroup, setActiveKeybindGroup] = useState(() => KeybindManager.getActiveGroupId());
 	const [idbStatus, setIdbStatus] = useState(() => IndexedDbContentStore.getStatus());
 	const [revision, setRevision] = useState(0);
 	const [resetKey, setResetKey] = useState(0);
-	const [zipStatus, setZipStatus] = useState<string | null>(null);
+	const [zipStatus, setZipStatus] = useState<{ text: string; isWarn?: boolean } | null>(null);
 	const zipInputRef = useRef<HTMLInputElement | null>(null);
 
 	const summary = useMemo(() => {
 		void revision;
 		return DeveloperContentStore.getSummary();
+	}, [revision]);
+
+	const activeBundleMeta = useMemo(() => {
+		void revision;
+		return DeveloperContentStore.loadBundle().packageMeta;
 	}, [revision]);
 
 	const bakeTotals = useMemo(() => {
@@ -86,6 +187,25 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 	}, []);
 
 	useEffect(() => {
+		return EditorSettings.subscribe(() => {
+			setEditorSettings(EditorSettings.get());
+		});
+	}, []);
+
+	// F10 toggles Editor Settings overlay inside Studio
+	useEffect(() => {
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "F10") {
+				e.preventDefault();
+				e.stopPropagation();
+				setShowEditorSettings((v) => !v);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, []);
+
+	useEffect(() => {
 		if (workspace === "missions" || workspace === "routines") {
 			KeybindManager.setActiveGroup("mission_editor");
 		} else if (workspace === "parts") {
@@ -98,6 +218,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			setActiveKeybindGroup(KeybindManager.getActiveGroupId());
 		});
 	}, [workspace]);
+
+	const handleTriggerGlobalTool = (tool: GlobalStudioToolDef) => {
+		if (!tool.availableIn.includes(workspace)) return;
+		if (tool.switchToWorkspace && tool.switchToWorkspace !== workspace) {
+			setWorkspace(tool.switchToWorkspace);
+		}
+		setActiveStudioTool(tool.id);
+		setToolSeq((s) => s + 1);
+	};
 
 	const handleExportZip = () => {
 		try {
@@ -115,11 +244,14 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			link.click();
 			document.body.removeChild(link);
 			window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-			setZipStatus(
-				`Exported ZIP (${Object.keys(bakedObjs).length} baked OBJs, ${summary.partCount} custom parts, ${summary.houseCount} houses, ${summary.routineCount} routines).`,
-			);
+			setZipStatus({
+				text: `Exported ZIP (${Object.keys(bakedObjs).length} baked OBJs, ${summary.partCount} parts, ${summary.houseCount} maps, ${summary.routineCount} routines).`,
+			});
 		} catch (err) {
-			setZipStatus(`ZIP export failed: ${err instanceof Error ? err.message : "unknown error"}`);
+			setZipStatus({
+				text: `ZIP export failed: ${err instanceof Error ? err.message : "unknown error"}`,
+				isWarn: true,
+			});
 		}
 	};
 
@@ -132,7 +264,10 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 				DeveloperContentStore.loadBundle(),
 			);
 			if (!res.ok) {
-				setZipStatus(`ZIP import failed: ${res.warnings.join("; ") || "invalid archive"}`);
+				setZipStatus({
+					text: `ZIP import failed: ${res.warnings.join("; ") || "invalid archive"}`,
+					isWarn: true,
+				});
 				return;
 			}
 			DeveloperContentStore.saveBundle(res.bundle);
@@ -145,11 +280,22 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 				(res.importedMaterials ?? 0) +
 				(res.importedMeshAssets ?? 0) +
 				(res.importedSounds ?? 0);
-			setZipStatus(
-				`Imported ZIP: ${res.importedParts} parts, ${res.importedHouses} houses, ${res.importedMissions} missions, ${res.importedRoutines} routines, ${importedAssetsCount} assets, ${res.importedBakedObjs} OBJs.`,
-			);
+			const crcNote =
+				res.checksumMismatches && res.checksumMismatches > 0
+					? ` [CRC32 WARNING: ${res.checksumMismatches} checksum mismatch(es)]`
+					: " [CRC32 verified]";
+			const replaceNote = res.packageMeta?.replaceBaseAssets
+				? ` [REPLACE MOD ACTIVE: ${res.packageMeta.id}]`
+				: "";
+			setZipStatus({
+				text: `Imported ZIP: ${res.importedParts} parts, ${res.importedHouses} maps, ${res.importedMissions} missions, ${res.importedRoutines} routines, ${importedAssetsCount} assets, ${res.importedBakedObjs} OBJs.${crcNote}${replaceNote}`,
+				isWarn: Boolean((res.checksumMismatches && res.checksumMismatches > 0) || res.warnings.length > 0),
+			});
 		} catch (err) {
-			setZipStatus(`ZIP import error: ${err instanceof Error ? err.message : "read error"}`);
+			setZipStatus({
+				text: `ZIP import error: ${err instanceof Error ? err.message : "read error"}`,
+				isWarn: true,
+			});
 		} finally {
 			if (zipInputRef.current) {
 				zipInputRef.current.value = "";
@@ -172,7 +318,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 			aria-modal="true"
 			aria-label="Developer Editor"
 		>
-			{/* Header Bar */}
+			{/* Primary Header Bar */}
 			<div className="flex flex-wrap items-center justify-between gap-1 border-b border-stone-700 bg-[#121720] px-1.5 py-0.5">
 				<div className="flex flex-wrap items-center gap-1.5">
 					<div className="flex items-baseline gap-1.5">
@@ -180,97 +326,60 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 							DEV STUDIO
 						</h2>
 						<span className="hidden 2xl:inline font-mono text-[9px] text-stone-400">
-							{summary.houseCount}H·{summary.partCount}P·{summary.missionCount}M·{summary.routineCount}R·{assetCountTotal}A·{bakeTotals.bakedElements} OBJ ({bakeTotals.totalTris}t)
+							{summary.houseCount}M·{summary.partCount}P·{summary.missionCount}Q·{summary.routineCount}R·{assetCountTotal}A·{bakeTotals.bakedElements} OBJ ({bakeTotals.totalTris}t)
 						</span>
 					</div>
 
 					<div className="flex flex-wrap items-center gap-0.5 border-l border-stone-700 pl-1.5">
-						<button
-							type="button"
-							data-testid="dev-tab-house"
-							onClick={() => setWorkspace("house")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "house"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<Building2 className="h-3 w-3" />
-							<span>House &amp; Terrain</span>
-						</button>
-						<button
-							type="button"
-							data-testid="dev-tab-navmesh"
-							onClick={() => setWorkspace("navmesh")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "navmesh"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<Navigation className="h-3 w-3" />
-							<span>NavMesh</span>
-						</button>
-						<button
-							type="button"
-							data-testid="dev-tab-parts"
-							onClick={() => setWorkspace("parts")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "parts"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<Cpu className="h-3 w-3" />
-							<span>Parts &amp; Mesh</span>
-						</button>
-						<button
-							type="button"
-							data-testid="dev-tab-assets"
-							onClick={() => setWorkspace("assets")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "assets"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<FolderOpen className="h-3 w-3" />
-							<span>Assets</span>
-						</button>
-						<button
-							type="button"
-							data-testid="dev-tab-missions"
-							onClick={() => setWorkspace("missions")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "missions"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<ClipboardList className="h-3 w-3" />
-							<span>Missions</span>
-						</button>
-						<button
-							type="button"
-							data-testid="dev-tab-routines"
-							onClick={() => setWorkspace("routines")}
-							className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
-								workspace === "routines"
-									? "bg-amber-500 text-stone-950"
-									: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-							}`}
-						>
-							<Workflow className="h-3 w-3" />
-							<span>Subroutines</span>
-						</button>
+						{(
+							[
+								["house", "dev-tab-house", MapIcon, "Maps & Terrain"],
+								["navmesh", "dev-tab-navmesh", Navigation, "NavMesh"],
+								["parts", "dev-tab-parts", Cpu, "Parts & Mesh"],
+								["assets", "dev-tab-assets", FolderOpen, "Assets"],
+								["missions", "dev-tab-missions", ClipboardList, "Missions"],
+								["routines", "dev-tab-routines", Workflow, "Subroutines"],
+								["baseGameEditor", "dev-tab-base-game", Sliders, "baseGameEditor"],
+							] as const
+						).map(([tabId, testId, Icon, label]) => (
+							<button
+								key={tabId}
+								type="button"
+								data-testid={testId}
+								onClick={() => setWorkspace(tabId)}
+								className={`inline-flex items-center gap-1 rounded-none px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+									workspace === tabId
+										? "bg-amber-500 text-stone-950"
+										: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+								}`}
+							>
+								<Icon className="h-3 w-3" />
+								<span>{label}</span>
+							</button>
+						))}
 					</div>
 				</div>
 
 				<div className="flex flex-wrap items-center gap-1">
+					<button
+						type="button"
+						data-testid="dev-editor-settings-btn"
+						onClick={() => setShowEditorSettings((v) => !v)}
+						className={`inline-flex items-center gap-1 rounded-none border px-1.5 py-0.5 text-[10px] font-bold ${
+							showEditorSettings
+								? "border-amber-400 bg-amber-500/20 text-amber-200"
+								: "border-stone-600 bg-stone-800 text-stone-200 hover:bg-stone-700"
+						}`}
+						title="Editor Preferences (F10)"
+					>
+						<Settings2 className="h-3 w-3" />
+						<span>F10 Prefs</span>
+					</button>
+
 					<div
 						data-testid="dev-idb-status"
 						className="inline-flex items-center gap-1 rounded-none border border-emerald-500/40 bg-emerald-950/50 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200"
-						title={`IndexedDB storage (${summary.houseCount} Houses, ${summary.partCount} Parts, ${summary.missionCount} Missions, ${summary.routineCount} Routines, ${assetCountTotal} Assets, ${bakeTotals.bakedElements} Baked Meshes)`}
+						title={`IndexedDB (${summary.houseCount} Maps, ${summary.partCount} Parts, ${summary.missionCount} Missions, ${summary.routineCount} Routines, ${assetCountTotal} Assets, ${bakeTotals.bakedElements} Baked Meshes)`}
 					>
 						<Database className="h-3 w-3 text-emerald-400" />
 						<span>
@@ -287,7 +396,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						data-testid="dev-export-zip-btn"
 						onClick={handleExportZip}
 						className="inline-flex items-center gap-1 rounded-none border border-indigo-500/50 bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200 hover:bg-indigo-900"
-						title="Export custom parts, houses, missions, routines, assets, and baked .obj meshes to ZIP"
+						title="Export custom parts, maps, missions, routines, assets, overrides, and baked .obj meshes to ZIP"
 					>
 						<Archive className="h-3 w-3" />
 						<Download className="h-3 w-3" />
@@ -309,7 +418,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						data-testid="dev-import-zip-btn"
 						onClick={() => zipInputRef.current?.click()}
 						className="inline-flex items-center gap-1 rounded-none border border-teal-500/50 bg-teal-950/70 px-1.5 py-0.5 text-[10px] font-bold text-teal-200 hover:bg-teal-900"
-						title="Import studio bundle archive (.zip)"
+						title="Import studio bundle or manifest mod (.zip)"
 					>
 						<Upload className="h-3 w-3" />
 						<span>Import</span>
@@ -328,14 +437,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						summary.missionCount > 0 ||
 						summary.routineCount > 0 ||
 						assetCountTotal > 0 ||
-						(summary.bakedObjCount ?? 0) > 0) && (
+						(summary.bakedObjCount ?? 0) > 0 ||
+						Boolean(activeBundleMeta)) && (
 						<button
 							type="button"
 							onClick={() => {
 								onClearCustomContent();
 								setRevision((r) => r + 1);
 								setResetKey((k) => k + 1);
-								setZipStatus("Cleared custom IndexedDB/local content.");
+								setZipStatus({ text: "Cleared custom IndexedDB/local content and mod overrides." });
 							}}
 							className="inline-flex items-center gap-1 rounded-none border border-rose-500/50 bg-rose-950/70 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 hover:bg-rose-900"
 							title="Reset custom local edits"
@@ -356,19 +466,204 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 				</div>
 			</div>
 
+			{/* Global Contextual Tool Strip */}
+			<div
+				data-testid="dev-global-tool-strip"
+				className="flex flex-wrap items-center justify-between gap-1 border-b border-stone-800 bg-[#0d1118] px-1.5 py-0.5"
+			>
+				<div className="flex flex-wrap items-center gap-0.5">
+					<span className="mr-1 font-mono text-[9px] font-bold uppercase text-stone-500">
+						Tools:
+					</span>
+					{GLOBAL_STUDIO_TOOLS.map((tool) => {
+						const enabled = tool.availableIn.includes(workspace);
+						const active = enabled && activeStudioTool === tool.id;
+						const Icon = tool.icon;
+						return (
+							<button
+								key={tool.id}
+								type="button"
+								disabled={!enabled}
+								data-testid={`studio-tool-${tool.id}`}
+								onClick={() => handleTriggerGlobalTool(tool)}
+								title={
+									enabled
+										? `Activate ${tool.label}`
+										: `${tool.label} (unavailable in "${workspace}" view)`
+								}
+								className={`inline-flex items-center gap-1 rounded-none border px-1.5 py-0 text-[9px] font-semibold transition-colors ${
+									active
+										? "border-amber-400 bg-amber-500/20 text-amber-200"
+										: enabled
+											? "border-stone-700 bg-stone-900 text-stone-300 hover:border-stone-500 hover:text-white"
+											: "cursor-not-allowed border-stone-800 bg-stone-950/60 text-stone-600 opacity-45"
+								}`}
+							>
+								<Icon className="h-2.5 w-2.5" />
+								<span>{tool.label}</span>
+							</button>
+						);
+					})}
+				</div>
+
+				<div className="flex items-center gap-2 font-mono text-[9px] text-stone-400">
+					<span>Target: {workspace}</span>
+					<span>·</span>
+					<span>
+						Snap: {editorSettings.defaultSnapEnabled ? `${editorSettings.defaultSnapStep}m` : "OFF"} /{" "}
+						{editorSettings.defaultRotSnapDeg}°
+					</span>
+					<span>·</span>
+					<span>Previews: {editorSettings.showDropdownPreviews ? "ON" : "Asset Viewer"}</span>
+				</div>
+			</div>
+
+			{/* Active "replace" Mod Warning Banner */}
+			{activeBundleMeta?.replaceBaseAssets && (
+				<div
+					data-testid="dev-replace-mod-warning"
+					className="flex items-center justify-between border-b border-rose-500/60 bg-rose-950/80 px-2 py-0.5 text-[10px] text-rose-100"
+				>
+					<div className="flex items-center gap-1.5">
+						<AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+						<span>
+							<strong>REPLACE MOD ACTIVE ({activeBundleMeta.id}):</strong> Base game textures,
+							materials, meshes, and audio are shadowed by package contents.
+						</span>
+					</div>
+					<span className="font-mono text-[9px] text-rose-300">
+						type=&quot;replace&quot; · CRC32 mismatches: {activeBundleMeta.checksumMismatches}
+					</span>
+				</div>
+			)}
+
 			{zipStatus && (
 				<div
 					data-testid="dev-zip-status"
-					className="flex items-center justify-between border-b border-indigo-500/40 bg-indigo-950/60 px-2 py-0.5 text-[10px] text-indigo-100"
+					className={`flex items-center justify-between border-b px-2 py-0.5 text-[10px] ${
+						zipStatus.isWarn
+							? "border-amber-500/60 bg-amber-950/70 text-amber-100"
+							: "border-indigo-500/40 bg-indigo-950/60 text-indigo-100"
+					}`}
 				>
-					<span>{zipStatus}</span>
+					<span>{zipStatus.text}</span>
 					<button
 						type="button"
 						onClick={() => setZipStatus(null)}
-						className="rounded-none px-1 py-0.5 text-[9px] text-indigo-300 hover:bg-indigo-900"
+						className="rounded-none px-1 py-0.5 text-[9px] text-stone-300 hover:bg-black/30"
 					>
 						Dismiss
 					</button>
+				</div>
+			)}
+
+			{/* F10 Editor Settings Overlay */}
+			{showEditorSettings && (
+				<div
+					data-testid="editor-settings-popover"
+					className="border-b border-amber-500/50 bg-[#141923] px-2 py-1.5 text-[10px] text-stone-200"
+				>
+					<div className="mb-1 flex items-center justify-between">
+						<span className="font-bold uppercase tracking-wider text-amber-300">
+							F10 Editor Settings
+						</span>
+						<div className="flex items-center gap-1">
+							<button
+								type="button"
+								onClick={() => EditorSettings.reset()}
+								className="border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[9px] text-stone-300 hover:bg-stone-800"
+							>
+								Reset Prefs
+							</button>
+							<button
+								type="button"
+								onClick={() => setShowEditorSettings(false)}
+								className="border border-stone-600 bg-stone-800 px-1.5 py-0.5 text-[9px] font-bold text-stone-100 hover:bg-stone-700"
+							>
+								Done
+							</button>
+						</div>
+					</div>
+					<div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
+						<label className="inline-flex items-center gap-1 border border-stone-800 bg-stone-950/70 px-1.5 py-1">
+							<input
+								type="checkbox"
+								data-testid="editor-pref-dropdown-previews"
+								checked={editorSettings.showDropdownPreviews}
+								onChange={(e) =>
+									EditorSettings.update({ showDropdownPreviews: e.target.checked })
+								}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Dropdown Swatches</span>
+						</label>
+						<label className="inline-flex items-center gap-1 border border-stone-800 bg-stone-950/70 px-1.5 py-1">
+							<input
+								type="checkbox"
+								checked={editorSettings.gridVisible}
+								onChange={(e) => EditorSettings.update({ gridVisible: e.target.checked })}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Show Grid</span>
+						</label>
+						<label className="inline-flex items-center gap-1 border border-stone-800 bg-stone-950/70 px-1.5 py-1">
+							<input
+								type="checkbox"
+								checked={editorSettings.defaultSnapEnabled}
+								onChange={(e) =>
+									EditorSettings.update({ defaultSnapEnabled: e.target.checked })
+								}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Default Snap</span>
+						</label>
+						<label className="text-[9px] text-stone-400">
+							Rot Snap (°)
+							<input
+								type="number"
+								min={1}
+								max={90}
+								value={editorSettings.defaultRotSnapDeg}
+								onChange={(e) =>
+									EditorSettings.update({
+										defaultRotSnapDeg: Math.max(1, Number(e.target.value) || 15),
+									})
+								}
+								className="ml-1 w-12 border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label className="text-[9px] text-stone-400">
+							OBJ Up Axis
+							<select
+								value={editorSettings.preferredObjUpAxis}
+								onChange={(e) =>
+									EditorSettings.update({
+										preferredObjUpAxis: e.target.value as EditorSettingsTypes.PreferredUpAxis,
+									})
+								}
+								className="ml-1 border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="y">+Y Up</option>
+								<option value="z">+Z Up</option>
+								<option value="-z">-Z Up</option>
+							</select>
+						</label>
+						<label className="text-[9px] text-stone-400">
+							OBJ Scale
+							<input
+								type="number"
+								step={0.1}
+								min={0.01}
+								value={editorSettings.preferredObjScale}
+								onChange={(e) =>
+									EditorSettings.update({
+										preferredObjScale: Math.max(0.01, Number(e.target.value) || 1),
+									})
+								}
+								className="ml-1 w-14 border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
 				</div>
 			)}
 
@@ -379,6 +674,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						key={`house_${resetKey}`}
 						mode={workspace}
 						initialHouseId={activeHouseId}
+						externalToolCmd={{ tool: activeStudioTool, seq: toolSeq }}
 						onHouseSaved={(b) => {
 							setRevision((r) => r + 1);
 							onHouseSaved(b);
@@ -388,6 +684,7 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 				{workspace === "parts" && (
 					<PartAssetEditor
 						key={`parts_${resetKey}`}
+						externalToolCmd={{ tool: activeStudioTool, seq: toolSeq }}
 						onPartSaved={(id) => {
 							setRevision((r) => r + 1);
 							onPartSaved(id);
@@ -419,6 +716,15 @@ export const DeveloperEditorModal: React.FC<DeveloperEditorModalProps> = ({
 						onRoutineSaved={(id) => {
 							setRevision((r) => r + 1);
 							onRoutineSaved?.(id);
+						}}
+					/>
+				)}
+				{workspace === "baseGameEditor" && (
+					<BaseGameEditorPanel
+						key={`base_game_${resetKey}`}
+						onOverridesSaved={() => {
+							setRevision((r) => r + 1);
+							onBundleImported?.();
 						}}
 					/>
 				)}
