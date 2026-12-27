@@ -1,5 +1,5 @@
 {
-	"name": "Grandma House Repairman",
+	"name": "Repairman",
 	"description": "3D first-person apprentice electrician game where you wire Grandma's house with realistic AC circuit simulation before her 3 AM walkthrough.",
 	"requestFramePermissions": [],
 	"majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
