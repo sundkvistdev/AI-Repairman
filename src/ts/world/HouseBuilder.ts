@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ElectricalCatalog } from "../simulation/ElectricalCatalog";
 import { HouseLayout } from "../simulation/HouseLayout";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
@@ -177,7 +178,7 @@ export const HouseBuilder = {
 			root.add(skyboxHandle.mesh);
 		}
 
-		// 1. Deformable Terrains or Legacy Exterior Night Lawn & Porch Path
+		// 1. Deformable Terrains (real exterior ground lawns & gravel walkway live in geo.props)
 		if (geo.terrains && geo.terrains.length > 0) {
 			geo.terrains.forEach((terrain, idx) => {
 				const entry = TerrainVegetationBuilder.buildTerrainEntry(
@@ -192,39 +193,7 @@ export const HouseBuilder = {
 					surfaceMeshes.push(entry.mesh);
 				}
 			});
-		} else {
-			const lawnFront = new THREE.Mesh(new THREE.PlaneGeometry(60, 26), palette.nightLawn);
-			lawnFront.rotation.x = -Math.PI / 2;
-			lawnFront.position.set(0, -0.05, 16.0);
-			lawnFront.receiveShadow = true;
-			root.add(lawnFront);
-
-			const lawnWest = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
-			lawnWest.rotation.x = -Math.PI / 2;
-			lawnWest.position.set(-15.5, -0.05, -14.0);
-			lawnWest.receiveShadow = true;
-			root.add(lawnWest);
-
-			const lawnEast = new THREE.Mesh(new THREE.PlaneGeometry(22, 34), palette.nightLawn);
-			lawnEast.rotation.x = -Math.PI / 2;
-			lawnEast.position.set(15.5, -0.05, -14.0);
-			lawnEast.receiveShadow = true;
-			root.add(lawnEast);
-
-			const lawnBack = new THREE.Mesh(new THREE.PlaneGeometry(14, 20), palette.nightLawn);
-			lawnBack.rotation.x = -Math.PI / 2;
-			lawnBack.position.set(0, -0.05, -17.5);
-			lawnBack.receiveShadow = true;
-			root.add(lawnBack);
 		}
-
-		const stonePath = new THREE.Mesh(
-			new THREE.BoxGeometry(2.2, 0.04, 7.5),
-			new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.9 }),
-		);
-		stonePath.position.set(0, -0.02, 10.8);
-		stonePath.receiveShadow = true;
-		root.add(stonePath);
 
 		// 1b. Vegetation Clusters (Billboards & Preferred Crossed Planes)
 		(geo.vegetations ?? []).forEach((veg, idx) => {

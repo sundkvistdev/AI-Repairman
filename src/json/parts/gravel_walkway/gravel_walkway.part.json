@@ -1,0 +1,10 @@
+{
+	"id": "gravel_walkway",
+	"kind": "prop",
+	"name": "Gravel Walkway",
+	"codeName": "ENV-GRAVEL-PATH",
+	"description": "Scalable stone gravel walkway pad with collider and mountable top surface.",
+	"price": 18,
+	"category": "exterior",
+	"geometryFile": "gravel_walkway_geometry.json"
+}

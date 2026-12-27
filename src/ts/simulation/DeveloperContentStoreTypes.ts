@@ -23,6 +23,10 @@ export namespace DeveloperContentStoreTypes {
 		routines?: Record<string, RoutineSystemTypes.SubroutineDefinition>;
 		bakedObjs?: Record<string, string>;
 		assets?: AssetLibraryTypes.AssetBundleSection;
+		otherFiles?: Record<
+			string,
+			{ path: string; name: string; mimeType: string; dataB64: string; sizeBytes: number }
+		>;
 		virtualFs?: VirtualPackageFsTypes.SerializedVirtualPackageStore;
 		packageMeta?: RuntimeZipPackageTypes.ModPackageMetadata;
 		baseGameOverrides?: BaseGameOverridesTypes.BaseGameOverrideConfig;
@@ -38,5 +42,6 @@ export namespace DeveloperContentStoreTypes {
 		materialAssetCount?: number;
 		meshAssetCount?: number;
 		soundAssetCount?: number;
+		otherFileCount?: number;
 	}
 }

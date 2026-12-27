@@ -21,6 +21,7 @@ function createEmptyBundle(): DeveloperContentStoreTypes.StoredCustomBundle {
 		routines: {},
 		bakedObjs: {},
 		assets: AssetLibrary.createEmptyAssetSection(),
+		otherFiles: {},
 	};
 }
 
@@ -35,6 +36,7 @@ function normalizeBundle(
 		routines: raw?.routines ?? {},
 		bakedObjs: raw?.bakedObjs ?? {},
 		assets: AssetLibrary.normalizeAssetSection(raw?.assets),
+		otherFiles: raw?.otherFiles ?? {},
 		virtualFs: raw?.virtualFs,
 		packageMeta: raw?.packageMeta,
 		baseGameOverrides: raw?.baseGameOverrides
@@ -286,6 +288,28 @@ export const DeveloperContentStore = {
 		}
 	},
 
+	saveOtherFile(file: {
+		path: string;
+		name: string;
+		mimeType: string;
+		dataB64: string;
+		sizeBytes: number;
+	}): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.otherFiles) bundle.otherFiles = {};
+		const cleanPath = file.path.startsWith("Other/") ? file.path : `Other/${file.path.replace(/^\/+/, "")}`;
+		bundle.otherFiles[cleanPath] = { ...file, path: cleanPath };
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteOtherFile(path: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.otherFiles?.[path]) {
+			delete bundle.otherFiles[path];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
 	getSummary(): DeveloperContentStoreTypes.ExportSummary {
 		const b = DeveloperContentStore.loadBundle();
 		const assets = b.assets ?? AssetLibrary.createEmptyAssetSection();
@@ -299,6 +323,7 @@ export const DeveloperContentStore = {
 			materialAssetCount: Object.keys(assets.materials ?? {}).length,
 			meshAssetCount: Object.keys(assets.meshes ?? {}).length,
 			soundAssetCount: Object.keys(assets.sounds ?? {}).length,
+			otherFileCount: Object.keys(b.otherFiles ?? {}).length,
 		};
 	},
 

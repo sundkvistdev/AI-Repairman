@@ -130,6 +130,8 @@ function getInstructionByteLength(op: Opcode): number {
 		case Op.ROTATE_OBJ:
 		case Op.MOVE_OBJ:
 			return 10; // u8 + 4*u16 + u8
+		case Op.SET_COMP_PROP:
+			return 9; // u8 + 4*u16
 		default:
 			return 1; // zero-operand stack instructions
 	}
@@ -679,6 +681,19 @@ export class RoutineBytecode {
 					emit(st.line, Op.READ_SOLVER, [internConst(query), internConst(target)]);
 					break;
 				}
+				case "set_component_prop": {
+					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
+					const comp = String(parseLiteralToken(args[1] ?? '"Transform"').value);
+					const prop = String(parseLiteralToken(args[2] ?? '"visible"').value);
+					const val = parseLiteralToken(args[3] ?? "true").value;
+					emit(st.line, Op.SET_COMP_PROP, [
+						internConst(target),
+						internConst(comp),
+						internConst(prop),
+						internConst(val),
+					]);
+					break;
+				}
 				default:
 					errors.push({
 						line: st.line,
@@ -936,6 +951,14 @@ export class RoutineBytecode {
 					const q = fmtConst(readU16());
 					const t = fmtConst(readU16());
 					lines.push(`  ${addrStr}: READ_SOLVER  ${q} (${t})`);
+					break;
+				}
+				case Op.SET_COMP_PROP: {
+					const t = fmtConst(readU16());
+					const c = fmtConst(readU16());
+					const p = fmtConst(readU16());
+					const v = fmtConst(readU16());
+					lines.push(`  ${addrStr}: SET_COMP_PROP ${t}.${c}.${p} = ${v}`);
 					break;
 				}
 				default:
@@ -1217,6 +1240,14 @@ export class RoutineBytecode {
 						stack.push(val);
 						break;
 					}
+					case Op.SET_COMP_PROP: {
+						const target = String(readConst(readU16()));
+						const comp = String(readConst(readU16()));
+						const prop = String(readConst(readU16()));
+						const val = readConst(readU16());
+						host.setComponentProp?.(target, comp, prop, val);
+						break;
+					}
 					default:
 						return {
 							ok: false,
@@ -1311,6 +1342,12 @@ export class RoutineBytecode {
 						const k = fmtSignalKey(s.signal, s.scope ?? "local");
 						lines.push(`load_value ${fmtLiteral(s.value)}`);
 						lines.push(`save_value ${k}`);
+						break;
+					}
+					case "set_component_prop": {
+						lines.push(
+							`set_component_prop ${JSON.stringify(s.targetId)} ${JSON.stringify(s.component)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+						);
 						break;
 					}
 					case "play_sound":

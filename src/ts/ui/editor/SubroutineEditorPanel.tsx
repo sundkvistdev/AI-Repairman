@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { HouseLoader } from "../../simulation/HouseLoader";
 import { RoutineBytecode } from "../../simulation/RoutineBytecode";
@@ -7,6 +8,7 @@ import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { SoundEngine } from "../../audio/SoundEngine";
 import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
 import { ResizableSplitPane } from "./ResizableSplitPane";
 import { RoutineCodeEditor } from "./RoutineCodeEditor";
@@ -26,7 +28,10 @@ import {
 
 export interface SubroutineEditorPanelProps {
 	onRoutineSaved?: (routineId: string) => void;
+	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 }
 
 const STEP_CATEGORIES: Array<{
@@ -39,7 +44,7 @@ const STEP_CATEGORIES: Array<{
 	},
 	{
 		label: "Signals",
-		steps: ["set_signal", "toggle_signal", "math_op", "random", "read_solver"],
+		steps: ["set_signal", "toggle_signal", "set_component_prop", "math_op", "random", "read_solver"],
 	},
 	{
 		label: "Electrical",
@@ -97,6 +102,15 @@ function createDefaultStep(
 			return { type: "set_breaker", on: true };
 		case "set_subpart_signal":
 			return { type: "set_subpart_signal", targetId: defaultTarget, signal: "is_on", value: true, scope: "auto" };
+		case "set_component_prop":
+			return {
+				type: "set_component_prop",
+				targetId: defaultTarget,
+				component: "Light",
+				property: "intensity",
+				value: 2.5,
+				scope: "auto",
+			};
 		case "play_sound":
 			return { type: "play_sound", soundId: "switch_on" };
 		case "spawn_fx":
@@ -139,7 +153,10 @@ function createDefaultStep(
 
 export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	onRoutineSaved,
+	isActive = true,
 	history,
+	bridgeRef,
+	onStatusChange,
 }) => {
 	const [routines, setRoutines] = useState<RoutineSystemTypes.SubroutineDefinition[]>(() =>
 		new RoutineSystem().listRoutines(),
@@ -201,6 +218,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 
 	const [editorMode, setEditorMode] = useState<"visual" | "code" | "json">("visual");
 	const [jsonText, setJsonText] = useState("");
+	const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
 	const [statusMsg, setStatusMsg] = useState(
 		"Author part-local (@self) or global routines with Visual Steps, Code/Bytecode VM, and live sandbox runner.",
 	);
@@ -448,6 +466,8 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			setBreaker: (on) => logs.push(`set_breaker -> ${on}`),
 			setSubpartSignal: (targetId, signal, value) =>
 				logs.push(`set_subpart_signal -> ${targetId}.${signal} = ${JSON.stringify(value)}`),
+			setComponentProp: (targetId, component, property, value) =>
+				logs.push(`set_component_prop -> ${targetId}.${component}.${property} = ${JSON.stringify(value)}`),
 			playSound: (soundId) => logs.push(`play_sound -> ${soundId}`),
 			spawnFx: (fxKind, targetId, pos) =>
 				logs.push(`spawn_fx -> ${fxKind} target=${targetId ?? "pos:" + JSON.stringify(pos)}`),
@@ -912,6 +932,70 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					</div>
 				);
 
+			case "set_component_prop":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-5">
+						<div>
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
+								value={step.targetId}
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+							/>
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Component</span>
+							<ComboAutocomplete
+								value={step.component}
+								options={[
+									{ value: "Transform", label: "Transform", group: "Component" },
+									{ value: "Mesh", label: "Mesh", group: "Component" },
+									{ value: "Light", label: "Light", group: "Component" },
+									{ value: "Collider", label: "Collider", group: "Component" },
+									{ value: "Interactable", label: "Interactable", group: "Component" },
+									{ value: "Subpart", label: "Subpart", group: "Component" },
+									{ value: "Terrain", label: "Terrain", group: "Component" },
+									{ value: "Tree", label: "Tree", group: "Component" },
+									{ value: "Skybox", label: "Skybox", group: "Component" },
+								]}
+								onChange={(component) => updateStep(idx, { component })}
+								placeholder="Light"
+							/>
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Property</span>
+							<ComboAutocomplete
+								value={step.property}
+								options={[
+									{ value: "intensity", label: "intensity", group: "Light" },
+									{ value: "color", label: "color", group: "Light" },
+									{ value: "distance", label: "distance", group: "Light" },
+									{ value: "pos", label: "pos", group: "Transform" },
+									{ value: "rotDeg", label: "rotDeg", group: "Transform" },
+									{ value: "scale", label: "scale", group: "Transform" },
+									{ value: "visible", label: "visible", group: "General" },
+									{ value: "material", label: "material", group: "Mesh" },
+									{ value: "enabled", label: "enabled", group: "General" },
+									{ value: "label", label: "label", group: "Interactable" },
+									{ value: "routineId", label: "routineId", group: "Interactable" },
+								]}
+								onChange={(property) => updateStep(idx, { property })}
+								placeholder="intensity"
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">Value</span>
+							<input
+								type="text"
+								value={String(step.value)}
+								onChange={(e) => updateStep(idx, { value: parseSignalInput(e.target.value) })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						{renderScopeSelect(step.scope, (scope) => updateStep(idx, { scope }))}
+					</div>
+				);
+
 			case "play_sound":
 				return (
 					<div className="flex items-end gap-1">
@@ -1251,6 +1335,157 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				);
 		}
 	};
+
+	const statusInfo = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			selectionCount: selectedStepIdx !== null ? 1 : 0,
+			targetKind: selectedStepIdx !== null ? `Step #${selectedStepIdx + 1}` : `Routine(${editorMode})`,
+			categoryPath: `Routines/${draft.id}`,
+			itemId: draft.id,
+			progressText: statusMsg,
+		}),
+		[selectedStepIdx, editorMode, draft.id, statusMsg],
+	);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(statusInfo);
+	}, [isActive, statusInfo]);
+
+	const handleSaveRef = useRef(handleSave);
+	handleSaveRef.current = handleSave;
+	const handleNewRoutineRef = useRef(handleNewRoutine);
+	handleNewRoutineRef.current = handleNewRoutine;
+	const selectedStepIdxRef = useRef(selectedStepIdx);
+	selectedStepIdxRef.current = selectedStepIdx;
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: () => {
+				handleNewRoutineRef.current();
+			},
+			openItem: (itemId) => {
+				const found = new RoutineSystem().listRoutines().find((r) => r.id === itemId);
+				if (found) {
+					setDraft(structuredClone(found));
+					setJsonText(JSON.stringify(found, null, "\t"));
+					setSelectedStepIdx(null);
+					setStatusMsg(`Loaded routine "${found.id}".`);
+				}
+			},
+			save: () => {
+				handleSaveRef.current();
+				return {
+					ok: true,
+					savedId: draftRef.current.id,
+					message: `Saved Routines/${draftRef.current.id}`,
+				};
+			},
+			saveAsPath: (categoryPath, name) => {
+				const val = ContentPackageSystem.validateSaveCategoryPath("Routines", categoryPath);
+				if (!val.ok) return { ok: false, error: val.error };
+				const leafRaw = val.normalizedPath.replace(/^Routines\//i, "").replace(/\.(json|ghs)$/i, "");
+				const cleanId = leafRaw.replace(/[^a-zA-Z0-9_-]+/g, "_") || `routine_${Date.now().toString(36).slice(-4)}`;
+				const finalized: RoutineSystemTypes.SubroutineDefinition = {
+					...structuredClone(draftRef.current),
+					id: cleanId,
+					name: name?.trim() || draftRef.current.name || cleanId,
+					isCustom: true,
+				};
+				DeveloperContentStore.saveCustomRoutine(finalized);
+				refreshRoutines(cleanId);
+				onRoutineSaved?.(cleanId);
+				setStatusMsg(`Saved As ${val.normalizedPath} (${cleanId}).`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () =>
+				editorMode === "code"
+					? {
+							defaultFilename: `${draftRef.current.id || "routine"}.ghs`,
+							content: draftRef.current.sourceCode ?? "",
+							mimeType: "text/plain",
+						}
+					: {
+							defaultFilename: `${draftRef.current.id || "routine"}.json`,
+							content: JSON.stringify(draftRef.current, null, "\t"),
+							mimeType: "application/json",
+						},
+			hasSelection: () => selectedStepIdxRef.current !== null && Boolean(draftRef.current.steps[selectedStepIdxRef.current]),
+			getSelectionLabel: () => {
+				const i = selectedStepIdxRef.current;
+				if (i === null || !draftRef.current.steps[i]) return "Step";
+				return `Step #${i + 1} (${draftRef.current.steps[i].type})`;
+			},
+			copySelection: () => {
+				const i = selectedStepIdxRef.current;
+				const step = i !== null ? draftRef.current.steps[i] : undefined;
+				if (!step) return null;
+				return {
+					kind: "routine_steps",
+					payload: [structuredClone(step)],
+					label: `Step #${i! + 1} (${step.type})`,
+				};
+			},
+			cutSelection: () => {
+				const i = selectedStepIdxRef.current;
+				const step = i !== null ? draftRef.current.steps[i] : undefined;
+				if (i === null || !step) return null;
+				const clip: StudioBridgeTypes.StudioClipboardItem = {
+					kind: "routine_steps",
+					payload: [structuredClone(step)],
+					label: `Step #${i + 1} (${step.type})`,
+				};
+				removeStep(i);
+				setSelectedStepIdx(null);
+				return clip;
+			},
+			pasteClipboard: (clip) => {
+				if (!clip || clip.kind !== "routine_steps" || !Array.isArray(clip.payload) || clip.payload.length === 0) {
+					return false;
+				}
+				const stepsToAdd = clip.payload as RoutineSystemTypes.RoutineStep[];
+				applyDraftChange("Paste routine step(s)", (prev) => ({
+					...prev,
+					steps: [...prev.steps, ...stepsToAdd.map((s) => structuredClone(s))],
+				}));
+				return true;
+			},
+			duplicateSelection: () => {
+				const i = selectedStepIdxRef.current;
+				const step = i !== null ? draftRef.current.steps[i] : undefined;
+				if (i === null || !step) return;
+				applyDraftChange(`Duplicate step #${i + 1}`, (prev) => {
+					const nextSteps = [...prev.steps];
+					nextSteps.splice(i + 1, 0, structuredClone(step));
+					return { ...prev, steps: nextSteps };
+				});
+				setSelectedStepIdx(i + 1);
+			},
+			deleteSelection: () => {
+				const i = selectedStepIdxRef.current;
+				if (i === null || !draftRef.current.steps[i]) return;
+				removeStep(i);
+				setSelectedStepIdx(null);
+			},
+			getViewOptions: () => [
+				{ id: "mode_visual", label: "Mode: Visual Steps", checked: editorMode === "visual" },
+				{ id: "mode_code", label: "Mode: Code / VM Bytecode", checked: editorMode === "code" },
+				{ id: "mode_json", label: "Mode: Raw JSON", checked: editorMode === "json" },
+			],
+			toggleViewOption: (optId) => {
+				if (optId === "mode_visual") setEditorMode("visual");
+				else if (optId === "mode_code") setEditorMode("code");
+				else if (optId === "mode_json") {
+					setJsonText(JSON.stringify(draftRef.current, null, "\t"));
+					setEditorMode("json");
+				}
+			},
+			getStatus: () => statusInfo,
+		};
+	}, [bridgeRef, editorMode, statusInfo, onRoutineSaved]);
 
 	return (
 		<ResizableSplitPane
@@ -1593,7 +1828,12 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 							{draft.steps.map((step, idx) => (
 								<div
 									key={idx}
-									className="rounded-none border border-stone-700 bg-stone-900/75 p-1 text-[10px]"
+									onClick={() => setSelectedStepIdx(idx)}
+									className={`rounded-none border p-1 text-[10px] ${
+										selectedStepIdx === idx
+											? "border-amber-400 bg-stone-900/95"
+											: "border-stone-700 bg-stone-900/75"
+									}`}
 								>
 									<div className="mb-1 flex items-center justify-between gap-1">
 										<div className="flex items-center gap-1">

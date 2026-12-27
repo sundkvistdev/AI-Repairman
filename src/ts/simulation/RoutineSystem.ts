@@ -158,6 +158,37 @@ export class RoutineSystem {
 		return { cleanKey: clean, signalName: clean };
 	}
 
+	public static parseComponentSignalPath(rawKey: string): {
+		component: string;
+		property: string;
+	} | null {
+		let clean = rawKey.trim();
+		if (clean.startsWith("@self.")) clean = clean.slice(6);
+		else if (clean.startsWith("self.")) clean = clean.slice(5);
+		else if (clean.startsWith("@part.")) clean = clean.slice(6);
+		else if (clean.startsWith("@fixture.")) clean = clean.slice(9);
+		const parts = clean.split(".");
+		if (parts.length !== 2) return null;
+		const [component, property] = parts;
+		const knownComponents = new Set([
+			"Transform",
+			"Mesh",
+			"Light",
+			"Collider",
+			"Interactable",
+			"MountSurface",
+			"Part",
+			"Subpart",
+			"Terrain",
+			"Tree",
+			"Skybox",
+		]);
+		if (knownComponents.has(component) && property.length > 0) {
+			return { component, property };
+		}
+		return null;
+	}
+
 	public setHandlers(handlers: RoutineSystemTypes.RoutineExecutionHandlers): void {
 		this.handlers = handlers;
 	}
@@ -547,6 +578,16 @@ export class RoutineSystem {
 							? { ...(context ?? {}), subpartPath: parsed.subpartPath, subpartId: parsed.subpartPath }
 							: context;
 						this.handlers.setSubpartSignal?.(targetId, parsed.cleanKey, val, stepCtx);
+						const compParsed = RoutineSystem.parseComponentSignalPath(key);
+						if (compParsed) {
+							this.handlers.setComponentProp?.(
+								targetId,
+								compParsed.component,
+								compParsed.property,
+								val,
+								context,
+							);
+						}
 					}
 				},
 				print: (text) => {
@@ -612,6 +653,18 @@ export class RoutineSystem {
 								context,
 							)
 						: 0;
+				},
+				setComponentProp: (rawTarget, component, property, value) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					this.writeScopedOrGlobalSignal(
+						`${component}.${property}`,
+						value,
+						"local",
+						contextMode,
+						scopeId,
+						context,
+					);
+					this.handlers.setComponentProp?.(resolved.targetId, component, property, value, context);
 				},
 			},
 			entrySubroutineName,
@@ -809,6 +862,37 @@ export class RoutineSystem {
 							  }
 							: context;
 					this.handlers.setSubpartSignal?.(resolved.targetId, normalizedSignal, step.value, subCtx);
+					const compParsed = RoutineSystem.parseComponentSignalPath(step.signal);
+					if (compParsed) {
+						this.handlers.setComponentProp?.(
+							resolved.targetId,
+							compParsed.component,
+							compParsed.property,
+							step.value,
+							context,
+						);
+					}
+					break;
+				}
+				case "set_component_prop": {
+					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
+					const propKey = `${step.component}.${step.property}`;
+					const effScope = step.scope ?? (resolved.isSelfPart && scopeId ? "local" : "auto");
+					this.writeScopedOrGlobalSignal(
+						propKey,
+						step.value,
+						effScope,
+						defaultContextMode,
+						scopeId,
+						context,
+					);
+					this.handlers.setComponentProp?.(
+						resolved.targetId,
+						step.component,
+						step.property,
+						step.value,
+						context,
+					);
 					break;
 				}
 				case "play_sound": {

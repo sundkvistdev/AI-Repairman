@@ -12,7 +12,7 @@ import { GrandmaPathfinder } from "../simulation/GrandmaPathfinder";
 import { GraphicsSettings } from "../simulation/GraphicsSettings";
 import { GraphicsSettingsTypes } from "../simulation/GraphicsSettingsTypes";
 import { HouseMaterials, HouseMaterialPalette } from "./HouseMaterials";
-import { HouseBuilder } from "./HouseBuilder";
+import { HouseBuilder, HouseBuildResult } from "./HouseBuilder";
 import { FixtureMeshes, FixtureVisualHandle, PropVisualHandle } from "./FixtureMeshes";
 import { GrandmaActor, GrandmaActorHandle } from "./GrandmaActor";
 import { SparkPool } from "./SparkPool";
@@ -22,6 +22,8 @@ import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
 import { LightingPhysics } from "./LightingPhysics";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { SkyboxRuntimeHandle, TerrainVegetationBuilder } from "./TerrainVegetationBuilder";
+import { AssetMaterialFactory } from "./AssetMaterialFactory";
+import { ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 export interface CrosshairTargetInfo {
 	label: string;
@@ -100,7 +102,10 @@ const _boxSize = new THREE.Vector3();
 function findInteractableMetaObject(obj: THREE.Object3D | null): THREE.Object3D | null {
 	let cur: THREE.Object3D | null = obj;
 	while (cur) {
-		if (cur.userData?.interactable) {
+		if (cur.userData?.interactable === false) {
+			return null;
+		}
+		if (cur.userData?.interactable === true) {
 			return cur;
 		}
 		cur = cur.parent;
@@ -197,6 +202,7 @@ export class HouseViewport {
 	private bloomPass: UnrealBloomPass | null = null;
 	private graphicsSettings: GraphicsSettingsTypes.GraphicsSettings;
 
+	private houseBuildResult: HouseBuildResult;
 	private houseRoot: THREE.Group;
 	private surfaceMeshes: THREE.Mesh[];
 	private interactableHouseMeshes: THREE.Object3D[];
@@ -218,7 +224,15 @@ export class HouseViewport {
 	private readonly fixtureGroup = new THREE.Group();
 	private readonly cableGroup = new THREE.Group();
 	private readonly cableHitGroup = new THREE.Group();
-	private readonly cableVisuals = new Map<string, { mat: THREE.MeshStandardMaterial; baseColor: number }>();
+	private readonly cableVisuals = new Map<string, { mesh: THREE.Mesh; baseMat: THREE.MeshStandardMaterial }>();
+	private readonly cableHoverMat = new THREE.MeshStandardMaterial({
+		color: 0x38bdf8,
+		emissive: 0x38bdf8,
+		emissiveIntensity: 0.95,
+		roughness: 0.48,
+		metalness: 0.14,
+	});
+	private readonly cableHitMat = new THREE.MeshBasicMaterial({ visible: false });
 	private readonly cableHitboxes: THREE.Mesh[] = [];
 	private readonly fixtureHandles = new Map<string, FixtureVisualHandle>();
 	private readonly grandmaHandle: GrandmaActorHandle;
@@ -263,6 +277,7 @@ export class HouseViewport {
 	private lastActiveHouseId = HouseLayout.getActiveHouseId();
 	private highlightedCableId: string | null = null;
 	private highlightedFixtureId: string | null = null;
+	private highlightedFixtureSubObject: THREE.Object3D | null = null;
 
 	// Grandma A* tour state
 	private grandmaSegments: GrandmaSegment[] = [];
@@ -373,6 +388,7 @@ export class HouseViewport {
 		this.camera.add(this.headlamp.target);
 
 		const builtHouse = HouseBuilder.build(this.palette, undefined, true);
+		this.houseBuildResult = builtHouse;
 		this.houseRoot = builtHouse.root;
 		this.surfaceMeshes = builtHouse.surfaceMeshes;
 		this.interactableHouseMeshes = builtHouse.interactableHouseMeshes;
@@ -566,15 +582,12 @@ export class HouseViewport {
 	}
 
 	public reloadHouseBundle(): void {
-		if (this.houseRoot) {
-			this.scene.remove(this.houseRoot);
-			this.houseRoot.traverse((obj) => {
-				if ((obj as THREE.Mesh).geometry) {
-					(obj as THREE.Mesh).geometry.dispose();
-				}
-			});
+		if (this.houseBuildResult) {
+			this.scene.remove(this.houseBuildResult.root);
+			this.houseBuildResult.dispose();
 		}
 		const builtHouse = HouseBuilder.build(this.palette, undefined, true);
+		this.houseBuildResult = builtHouse;
 		this.houseRoot = builtHouse.root;
 		this.surfaceMeshes = builtHouse.surfaceMeshes;
 		this.interactableHouseMeshes = builtHouse.interactableHouseMeshes;
@@ -605,7 +618,12 @@ export class HouseViewport {
 	}
 
 	public syncExternalState(next: ViewportExternalState): void {
+		const wasPausedForOverlay = this.externalState.overlayOpen;
 		this.externalState = next;
+		if (wasPausedForOverlay && !next.overlayOpen && this.frameId === 0 && !this.disposed) {
+			this.lastTimeMs = performance.now();
+			this.scheduleNextFrame();
+		}
 		if (next.routineSignals) {
 			this.routineSignals = { ...next.routineSignals };
 			this.frontDoorOpen = Boolean(next.routineSignals.front_door_open);
@@ -903,11 +921,14 @@ export class HouseViewport {
 	}
 
 	private rebuildFixtures(): void {
-		while (this.fixtureGroup.children.length > 0) {
-			this.fixtureGroup.remove(this.fixtureGroup.children[0]);
+		for (const handle of this.fixtureHandles.values()) {
+			this.fixtureGroup.remove(handle.group);
+			handle.dispose();
 		}
+		ThreeResourceDisposer.clearGroupWithDispose(this.fixtureGroup);
 		this.fixtureHandles.clear();
 		this.highlightedFixtureId = null;
+		this.highlightedFixtureSubObject = null;
 
 		for (const ring of this.slotRings.values()) {
 			ring.visible = true;
@@ -926,26 +947,11 @@ export class HouseViewport {
 	}
 
 	private rebuildCables(): void {
-		while (this.cableGroup.children.length > 0) {
-			const child = this.cableGroup.children[0] as THREE.Mesh;
-			child.geometry?.dispose();
-			if (Array.isArray(child.material)) {
-				child.material.forEach((m) => m.dispose());
-			} else {
-				child.material?.dispose();
-			}
-			this.cableGroup.remove(child);
-		}
-		while (this.cableHitGroup.children.length > 0) {
-			const child = this.cableHitGroup.children[0] as THREE.Mesh;
-			child.geometry?.dispose();
-			this.cableHitGroup.remove(child);
-		}
+		ThreeResourceDisposer.clearGroupWithDispose(this.cableGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(this.cableHitGroup);
 		this.cableVisuals.clear();
 		this.cableHitboxes.length = 0;
 		this.highlightedCableId = null;
-
-		const hitMat = new THREE.MeshBasicMaterial({ visible: false });
 
 		for (const cable of this.externalState.cables) {
 			if (cable.points.length < 2) continue;
@@ -955,28 +961,19 @@ export class HouseViewport {
 
 			const tubularSegments = Math.max(8, path.curves.length * 10);
 			const tubeGeo = new THREE.TubeGeometry(path, tubularSegments, 0.015, 7, false);
-			const baseColor = cable.melted
-				? 0x1a1515
-				: cable.spec.material === "copper"
-					? 0x3b424d
-					: cable.spec.material === "aluminum"
-						? 0x626b78
-						: 0x7a6e56;
-			const tubeMat = new THREE.MeshStandardMaterial({
-				color: baseColor,
-				roughness: 0.58,
-				metalness: 0.16,
-				emissive: 0x000000,
-				emissiveIntensity: 0,
-			});
-			const mesh = new THREE.Mesh(tubeGeo, tubeMat);
+			const baseMat = AssetMaterialFactory.resolveCableMaterial(
+				cable.spec.material,
+				cable.melted,
+				this.palette,
+			);
+			const mesh = new THREE.Mesh(tubeGeo, baseMat);
 			mesh.castShadow = true;
 			mesh.receiveShadow = true;
 			this.cableGroup.add(mesh);
-			this.cableVisuals.set(cable.id, { mat: tubeMat, baseColor });
+			this.cableVisuals.set(cable.id, { mesh, baseMat });
 
 			const hitGeo = new THREE.TubeGeometry(path, Math.max(6, path.curves.length * 6), 0.045, 6, false);
-			const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+			const hitMesh = new THREE.Mesh(hitGeo, this.cableHitMat);
 			hitMesh.userData.cableId = cable.id;
 			hitMesh.layers.set(1);
 			this.cableHitGroup.add(hitMesh);
@@ -989,38 +986,44 @@ export class HouseViewport {
 		if (this.highlightedCableId) {
 			const prev = this.cableVisuals.get(this.highlightedCableId);
 			if (prev) {
-				prev.mat.emissive.setHex(0x000000);
-				prev.mat.emissiveIntensity = 0;
+				prev.mesh.material = prev.baseMat;
 			}
 		}
 		this.highlightedCableId = cableId;
 		if (cableId) {
 			const next = this.cableVisuals.get(cableId);
 			if (next) {
-				next.mat.emissive.setHex(this.externalState.tool === "tagger" ? 0xfacc15 : 0x38bdf8);
-				next.mat.emissiveIntensity = 0.95;
+				const accentHex = this.externalState.tool === "tagger" ? 0xfacc15 : 0x38bdf8;
+				this.cableHoverMat.color.setHex(accentHex);
+				this.cableHoverMat.emissive.setHex(accentHex);
+				next.mesh.material = this.cableHoverMat;
 			}
 		}
 	}
 
-	private setHighlightedFixture(fixtureId: string | null): void {
-		if (this.highlightedFixtureId === fixtureId) return;
-		if (this.highlightedFixtureId) {
+	private setHighlightedFixture(
+		fixtureId: string | null,
+		subObject: THREE.Object3D | null = null,
+	): void {
+		if (this.highlightedFixtureId === fixtureId && this.highlightedFixtureSubObject === subObject) return;
+		if (this.highlightedFixtureId && this.highlightedFixtureId !== fixtureId) {
 			const prevHandle = this.fixtureHandles.get(this.highlightedFixtureId);
 			if (prevHandle) {
 				FixtureMeshes.setFixtureHovered(prevHandle, false);
 			}
 		}
 		this.highlightedFixtureId = fixtureId;
+		this.highlightedFixtureSubObject = subObject;
 		if (fixtureId) {
 			const nextHandle = this.fixtureHandles.get(fixtureId);
 			if (nextHandle) {
-				const customOutline = nextHandle.hitboxMesh.userData.outlineColor;
+				const customOutline =
+					subObject?.userData?.outlineColor ?? nextHandle.hitboxMesh.userData.outlineColor;
 				const accent =
 					typeof customOutline === "string" && customOutline.startsWith("#")
 						? new THREE.Color(customOutline).getHex()
 						: 0xffffff;
-				FixtureMeshes.setFixtureHovered(nextHandle, true, accent);
+				FixtureMeshes.setFixtureHovered(nextHandle, true, accent, subObject);
 			}
 		}
 	}
@@ -1212,6 +1215,95 @@ export class HouseViewport {
 		}
 	}
 
+	public setTargetComponentProp(
+		targetId: string,
+		component: string,
+		property: string,
+		value: number | boolean | string,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): boolean {
+		const ownerId = context?.partInstanceId ?? context?.fixtureId;
+		const resolvedTarget =
+			targetId === "@self" || targetId === "@part" || targetId === "@fixture"
+				? ownerId ?? targetId
+				: targetId;
+
+		const matches = this.findScopedTargetObjects(resolvedTarget, context);
+		const propMatch = this.propHandles.find((p) => p.propId === resolvedTarget);
+		if (propMatch && !matches.includes(propMatch.group)) {
+			matches.push(propMatch.group);
+		}
+		const fixMatch = this.fixtureHandles.get(resolvedTarget);
+		if (fixMatch && !matches.includes(fixMatch.group)) {
+			matches.push(fixMatch.group);
+		}
+
+		for (const obj of matches) {
+			if (component === "Transform") {
+				const num = Number(value);
+				if (property === "posX" && Number.isFinite(num)) obj.position.x = num;
+				else if (property === "posY" && Number.isFinite(num)) obj.position.y = num;
+				else if (property === "posZ" && Number.isFinite(num)) obj.position.z = num;
+				else if (property === "rotX" && Number.isFinite(num)) obj.rotation.x = RotationDegreesUtils.degToRad(num);
+				else if (property === "rotY" && Number.isFinite(num)) obj.rotation.y = RotationDegreesUtils.degToRad(num);
+				else if (property === "rotZ" && Number.isFinite(num)) obj.rotation.z = RotationDegreesUtils.degToRad(num);
+				else if (property === "scaleX" && Number.isFinite(num)) obj.scale.x = Math.max(0.01, num);
+				else if (property === "scaleY" && Number.isFinite(num)) obj.scale.y = Math.max(0.01, num);
+				else if (property === "scaleZ" && Number.isFinite(num)) obj.scale.z = Math.max(0.01, num);
+			} else if (component === "Mesh") {
+				if (property === "visible") {
+					obj.visible = Boolean(value);
+				} else if (property === "castShadow") {
+					const cs = Boolean(value);
+					obj.traverse((child) => {
+						if ((child as THREE.Mesh).isMesh) {
+							child.castShadow = cs;
+						}
+					});
+				}
+			} else if (component === "Light") {
+				obj.traverse((child) => {
+					const light = child as THREE.Light & { distance?: number };
+					if (light.isLight) {
+						if (property === "enabled") {
+							light.visible = Boolean(value);
+						} else if (property === "intensity") {
+							const inten = Number(value);
+							if (Number.isFinite(inten)) light.intensity = inten;
+						} else if (property === "color") {
+							light.color.set(String(value));
+						} else if (property === "distance" && typeof light.distance === "number") {
+							const dist = Number(value);
+							if (Number.isFinite(dist)) light.distance = dist;
+						}
+					}
+				});
+			} else if (component === "Interactable") {
+				if (property === "enabled") obj.userData.interactable = Boolean(value);
+				else if (property === "label") obj.userData.interactLabel = String(value);
+				else if (property === "outlineColor") obj.userData.outlineColor = String(value);
+				else if (property === "routineId") obj.userData.routineId = String(value);
+			} else if (component === "Collider") {
+				if (property === "enabled") obj.userData.colliderEnabled = Boolean(value);
+			}
+		}
+
+		if (propMatch && component === "Light") {
+			for (const sh of propMatch.subpartHandles) {
+				if (sh.kind === "light_source") {
+					if (property === "enabled") sh.light.visible = Boolean(value);
+					else if (property === "intensity") sh.light.intensity = Number(value) || 0;
+					else if (property === "color") sh.light.color.set(String(value));
+					else if (property === "distance" && "distance" in sh.light) {
+						(sh.light as THREE.PointLight | THREE.SpotLight).distance = Number(value) || 8;
+					}
+				}
+			}
+		}
+
+		return matches.length > 0;
+	}
+
 	private handleResize(): void {
 		if (this.disposed) return;
 		const w = this.container.clientWidth || window.innerWidth;
@@ -1377,6 +1469,7 @@ export class HouseViewport {
 
 	private performCrosshairRaycast(): {
 		fixtureId: string | null;
+		fixtureSubObject: THREE.Object3D | null;
 		cableId: string | null;
 		grandmaHovered: boolean;
 		houseInteractTarget: {
@@ -1405,6 +1498,14 @@ export class HouseViewport {
 
 		this.raycaster.layers.set(0);
 		const hitSurface = this.raycaster.intersectObjects(this.surfaceMeshes, false);
+		const fixtureSubTargets: THREE.Object3D[] = [];
+		for (const h of this.fixtureHandles.values()) {
+			for (const sub of h.interactableSubMeshes) {
+				fixtureSubTargets.push(sub);
+			}
+		}
+		const hitFixtureSub =
+			fixtureSubTargets.length > 0 ? this.raycaster.intersectObjects(fixtureSubTargets, false) : [];
 		const hitHouseInteract =
 			this.interactableHouseMeshes.length > 0
 				? this.raycaster.intersectObjects(this.interactableHouseMeshes, true)
@@ -1413,6 +1514,7 @@ export class HouseViewport {
 		const nearestSurfaceDist = hitSurface.length > 0 ? hitSurface[0].distance : Infinity;
 
 		let fixtureId: string | null = null;
+		let fixtureSubObject: THREE.Object3D | null = null;
 		let cableId: string | null = null;
 		let grandmaHovered = false;
 		let bestInteractDist = Infinity;
@@ -1437,7 +1539,23 @@ export class HouseViewport {
 				if (ud.grandmaInteract) {
 					grandmaHovered = true;
 				} else if (ud.fixtureId) {
-					fixtureId = String(ud.fixtureId);
+					const hitFxId = String(ud.fixtureId);
+					const subMatch = hitFixtureSub.find(
+						(sh) => sh.object.userData.fixtureId === hitFxId && sh.distance <= nearestSurfaceDist + 0.18,
+					);
+					if (subMatch) {
+						fixtureId = hitFxId;
+						fixtureSubObject = subMatch.object;
+					} else if (this.externalState.tool !== "hand" || !ud.hasSubInteractables) {
+						fixtureId = hitFxId;
+					} else {
+						const fx = this.externalState.fixtures.find((f) => f.id === hitFxId);
+						if (fx?.coverRemoved) {
+							fixtureId = hitFxId;
+						} else {
+							bestInteractDist = Infinity;
+						}
+					}
 				}
 			} else if (cableHit && cableHit.distance <= nearestSurfaceDist + 0.16) {
 				cableId = String(cableHit.object.userData.cableId);
@@ -1454,18 +1572,20 @@ export class HouseViewport {
 			context?: RoutineSystemTypes.RoutineExecutionContext;
 		} | null = null;
 		if (!fixtureId && !cableId && !grandmaHovered && hitHouseInteract.length > 0) {
-			const hi = hitHouseInteract[0];
-			const metaObj = findInteractableMetaObject(hi.object);
-			if (metaObj && hi.distance <= nearestSurfaceDist + 0.04 && hi.distance < bestInteractDist) {
-				const context = extractRoutineExecutionContext(hi.object, metaObj);
-				houseInteractTarget = {
-					object: metaObj,
-					label: String(metaObj.userData.interactLabel ?? ""),
-					outlineColor: String(metaObj.userData.outlineColor ?? "#ffffff"),
-					routineId: typeof metaObj.userData.routineId === "string" ? metaObj.userData.routineId : undefined,
-					targetId: context.partInstanceId,
-					context,
-				};
+			for (const hi of hitHouseInteract) {
+				const metaObj = findInteractableMetaObject(hi.object);
+				if (metaObj && hi.distance <= nearestSurfaceDist + 0.04 && hi.distance < bestInteractDist) {
+					const context = extractRoutineExecutionContext(hi.object, metaObj);
+					houseInteractTarget = {
+						object: metaObj,
+						label: String(metaObj.userData.interactLabel ?? ""),
+						outlineColor: String(metaObj.userData.outlineColor ?? "#ffffff"),
+						routineId: typeof metaObj.userData.routineId === "string" ? metaObj.userData.routineId : undefined,
+						targetId: context.partInstanceId,
+						context,
+					};
+					break;
+				}
 			}
 		}
 
@@ -1493,7 +1613,7 @@ export class HouseViewport {
 			surfaceHit = { point: finalPt, normal: finalNorm, slotId: matchedSlotId };
 		}
 
-		return { fixtureId, cableId, grandmaHovered, houseInteractTarget, surfaceHit };
+		return { fixtureId, fixtureSubObject, cableId, grandmaHovered, houseInteractTarget, surfaceHit };
 	}
 
 	private computeSnappedWallCableTarget(
@@ -1657,7 +1777,7 @@ export class HouseViewport {
 		const selItem = this.externalState.selectedInventoryItem;
 
 		this.setHighlightedCable(hit.cableId);
-		this.setHighlightedFixture(hit.fixtureId);
+		this.setHighlightedFixture(hit.fixtureId, hit.fixtureSubObject);
 
 		if (hit.houseInteractTarget) {
 			_box3.setFromObject(hit.houseInteractTarget.object);
@@ -2141,6 +2261,10 @@ export class HouseViewport {
 
 	private tick = (): void => {
 		if (this.disposed) return;
+		if (this.externalState.overlayOpen) {
+			this.frameId = 0;
+			return;
+		}
 
 		const nowMs = performance.now();
 		const dt = Math.min((nowMs - this.lastTimeMs) / 1000, 0.05);
@@ -2192,9 +2316,11 @@ export class HouseViewport {
 	}
 
 	public dispose(): void {
+		if (this.disposed) return;
 		this.disposed = true;
 		cancelAnimationFrame(this.frameId);
 		clearTimeout(this.frameId);
+		this.frameId = 0;
 		this.resizeObserver.disconnect();
 		window.removeEventListener("keydown", this.onKeyDown);
 		window.removeEventListener("keyup", this.onKeyUp);
@@ -2206,7 +2332,50 @@ export class HouseViewport {
 		window.removeEventListener("mousemove", this.onMouseMove);
 		window.removeEventListener("mouseup", this.onMouseUp);
 		dom.removeEventListener("contextmenu", this.onContextMenu);
+
+		if (this.houseBuildResult) {
+			this.scene.remove(this.houseBuildResult.root);
+			this.houseBuildResult.dispose();
+		}
+		for (const handle of this.fixtureHandles.values()) {
+			handle.dispose();
+		}
+		this.fixtureHandles.clear();
+		ThreeResourceDisposer.clearGroupWithDispose(this.fixtureGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(this.cableGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(this.cableHitGroup);
+		this.cableVisuals.clear();
+		this.cableHitboxes.length = 0;
+		this.cableHoverMat.dispose();
+		this.cableHitMat.dispose();
+
+		GrandmaActor.dispose(this.grandmaHandle);
 		this.sparkPool.dispose();
+
+		ThreeResourceDisposer.disposeObject3D(this.houseHoverOutline, true);
+		ThreeResourceDisposer.disposeObject3D(this.hologramMesh, true);
+		ThreeResourceDisposer.disposeObject3D(this.hologramWireGroup, true);
+		this.hologramWireMat.dispose();
+
+		this.skyKeyLight.shadow.map?.dispose();
+		this.skyKeyLight.shadow.map = null;
+		this.skyKeyLight.dispose?.();
+		this.hemiLight.dispose?.();
+		this.headlamp.dispose?.();
+		for (const bLight of this.indirectBounceLights) {
+			bLight.dispose?.();
+		}
+		this.indirectBounceLights.length = 0;
+
+		if (this.scene.environment) {
+			this.scene.environment.dispose();
+			this.scene.environment = null;
+		}
+		this.bloomPass?.dispose?.();
+		this.bloomPass = null;
+		this.composer?.dispose();
+		this.composer = null;
+
 		for (const d of this.palette.disposables) {
 			d.dispose();
 		}

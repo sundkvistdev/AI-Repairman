@@ -129,6 +129,15 @@ export namespace RoutineSystemTypes {
 		scope?: RoutineSignalScope;
 	}
 
+	export interface SetComponentPropStep {
+		type: "set_component_prop";
+		targetId: string;
+		component: string;
+		property: string;
+		value: RoutineSignalValue;
+		scope?: RoutineSignalScope;
+	}
+
 	export interface PlaySoundStep {
 		type: "play_sound";
 		soundId: string;
@@ -217,6 +226,7 @@ export namespace RoutineSystemTypes {
 		| ToggleFixtureSwitchStep
 		| SetBreakerStep
 		| SetSubpartSignalStep
+		| SetComponentPropStep
 		| PlaySoundStep
 		| SpawnFxStep
 		| SetTimeOfDayStep
@@ -296,6 +306,13 @@ export namespace RoutineSystemTypes {
 		setSubpartSignal?: (
 			targetId: string,
 			signal: string,
+			value: RoutineSignalValue,
+			context?: RoutineExecutionContext,
+		) => void;
+		setComponentProp?: (
+			targetId: string,
+			component: string,
+			property: string,
 			value: RoutineSignalValue,
 			context?: RoutineExecutionContext,
 		) => void;

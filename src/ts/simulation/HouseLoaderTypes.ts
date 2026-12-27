@@ -141,6 +141,7 @@ export namespace HouseLoaderTypes {
 		rotY?: number;
 		rot?: [number, number, number];
 		rotDeg?: [number, number, number];
+		scale?: [number, number, number];
 		material: string;
 		castShadow?: boolean;
 		mount?: boolean;
@@ -158,6 +159,7 @@ export namespace HouseLoaderTypes {
 		rotY: number;
 		rot?: [number, number, number];
 		rotDeg?: [number, number, number];
+		scale?: [number, number, number];
 		width?: number;
 		height?: number;
 		interactable?: InteractableComponentDef;
@@ -203,6 +205,7 @@ export namespace HouseLoaderTypes {
 		scale?: [number, number, number];
 		colliderEnabled?: boolean;
 		castShadow?: boolean;
+		mount?: boolean;
 		interactable?: InteractableComponentDef;
 		routineId?: string;
 		/** Optional default signal key/value overrides for subpart lighting/indicators */
@@ -221,6 +224,7 @@ export namespace HouseLoaderTypes {
 			width: number;
 			height: number;
 			thickness: number;
+			collider?: ElementColliderComponentDef;
 			interactable?: InteractableComponentDef;
 			routineId?: string;
 		};

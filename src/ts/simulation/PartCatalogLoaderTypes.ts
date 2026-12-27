@@ -177,6 +177,7 @@ export namespace PartCatalogLoaderTypes {
 		socketZ?: number;
 		bulbOffsetZ?: number;
 		lightOffsetZ?: number;
+		mount?: boolean;
 		colliders?: PartColliderComponentDef[];
 		elements: PartGeometryElement[];
 		subparts?: PartSubpartNode[];

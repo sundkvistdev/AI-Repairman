@@ -1,4 +1,6 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContentManifestTypes } from "../../../ghr/content/ContentManifestTypes";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
 import { AssetLibrary } from "../../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../../assets/AssetLibraryTypes";
 import { MediaCompression } from "../../assets/MediaCompression";
@@ -7,6 +9,7 @@ import { SoundEngine } from "../../audio/SoundEngine";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
 import { EditorSettings } from "../../editor/EditorSettings";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
 import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { MeshModelerTypes } from "../../modeling/MeshModelerTypes";
 import { ObjCodec } from "../../modeling/ObjCodec";
@@ -18,7 +21,10 @@ import { TexturePainterPanel } from "./TexturePainterPanel";
 import { Box, Brush, Download, Image, Layers, Music, Play, Plus, Save, Shrink, Trash2, Upload } from "lucide-react";
 
 export interface AssetLibraryPanelProps {
+	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 	onAssetsChanged?: () => void;
 }
 
@@ -46,7 +52,13 @@ function downloadTextFile(filename: string, content: string, mime = "application
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ history, onAssetsChanged }) => {
+export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({
+	isActive = true,
+	history,
+	bridgeRef,
+	onStatusChange,
+	onAssetsChanged,
+}) => {
 	const [subTab, setSubTab] = useState<AssetSubTab>("textures");
 	const [textureInspectorView, setTextureInspectorView] = useState<"studio" | "props">("studio");
 	const [revision, setRevision] = useState(0);
@@ -301,6 +313,286 @@ export const AssetLibraryPanel: React.FC<AssetLibraryPanelProps> = ({ history, o
 		}
 		soundEngineRef.current.playSoundById(id, 0.8, 0);
 	};
+
+	const activeCategoryFolder: ContentManifestTypes.PackageCategory =
+		subTab === "textures"
+			? "Textures"
+			: subTab === "materials"
+				? "Materials"
+				: subTab === "meshes"
+					? "Meshes"
+					: "Audio";
+
+	const activeAssetId =
+		subTab === "textures"
+			? texDraft.id
+			: subTab === "materials"
+				? matDraft.id
+				: subTab === "meshes"
+					? meshDraft.id
+					: soundDraft.id;
+
+	const statusInfo = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			selectionCount: 1,
+			targetKind: `Asset(${subTab})`,
+			categoryPath: `${activeCategoryFolder}/${activeAssetId}`,
+			itemId: activeAssetId,
+			progressText: statusMsg ?? "Ready",
+		}),
+		[subTab, activeCategoryFolder, activeAssetId, statusMsg],
+	);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(statusInfo);
+	}, [isActive, statusInfo]);
+
+	const texturesRef = useRef(textures);
+	texturesRef.current = textures;
+	const materialsRef = useRef(materials);
+	materialsRef.current = materials;
+	const meshesRef = useRef(meshes);
+	meshesRef.current = meshes;
+	const soundsRef = useRef(sounds);
+	soundsRef.current = sounds;
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: (kindArg) => {
+				const targetTab: AssetSubTab =
+					kindArg === "Textures" || kindArg === "textures"
+						? "textures"
+						: kindArg === "Materials" || kindArg === "materials"
+							? "materials"
+							: kindArg === "Meshes" || kindArg === "meshes"
+								? "meshes"
+								: kindArg === "Audio" || kindArg === "sounds"
+									? "sounds"
+									: subTab;
+				setSubTab(targetTab);
+				const uid = Date.now().toString(36).slice(-4);
+				if (targetTab === "materials") {
+					const fresh: AssetLibraryTypes.MaterialAssetDef = {
+						id: `mat_custom_${uid}`,
+						name: "New Material",
+						color: "#9aa4b2",
+						roughness: 0.7,
+						metalness: 0.1,
+						wrapMode: "tile_uniform",
+						tileScale: [2, 2],
+						uvOffset: [0, 0],
+						uvRotationDeg: 0,
+						alphaTest: 0,
+						transparent: false,
+						opacity: 1,
+						doubleSided: false,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomMaterial(fresh);
+					setSelectedMatId(fresh.id);
+					setMatDraft(structuredClone(fresh));
+					notifyChange(`Created material "${fresh.id}".`);
+				} else if (targetTab === "meshes") {
+					const cube = MeshModelerCore.createPrimitive({ kind: "box", size: [1, 1, 1] });
+					const fresh: AssetLibraryTypes.MeshAssetDef = {
+						id: `mesh_custom_${uid}`,
+						name: "New Mesh",
+						meshClass: "general",
+						editableMesh: cube,
+						objText: ObjCodec.serializeToObj(cube, `mesh_custom_${uid}`),
+						defaultMaterialId: "mat_brick_exterior",
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomMeshAsset(fresh);
+					setSelectedMeshId(fresh.id);
+					setMeshDraft(structuredClone(fresh));
+					notifyChange(`Created mesh "${fresh.id}".`);
+				} else if (targetTab === "textures") {
+					const fresh: AssetLibraryTypes.TextureAssetDef = {
+						...structuredClone(texturesRef.current[0] ?? AssetLibrary.getBuiltinTextures().tex_grass),
+						id: `tex_custom_${uid}`,
+						name: `Custom Texture ${uid}`,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomTexture(fresh);
+					setSelectedTexId(fresh.id);
+					setTexDraft(structuredClone(fresh));
+					notifyChange(`Created texture "${fresh.id}".`);
+				} else {
+					const fresh: AssetLibraryTypes.SoundAssetDef = {
+						...structuredClone(soundsRef.current[0] ?? AssetLibrary.getBuiltinSounds().switch_on),
+						id: `snd_custom_${uid}`,
+						name: `Custom Sound ${uid}`,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomSound(fresh);
+					setSelectedSoundId(fresh.id);
+					setSoundDraft(structuredClone(fresh));
+					notifyChange(`Created sound "${fresh.id}".`);
+				}
+			},
+			openItem: (itemId, subCategory) => {
+				if (subCategory === "Textures") {
+					setSubTab("textures");
+					const t = texturesRef.current.find((x) => x.id === itemId);
+					if (t) {
+						setSelectedTexId(t.id);
+						setTexDraft(structuredClone(t));
+					}
+				} else if (subCategory === "Materials") {
+					setSubTab("materials");
+					const m = materialsRef.current.find((x) => x.id === itemId);
+					if (m) {
+						setSelectedMatId(m.id);
+						setMatDraft(structuredClone(m));
+					}
+				} else if (subCategory === "Meshes") {
+					setSubTab("meshes");
+					const m = meshesRef.current.find((x) => x.id === itemId);
+					if (m) {
+						setSelectedMeshId(m.id);
+						setMeshDraft(structuredClone(m));
+					}
+				} else if (subCategory === "Audio") {
+					setSubTab("sounds");
+					const s = soundsRef.current.find((x) => x.id === itemId);
+					if (s) {
+						setSelectedSoundId(s.id);
+						setSoundDraft(structuredClone(s));
+					}
+				}
+			},
+			save: () => {
+				if (subTab === "textures") {
+					const saved = { ...structuredClone(texDraftRef.current), isCustom: true };
+					DeveloperContentStore.saveCustomTexture(saved);
+					notifyChange(`Saved Textures/${saved.id}`);
+					return { ok: true, savedId: saved.id, message: `Saved Textures/${saved.id}` };
+				}
+				if (subTab === "materials") {
+					const saved = { ...structuredClone(matDraftRef.current), isCustom: true };
+					DeveloperContentStore.saveCustomMaterial(saved);
+					notifyChange(`Saved Materials/${saved.id}`);
+					return { ok: true, savedId: saved.id, message: `Saved Materials/${saved.id}` };
+				}
+				if (subTab === "meshes") {
+					const saved = { ...structuredClone(meshDraftRef.current), isCustom: true };
+					DeveloperContentStore.saveCustomMeshAsset(saved);
+					notifyChange(`Saved Meshes/${saved.id}`);
+					return { ok: true, savedId: saved.id, message: `Saved Meshes/${saved.id}` };
+				}
+				const saved = { ...structuredClone(soundDraftRef.current), isCustom: true };
+				DeveloperContentStore.saveCustomSound(saved);
+				notifyChange(`Saved Audio/${saved.id}`);
+				return { ok: true, savedId: saved.id, message: `Saved Audio/${saved.id}` };
+			},
+			saveAsPath: (categoryPath, name) => {
+				const expected: ContentManifestTypes.PackageCategory =
+					subTab === "textures"
+						? "Textures"
+						: subTab === "materials"
+							? "Materials"
+							: subTab === "meshes"
+								? "Meshes"
+								: "Audio";
+				const val = ContentPackageSystem.validateSaveCategoryPath(expected, categoryPath);
+				if (!val.ok) return { ok: false, error: val.error };
+				const leafRaw = val.normalizedPath.replace(new RegExp(`^${expected}/`, "i"), "").replace(/\.[^.]+$/, "");
+				const cleanId = slugifyId(leafRaw, "asset");
+				if (subTab === "textures") {
+					const next = {
+						...structuredClone(texDraftRef.current),
+						id: cleanId,
+						name: name?.trim() || texDraftRef.current.name || cleanId,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomTexture(next);
+					setSelectedTexId(cleanId);
+					setTexDraft(structuredClone(next));
+				} else if (subTab === "materials") {
+					const next = {
+						...structuredClone(matDraftRef.current),
+						id: cleanId,
+						name: name?.trim() || matDraftRef.current.name || cleanId,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomMaterial(next);
+					setSelectedMatId(cleanId);
+					setMatDraft(structuredClone(next));
+				} else if (subTab === "meshes") {
+					const next = {
+						...structuredClone(meshDraftRef.current),
+						id: cleanId,
+						name: name?.trim() || meshDraftRef.current.name || cleanId,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomMeshAsset(next);
+					setSelectedMeshId(cleanId);
+					setMeshDraft(structuredClone(next));
+				} else {
+					const next = {
+						...structuredClone(soundDraftRef.current),
+						id: cleanId,
+						name: name?.trim() || soundDraftRef.current.name || cleanId,
+						isCustom: true,
+					};
+					DeveloperContentStore.saveCustomSound(next);
+					setSelectedSoundId(cleanId);
+					setSoundDraft(structuredClone(next));
+				}
+				notifyChange(`Saved As ${val.normalizedPath} (${cleanId}).`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () => {
+				if (subTab === "meshes") {
+					const m = meshDraftRef.current;
+					const text =
+						m.objText ??
+						(m.editableMesh ? ObjCodec.serializeToObj(m.editableMesh, m.id) : JSON.stringify(m, null, "\t"));
+					return {
+						defaultFilename: `${m.id}.obj`,
+						content: text,
+						mimeType: "text/plain",
+					};
+				}
+				const payload =
+					subTab === "textures"
+						? texDraftRef.current
+						: subTab === "materials"
+							? matDraftRef.current
+							: soundDraftRef.current;
+				return {
+					defaultFilename: `${payload.id}.json`,
+					content: JSON.stringify(payload, null, "\t"),
+					mimeType: "application/json",
+				};
+			},
+			hasSelection: () => false,
+			getSelectionLabel: () => activeAssetId,
+			copySelection: () => null,
+			cutSelection: () => null,
+			pasteClipboard: () => false,
+			duplicateSelection: () => {},
+			deleteSelection: () => {},
+			getViewOptions: () => [
+				{ id: "sub_textures", label: "Sub-View: Textures", checked: subTab === "textures" },
+				{ id: "sub_materials", label: "Sub-View: Materials", checked: subTab === "materials" },
+				{ id: "sub_meshes", label: "Sub-View: Meshes", checked: subTab === "meshes" },
+				{ id: "sub_sounds", label: "Sub-View: Audio & Sounds", checked: subTab === "sounds" },
+			],
+			toggleViewOption: (optId) => {
+				if (optId === "sub_textures") setSubTab("textures");
+				else if (optId === "sub_materials") setSubTab("materials");
+				else if (optId === "sub_meshes") setSubTab("meshes");
+				else if (optId === "sub_sounds") setSubTab("sounds");
+			},
+			getStatus: () => statusInfo,
+		};
+	}, [bridgeRef, subTab, statusInfo, activeAssetId]);
 
 	return (
 		<div className="flex h-full min-h-0 flex-col gap-1 text-[10px]">

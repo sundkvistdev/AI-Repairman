@@ -1,19 +1,27 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
 import { BaseGameOverrides } from "../../simulation/BaseGameOverrides";
 import { BaseGameOverridesTypes } from "../../simulation/BaseGameOverridesTypes";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
 import { ComboAutocomplete, CompactSection } from "./EditorUiPrimitives";
 import { Download, RotateCcw, Save, Sliders, Upload } from "lucide-react";
 
 export interface BaseGameEditorPanelProps {
+	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 	onOverridesSaved?: () => void;
 }
 
 export const BaseGameEditorPanel: React.FC<BaseGameEditorPanelProps> = ({
+	isActive = true,
 	history,
+	bridgeRef,
+	onStatusChange,
 	onOverridesSaved,
 }) => {
 	const [draft, setDraftRaw] = useState<BaseGameOverridesTypes.BaseGameOverrideConfig>(() =>
@@ -118,6 +126,71 @@ export const BaseGameEditorPanel: React.FC<BaseGameEditorPanelProps> = ({
 			if (jsonInputRef.current) jsonInputRef.current.value = "";
 		}
 	};
+
+	const statusInfo = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			selectionCount: 0,
+			targetKind: "BaseGameOverrides",
+			categoryPath: "Other/base_game_overrides.json",
+			itemId: "base_game_overrides",
+			progressText: statusMsg,
+		}),
+		[statusMsg],
+	);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(statusInfo);
+	}, [isActive, statusInfo]);
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: () => handleReset(),
+			openItem: () => {},
+			save: () => {
+				handleSave();
+				return { ok: true, savedId: "base_game_overrides", message: "Saved Base Game Overrides" };
+			},
+			saveAsPath: (categoryPath) => {
+				const val = ContentPackageSystem.validateSaveCategoryPath("Other", categoryPath);
+				if (!val.ok) return { ok: false, error: val.error };
+				const normalized = BaseGameOverrides.normalize(draftRef.current);
+				DeveloperContentStore.saveBaseGameOverrides(normalized);
+				const jsonText = JSON.stringify(normalized, null, "\t");
+				const jsonBytes = new TextEncoder().encode(jsonText);
+				let bin = "";
+				for (let i = 0; i < jsonBytes.length; i++) bin += String.fromCharCode(jsonBytes[i]);
+				DeveloperContentStore.saveOtherFile({
+					path: val.normalizedPath,
+					name: val.normalizedPath.split("/").pop() || "base-game-overrides.json",
+					mimeType: "application/json",
+					dataB64: btoa(bin),
+					sizeBytes: jsonBytes.byteLength,
+				});
+				onOverridesSaved?.();
+				setStatusMsg(`Saved Base Game Overrides as ${val.normalizedPath}.`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () => ({
+				defaultFilename: "base-game-overrides.json",
+				content: JSON.stringify(BaseGameOverrides.normalize(draftRef.current), null, "\t"),
+				mimeType: "application/json",
+			}),
+			hasSelection: () => false,
+			getSelectionLabel: () => "",
+			copySelection: () => null,
+			cutSelection: () => null,
+			pasteClipboard: () => false,
+			duplicateSelection: () => {},
+			deleteSelection: () => {},
+			getViewOptions: () => [],
+			toggleViewOption: () => {},
+			getStatus: () => statusInfo,
+		};
+	}, [bridgeRef, statusInfo, onOverridesSaved]);
 
 	return (
 		<div

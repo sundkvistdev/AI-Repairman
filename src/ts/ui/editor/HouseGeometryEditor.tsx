@@ -10,7 +10,8 @@ import { PartSubpartUtils } from "../../simulation/PartSubpartUtils";
 import { GrandmaPathfinder } from "../../simulation/GrandmaPathfinder";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { HouseMaterials, HouseMaterialPalette } from "../../world/HouseMaterials";
-import { HouseBuilder } from "../../world/HouseBuilder";
+import { HouseBuilder, HouseBuildResult } from "../../world/HouseBuilder";
+import { ThreeResourceDisposer } from "../../world/ThreeResourceDisposer";
 import { EditorCoreTypes } from "../../editor/EditorCoreTypes";
 import { EditorLayerUtils } from "../../editor/EditorLayerUtils";
 import { EditorGridHelper, HOUSE_GRID_PRESETS } from "../../editor/EditorGridHelper";
@@ -24,6 +25,11 @@ import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { TerrainCore } from "../../terrain/TerrainCore";
 import { TerrainCoreTypes } from "../../terrain/TerrainCoreTypes";
 import { TerrainRuntimeEntry, TerrainVegetationBuilder } from "../../world/TerrainVegetationBuilder";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
+import { UnifiedSceneModel } from "../../editor/UnifiedSceneModel";
+import { UnifiedSceneModelTypes } from "../../editor/UnifiedSceneModelTypes";
+import { ComponentInspectorPanel } from "./ComponentInspectorPanel";
 import { EditorLayerPanel } from "./EditorLayerPanel";
 import { EditorHierarchyItem } from "./EditorHierarchyPanel";
 import { MapSceneHierarchyPanel } from "./MapSceneHierarchyPanel";
@@ -52,6 +58,8 @@ export interface HouseGeometryEditorProps {
 	externalToolCmd?: { tool: string; seq: number };
 	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 	onHouseSaved: (bundle: HouseLoaderTypes.LoadedHouseBundle) => void;
 }
 
@@ -171,6 +179,8 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	externalToolCmd,
 	isActive = true,
 	history,
+	bridgeRef,
+	onStatusChange,
 	onHouseSaved,
 }) => {
 	const [houseIds, setHouseIds] = useState<string[]>(() => HouseLoader.listHouseIds());
@@ -209,6 +219,8 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 
 	// Transform, Grid, Camera & Sidebar Tabs
 	const [gizmoMode, setGizmoMode] = useState<"translate" | "rotate" | "scale">("translate");
+	const gizmoModeRef = useRef(gizmoMode);
+	gizmoModeRef.current = gizmoMode;
 	const [axisConstraint, setAxisConstraint] = useState<EditorCoreTypes.EditorAxisConstraint>("free");
 	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() => {
 		const base = EditorGridHelper.createDefaultHouseGridConfig();
@@ -227,6 +239,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		flySpeed: 6.5,
 	});
 	const [sidePanelTab, setSidePanelTab] = useState<"hierarchy" | "layers" | "inspector">("hierarchy");
+	const [rightInspectorTab, setRightInspectorTab] = useState<"components" | "details">("components");
 	const [showColliders, setShowColliders] = useState<boolean>(true);
 	const [statusMsg, setStatusMsg] = useState<string>(
 		"Click or Box-Select geometry. Drag gizmo handles smoothly; X/Y/Z locks axis.",
@@ -290,6 +303,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		pivotGizmo: THREE.Group;
 		brushCursorRing: THREE.Mesh;
 		nodeMarkerMesh: THREE.Mesh;
+		builtHouseResult?: HouseBuildResult | null;
 		elementMeshes: Map<string, THREE.Object3D>;
 		navNodeMeshes: Map<string, THREE.Mesh>;
 		floorPickMeshes: THREE.Object3D[];
@@ -420,8 +434,11 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		});
 	}, []);
 
+	const lastAppliedToolSeqRef = useRef<number>(-1);
 	useEffect(() => {
-		if (!externalToolCmd) return;
+		if (!externalToolCmd || externalToolCmd.seq <= 0) return;
+		if (externalToolCmd.seq === lastAppliedToolSeqRef.current) return;
+		lastAppliedToolSeqRef.current = externalToolCmd.seq;
 		if (externalToolCmd.tool === "select") setSelectionMode("click");
 		else if (externalToolCmd.tool === "move") setGizmoMode("translate");
 		else if (externalToolCmd.tool === "rotate") setGizmoMode("rotate");
@@ -860,6 +877,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			pivotGizmo,
 			brushCursorRing,
 			nodeMarkerMesh,
+			builtHouseResult: null as HouseBuildResult | null,
 			elementMeshes: new Map<string, THREE.Object3D>(),
 			navNodeMeshes: new Map<string, THREE.Mesh>(),
 			floorPickMeshes: [] as THREE.Object3D[],
@@ -1550,6 +1568,15 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 			window.removeEventListener("keyup", onKeyUpFly);
 			transform.dispose();
 			orbit.dispose();
+			state.builtHouseResult?.dispose();
+			state.builtHouseResult = null;
+			ThreeResourceDisposer.clearGroupWithDispose(houseGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(colliderGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(navGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(selectionGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(gridGroup);
+			ThreeResourceDisposer.disposeObject3D(brushCursorRing, true);
+			ThreeResourceDisposer.disposeObject3D(nodeMarkerMesh, true);
 			for (const d of palette.disposables) {
 				d.dispose();
 			}
@@ -1578,17 +1605,15 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		ctx.navNodeMeshes.clear();
 		ctx.floorPickMeshes = [];
 
-		const clearGroup = (grp: THREE.Group) => {
-			while (grp.children.length > 0) {
-				grp.remove(grp.children[0]);
-			}
-		};
-		clearGroup(ctx.houseGroup);
-		clearGroup(ctx.colliderGroup);
-		clearGroup(ctx.navGroup);
-		clearGroup(ctx.selectionGroup);
+		ctx.builtHouseResult?.dispose();
+		ctx.builtHouseResult = null;
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.houseGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.colliderGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.navGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.selectionGroup);
 
 		const built = HouseBuilder.build(ctx.palette, bundle);
+		ctx.builtHouseResult = built;
 		ctx.houseGroup.add(built.root);
 		ctx.floorPickMeshes = built.surfaceMeshes;
 		ctx.terrainEntries = built.terrainEntries;
@@ -1855,6 +1880,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 				const targetLayer = getHouseItemLayerId(bundle, category, selectedIndex, layers);
 				const lDef = layers.find((l) => l.id === targetLayer);
 				if (!lDef?.locked) {
+					ctx.transform.setMode(gizmoModeRef.current);
 					ctx.transform.attach(target);
 				}
 			}
@@ -1903,6 +1929,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 				ctx.navGroup.add(mesh);
 				ctx.navNodeMeshes.set(n.id, mesh);
 				if (isSel) {
+					ctx.transform.setMode("translate");
 					ctx.transform.attach(mesh);
 				}
 			}
@@ -2144,6 +2171,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 	// Keyboard handler via layered KeybindManager!
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (!isActiveRef.current) return;
 			flyKeysRef.current.add(e.code);
 			const match = KeybindManager.resolveEvent(e, { groupId: "house_editor" });
 			if (!match) return;
@@ -4261,6 +4289,314 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 		};
 	}, [liveTransformReadout, bundle, category, selectedIndex, axisConstraint]);
 
+	const unifiedMapEntities = useMemo<UnifiedSceneModelTypes.UnifiedEntity[]>(
+		() => UnifiedSceneModel.extractFromMap(bundle),
+		[bundle],
+	);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+
+	const currentStatusInfo = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			coords: activeDisplayTransform.pos,
+			angles: activeDisplayTransform.rotDeg,
+			selectionCount: mode === "navmesh" ? (selectedNodeId ? 1 : 0) : selectedKeys.length,
+			targetKind:
+				mode === "navmesh"
+					? selectedNavNode
+						? "NavNode"
+						: "NavMesh"
+					: selectedKeys.length > 1
+						? "Multi"
+						: category,
+			categoryPath: `Maps/${bundle.meta.id}`,
+			itemId: bundle.meta.id,
+			progressText: statusMsg,
+		}),
+		[activeDisplayTransform, mode, selectedNodeId, selectedNavNode, selectedKeys.length, category, bundle.meta.id, statusMsg],
+	);
+
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(currentStatusInfo);
+	}, [isActive, currentStatusInfo]);
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: () => {
+				const newId = `custom_map_${Date.now().toString(36).slice(-4)}`;
+				const base = structuredClone(HouseLoader.loadHouse(houseIds[0] ?? "suburban_ranch"));
+				const nextBundle: HouseLoaderTypes.LoadedHouseBundle = {
+					meta: {
+						...base.meta,
+						id: newId,
+						name: `New Map (${newId})`,
+						isCustom: true,
+						rooms: [
+							{
+								id: "main_room",
+								label: "Main Room",
+								minX: -5,
+								maxX: 5,
+								minY: 0,
+								maxY: 3,
+								minZ: -5,
+								maxZ: 5,
+								layerId: "slots",
+							},
+						],
+						recommendedSlots: [],
+						navMesh: { nodes: [], edges: [] },
+					},
+					geometry: {
+						layers: EditorLayerUtils.ensureHouseLayers(undefined),
+						walls: [
+							{
+								id: "wall_n",
+								label: "North Wall",
+								pos: [0, 1.5, -5],
+								size: [10, 3, 0.25],
+								material: "drywall",
+								layerId: "structure",
+							},
+						],
+						ceilingsAndFloors: [
+							{
+								id: "floor_0",
+								label: "Ground Slab",
+								pos: [0, -0.05, 0],
+								size: [12, 0.1, 12],
+								material: "wood",
+								layerId: "structure",
+							},
+						],
+						windows: [],
+						stairs: [],
+						frontDoor: structuredClone(base.geometry.frontDoor),
+						upperRailing: [],
+						furnishings: [],
+						colliders: [],
+						props: [],
+						terrains: [],
+						vegetations: [],
+						trees: [],
+						buildingMeshes: [],
+					},
+				};
+				bundleRef.current = nextBundle;
+				setBundleRaw(nextBundle);
+				setSelectedHouseId(newId);
+				setCategory("walls");
+				setSelectedIndex(0);
+				setSelectedKeys(["walls:0"]);
+				setStatusMsg(`Created blank map "${nextBundle.meta.name}" (${newId}).`);
+			},
+			openItem: (itemId) => {
+				switchHouse(itemId);
+			},
+			save: () => {
+				const trimmedId = bundleRef.current.meta.id.trim() || `custom_house_${Date.now().toString(36).slice(-4)}`;
+				handleSaveHouse();
+				return { ok: true, savedId: trimmedId, message: `Saved Maps/${trimmedId}` };
+			},
+			saveAsPath: (categoryPath, name) => {
+				const val = ContentPackageSystem.validateSaveCategoryPath("Maps", categoryPath);
+				if (!val.ok) {
+					return { ok: false, error: val.error };
+				}
+				const leafRaw = val.normalizedPath.replace(/^Maps\//i, "").replace(/\.json$/i, "");
+				const savedId = leafRaw.replace(/[^a-zA-Z0-9_-]+/g, "_") || `custom_house_${Date.now().toString(36).slice(-4)}`;
+				const toSave: HouseLoaderTypes.LoadedHouseBundle = {
+					...bundleRef.current,
+					meta: {
+						...bundleRef.current.meta,
+						id: savedId,
+						name: name?.trim() || bundleRef.current.meta.name || savedId,
+						isCustom: true,
+					},
+					geometry: {
+						...bundleRef.current.geometry,
+						layers: EditorLayerUtils.ensureHouseLayers(bundleRef.current.geometry.layers),
+					},
+				};
+				DeveloperContentStore.saveCustomHouse(toSave);
+				bundleRef.current = toSave;
+				setBundleRaw(toSave);
+				setHouseIds(HouseLoader.listHouseIds());
+				setSelectedHouseId(savedId);
+				onHouseSaved(toSave);
+				setStatusMsg(`Saved As ${val.normalizedPath} (${savedId}).`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () => ({
+				defaultFilename: `${bundleRef.current.meta.id || "map"}.json`,
+				content: JSON.stringify(bundleRef.current, null, "\t"),
+				mimeType: "application/json",
+			}),
+			hasSelection: () =>
+				modeRef.current === "navmesh" ? selectedNodeId !== null : selectedKeysRef.current.length > 0,
+			getSelectionLabel: () => {
+				if (modeRef.current === "navmesh") return selectedNodeId ?? "Node";
+				return `${selectedKeysRef.current.length} map item(s)`;
+			},
+			copySelection: () => {
+				if (modeRef.current === "navmesh") return null;
+				const items: Array<{ category: ElementCategory; data: unknown }> = [];
+				for (const k of selectedKeysRef.current) {
+					const parsed = parseHouseItemKey(k);
+					if (!parsed) continue;
+					const { category: cat, idx } = parsed;
+					let data: unknown = null;
+					if (cat === "rooms") data = bundleRef.current.meta.rooms[idx];
+					else if (cat === "recommendedSlots") data = bundleRef.current.meta.recommendedSlots[idx];
+					else if (cat === "props") data = bundleRef.current.geometry.props?.[idx];
+					else if (cat === "terrains") data = bundleRef.current.geometry.terrains?.[idx];
+					else if (cat === "vegetations") data = bundleRef.current.geometry.vegetations?.[idx];
+					else if (cat === "trees") data = bundleRef.current.geometry.trees?.[idx];
+					else if (cat === "buildingMeshes") data = bundleRef.current.geometry.buildingMeshes?.[idx];
+					else if (cat === "skybox") data = bundleRef.current.geometry.skybox;
+					else data = bundleRef.current.geometry[cat][idx];
+					if (data) items.push({ category: cat, data: structuredClone(data) });
+				}
+				if (items.length === 0) return null;
+				return {
+					kind: "house_items",
+					payload: items,
+					label: `${items.length} map element(s)`,
+				};
+			},
+			cutSelection: () => {
+				if (modeRef.current === "navmesh") return null;
+				const items: Array<{ category: ElementCategory; data: unknown }> = [];
+				for (const k of selectedKeysRef.current) {
+					const parsed = parseHouseItemKey(k);
+					if (!parsed) continue;
+					const { category: cat, idx } = parsed;
+					let data: unknown = null;
+					if (cat === "rooms") data = bundleRef.current.meta.rooms[idx];
+					else if (cat === "recommendedSlots") data = bundleRef.current.meta.recommendedSlots[idx];
+					else if (cat === "props") data = bundleRef.current.geometry.props?.[idx];
+					else if (cat === "terrains") data = bundleRef.current.geometry.terrains?.[idx];
+					else if (cat === "vegetations") data = bundleRef.current.geometry.vegetations?.[idx];
+					else if (cat === "trees") data = bundleRef.current.geometry.trees?.[idx];
+					else if (cat === "buildingMeshes") data = bundleRef.current.geometry.buildingMeshes?.[idx];
+					else if (cat === "skybox") data = bundleRef.current.geometry.skybox;
+					else data = bundleRef.current.geometry[cat][idx];
+					if (data) items.push({ category: cat, data: structuredClone(data) });
+				}
+				if (items.length === 0) return null;
+				handleDeleteSelected();
+				return {
+					kind: "house_items",
+					payload: items,
+					label: `${items.length} map element(s)`,
+				};
+			},
+			pasteClipboard: (clip) => {
+				if (!clip || clip.kind !== "house_items" || !Array.isArray(clip.payload)) return false;
+				const entries = clip.payload as Array<{ category: ElementCategory; data: Record<string, unknown> }>;
+				if (entries.length === 0) return false;
+				const addedKeys: string[] = [];
+				setBundle((prev) => {
+					const next = structuredClone(prev);
+					for (const entry of entries) {
+						const clone = structuredClone(entry.data);
+						if (Array.isArray(clone.pos)) {
+							clone.pos = [clampNum(Number(clone.pos[0]) + 0.5), Number(clone.pos[1]), Number(clone.pos[2])];
+						}
+						if (typeof clone.id === "string") {
+							clone.id = `${clone.id}_copy_${Date.now().toString(36).slice(-3)}`;
+						}
+						const cat = entry.category;
+						if (cat === "walls" || cat === "ceilingsAndFloors" || cat === "furnishings" || cat === "upperRailing") {
+							next.geometry[cat].push(clone as unknown as HouseLoaderTypes.HouseBoxElement);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry[cat].length - 1));
+						} else if (cat === "windows") {
+							next.geometry.windows.push(clone as unknown as HouseLoaderTypes.HouseWindowDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.windows.length - 1));
+						} else if (cat === "colliders") {
+							next.geometry.colliders.push(clone as unknown as HouseLoaderTypes.HouseColliderDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.colliders.length - 1));
+						} else if (cat === "props") {
+							next.geometry.props = next.geometry.props ?? [];
+							next.geometry.props.push(clone as unknown as HouseLoaderTypes.HousePropPlacementDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.props.length - 1));
+						} else if (cat === "terrains") {
+							next.geometry.terrains = next.geometry.terrains ?? [];
+							next.geometry.terrains.push(clone as unknown as TerrainCoreTypes.TerrainDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.terrains.length - 1));
+						} else if (cat === "vegetations") {
+							next.geometry.vegetations = next.geometry.vegetations ?? [];
+							next.geometry.vegetations.push(clone as unknown as TerrainCoreTypes.VegetationDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.vegetations.length - 1));
+						} else if (cat === "trees") {
+							next.geometry.trees = next.geometry.trees ?? [];
+							next.geometry.trees.push(clone as unknown as TerrainCoreTypes.TreeDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.trees.length - 1));
+						} else if (cat === "buildingMeshes") {
+							next.geometry.buildingMeshes = next.geometry.buildingMeshes ?? [];
+							next.geometry.buildingMeshes.push(clone as unknown as TerrainCoreTypes.BuildingMeshDef);
+							addedKeys.push(makeHouseItemKey(cat, next.geometry.buildingMeshes.length - 1));
+						}
+					}
+					return next;
+				}, "Paste Map Element(s)");
+				if (addedKeys.length > 0) {
+					setSelectedKeys(addedKeys);
+					const first = parseHouseItemKey(addedKeys[0]);
+					if (first) {
+						setCategory(first.category);
+						setSelectedIndex(first.idx);
+					}
+					setStatusMsg(`Pasted ${addedKeys.length} map item(s).`);
+					return true;
+				}
+				return false;
+			},
+			duplicateSelection: () => {
+				if (modeRef.current === "house") handleDuplicateSelected();
+			},
+			deleteSelection: () => {
+				if (modeRef.current === "navmesh") handleDeleteSelectedNavNode();
+				else handleDeleteSelected();
+			},
+			getViewOptions: () => [
+				{ id: "colliders", label: "Show Colliders Overlay", checked: showColliders },
+				{ id: "grid", label: "Show Floor Grid", checked: gridConfig.enabled },
+				{ id: "snap", label: "Grid & Rotation Snap", checked: gridConfig.snapEnabled },
+				{ id: "origin", label: "Camera Origin Pivot Gizmo", checked: cameraState.showOriginGizmo },
+				{ id: "cam_persp", label: "Camera: Perspective", action: true },
+				{ id: "cam_top", label: "Camera: Top Ortho-Like", action: true },
+			],
+			toggleViewOption: (optId) => {
+				if (optId === "colliders") setShowColliders((v) => !v);
+				else if (optId === "grid") setGridConfig((g) => ({ ...g, enabled: !g.enabled }));
+				else if (optId === "snap") setGridConfig((g) => ({ ...g, snapEnabled: !g.snapEnabled }));
+				else if (optId === "origin") setCameraState((c) => ({ ...c, showOriginGizmo: !c.showOriginGizmo }));
+				else if (optId === "cam_persp") handleSnapCameraView("persp");
+				else if (optId === "cam_top") handleSnapCameraView("top");
+			},
+			getStatus: () => currentStatusInfo,
+		};
+	}, [
+		bridgeRef,
+		houseIds,
+		switchHouse,
+		handleSaveHouse,
+		onHouseSaved,
+		handleDuplicateSelected,
+		handleDeleteSelected,
+		showColliders,
+		gridConfig.enabled,
+		gridConfig.snapEnabled,
+		cameraState.showOriginGizmo,
+		handleSnapCameraView,
+		currentStatusInfo,
+		selectedNodeId,
+	]);
+
 	return (
 		<div className="flex h-full min-h-0 flex-col gap-0.5">
 			{/* Top Toolbar */}
@@ -4398,76 +4734,21 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 				onChangeAxisConstraint={setAxisConstraint}
 			/>
 
-			{/* Main Split: 3D Viewport + Sidebar with Draggable Split Line */}
-			<ResizableSplitPane
-				direction="horizontal"
-				defaultRatio={0.73}
-				minFirstPx={300}
-				minSecondPx={240}
-				storageKey="split:house:main"
-				className="min-h-0 flex-1"
-				onResize={() => threeRef.current?.onResize()}
-				first={
-				<div className="relative h-full min-h-[360px] min-w-0 flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0b1017] pr-0.5">
-					<div ref={canvasHostRef} data-testid="house-editor-canvas-host" className="h-full w-full" />
-
-					{/* Box Marquee Overlay */}
-					{marqueeRect && (
-						<div
-							className="pointer-events-none absolute border border-sky-400 bg-sky-400/20"
-							style={{
-								left: `${marqueeRect.left}px`,
-								top: `${marqueeRect.top}px`,
-								width: `${marqueeRect.width}px`,
-								height: `${marqueeRect.height}px`,
-							}}
-						/>
-					)}
-
-					{/* Top-Left Live Information HUD */}
-					<div className="pointer-events-none absolute left-1 top-1 flex flex-col gap-0.5">
-						<div
-							data-testid="house-editor-info-hud"
-							className="rounded-none border border-stone-700/90 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] text-stone-200"
-						>
-							<div className="flex items-center gap-1">
-								<span className="font-bold text-amber-300">
-									Sel ({selectedKeys.length}): {primaryKey}
-								</span>
-								<span>·</span>
-								<span className="text-sky-300">
-									Layer: {activeLayerId}
-									{limitSelectionToActiveLayer ? " [LOCKED]" : ""}
-								</span>
-							</div>
-							<div className="text-[9px] text-stone-300">
-								Pos: [{activeDisplayTransform.pos.join(", ")}] · Rot°: [{activeDisplayTransform.rotDeg.join(", ")}] · Axis:{" "}
-								<strong className="text-emerald-300">
-									{activeDisplayTransform.activeAxis ?? axisConstraint}
-								</strong>
-								{activeDisplayTransform.dragging ? " · DRAGGING" : ""}
-							</div>
-							<div className="text-[9px] text-stone-400">{hoveredHudInfo}</div>
-						</div>
-					</div>
-
-					<div className="pointer-events-none absolute bottom-1 left-1 rounded-none border border-stone-700 bg-black/80 px-1.5 py-0.5 text-[9px] text-stone-300">
-						{statusMsg}
-					</div>
-				</div>
-				}
-				second={
-				<div className="flex h-full min-h-0 w-full flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1">
+			{/* Main 3-Pane IDE Layout: Left Hierarchy | Center 3D Viewport | Conditional Right Inspector */}
+			<div className="flex min-h-0 flex-1 gap-1">
+				{/* LEFT PANE: Scene Hierarchy & Layers */}
+				<aside
+					data-testid="house-left-hierarchy"
+					className="flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1"
+				>
 					{mode === "house" ? (
 						<>
-							{/* Sidebar Mode Tabs: Hierarchy / Layers / Inspector + Add Element */}
-							<div className="flex flex-wrap items-center justify-between gap-0.5">
+							<div className="flex items-center justify-between gap-0.5">
 								<div className="flex gap-0.5">
 									{(
 										[
 											["hierarchy", ListTree, "Hierarchy"],
 											["layers", Layers, `Layers (${layers.length})`],
-											["inspector", Sliders, "Inspector"],
 										] as const
 									).map(([tId, Icon, lbl]) => (
 										<button
@@ -4475,10 +4756,12 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 											type="button"
 											data-testid={`house-side-tab-${tId}`}
 											onClick={() => setSidePanelTab(tId)}
-											className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-semibold ${
-												sidePanelTab === tId
+											className={`inline-flex items-center gap-0.5 rounded-none px-1.5 py-0.5 text-[10px] font-semibold ${
+												sidePanelTab !== "layers" && tId === "hierarchy"
 													? "bg-amber-500 text-stone-950"
-													: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+													: sidePanelTab === tId
+														? "bg-amber-500 text-stone-950"
+														: "bg-stone-800 text-stone-300 hover:bg-stone-700"
 											}`}
 										>
 											<Icon className="h-3 w-3" />
@@ -4486,56 +4769,56 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 										</button>
 									))}
 								</div>
-
-								<div className="flex items-center gap-0.5">
-									<select
-										data-testid="select-house-add-category"
-										value={category}
-										onChange={(e) => setCategory(e.target.value as ElementCategory)}
-										className="rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-200"
-									>
-										<option value="terrains">Terrain</option>
-										<option value="vegetations">Vegetation</option>
-										<option value="trees">Tree</option>
-										<option value="buildingMeshes">Building Mesh</option>
-										<option value="skybox">Skybox</option>
-										<option value="walls">Wall</option>
-										<option value="ceilingsAndFloors">Floor/Slab</option>
-										<option value="windows">Window</option>
-										<option value="upperRailing">Railing</option>
-										<option value="furnishings">Furniture</option>
-										<option value="props">3D Prop</option>
-										<option value="colliders">Collider</option>
-										<option value="recommendedSlots">Slot</option>
-										<option value="rooms">Room</option>
-									</select>
-									{category === "props" && (
-										<select
-											data-testid="select-add-prop-type"
-											value={selectedAddPropId}
-											onChange={(e) => setSelectedAddPropId(e.target.value)}
-											className="max-w-[78px] rounded-none border border-amber-500/40 bg-stone-900 px-1 py-0.5 text-[10px] text-amber-200"
-										>
-											{propCatalogList.map((p) => (
-												<option key={p.id} value={p.id}>
-													{p.name}
-												</option>
-											))}
-										</select>
-									)}
-									<button
-										type="button"
-										data-testid="btn-add-house-el"
-										onClick={handleAddElement}
-										className="inline-flex items-center gap-0.5 rounded-none bg-sky-600 px-1 py-0.5 text-[10px] font-semibold text-white hover:bg-sky-500"
-									>
-										<Plus className="h-3 w-3" />
-										<span>Add</span>
-									</button>
-								</div>
 							</div>
 
-							{sidePanelTab === "layers" && (
+							<div className="flex flex-wrap items-center gap-0.5 border-b border-stone-800 pb-1">
+								<select
+									data-testid="select-house-add-category"
+									value={category}
+									onChange={(e) => setCategory(e.target.value as ElementCategory)}
+									className="min-w-0 flex-1 rounded-none border border-stone-700 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-200"
+								>
+									<option value="terrains">Terrain</option>
+									<option value="vegetations">Vegetation</option>
+									<option value="trees">Tree</option>
+									<option value="buildingMeshes">Building Mesh</option>
+									<option value="skybox">Skybox</option>
+									<option value="walls">Wall</option>
+									<option value="ceilingsAndFloors">Floor/Slab</option>
+									<option value="windows">Window</option>
+									<option value="upperRailing">Railing</option>
+									<option value="furnishings">Furniture</option>
+									<option value="props">3D Prop</option>
+									<option value="colliders">Collider</option>
+									<option value="recommendedSlots">Slot</option>
+									<option value="rooms">Room</option>
+								</select>
+								{category === "props" && (
+									<select
+										data-testid="select-add-prop-type"
+										value={selectedAddPropId}
+										onChange={(e) => setSelectedAddPropId(e.target.value)}
+										className="max-w-[78px] rounded-none border border-amber-500/40 bg-stone-900 px-1 py-0.5 text-[10px] text-amber-200"
+									>
+										{propCatalogList.map((p) => (
+											<option key={p.id} value={p.id}>
+												{p.name}
+											</option>
+										))}
+									</select>
+								)}
+								<button
+									type="button"
+									data-testid="btn-add-house-el"
+									onClick={handleAddElement}
+									className="inline-flex items-center gap-0.5 rounded-none bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-sky-500"
+								>
+									<Plus className="h-3 w-3" />
+									<span>Add</span>
+								</button>
+							</div>
+
+							{sidePanelTab === "layers" ? (
 								<EditorLayerPanel
 									layers={layers}
 									activeLayerId={activeLayerId}
@@ -4630,9 +4913,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 										}
 									}}
 								/>
-							)}
-
-							{sidePanelTab === "hierarchy" && (
+							) : (
 								<MapSceneHierarchyPanel
 									bundle={bundle}
 									layers={layers}
@@ -4641,7 +4922,7 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 									items={hierarchyItems}
 									selectedKeys={selectedKeys}
 									primaryKey={primaryKey}
-									onOpenInspector={() => setSidePanelTab("inspector")}
+									onOpenInspector={() => setRightInspectorTab("components")}
 									onSelectItem={(key, mods) => {
 										const item = hierarchyItems.find((i) => i.key === key);
 										if (
@@ -4730,19 +5011,14 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 									onFocusSelected={handleFocusSelection}
 								/>
 							)}
-
-							<div className="rounded-none border border-stone-800 bg-[#0b0e14] p-1">
-								{renderSelectedInspector()}
-							</div>
 						</>
 					) : (
-						<div className="space-y-1">
+						<div className="flex min-h-0 flex-1 flex-col gap-1">
 							<div className="rounded-none border border-stone-800 bg-[#0b0e14] p-1">
 								<div className="flex items-center justify-between">
 									<span className="text-[10px] font-bold text-stone-200">NavMesh Graph</span>
 									<span data-testid="navmesh-stats" className="font-mono text-[10px] text-amber-300">
-										{bundle.meta.navMesh?.nodes.length ?? 0} nodes ·{" "}
-										{bundle.meta.navMesh?.edges.length ?? 0} edges
+										{bundle.meta.navMesh?.nodes.length ?? 0}n · {bundle.meta.navMesh?.edges.length ?? 0}e
 									</span>
 								</div>
 								<div className="mt-1 grid grid-cols-2 gap-1">
@@ -4750,47 +5026,179 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 										type="button"
 										data-testid="btn-generate-navmesh"
 										onClick={handleGenerateNavMesh}
-										className="rounded-none bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-400"
+										className="rounded-none bg-amber-500 px-1 py-0.5 text-[9px] font-bold text-stone-950 hover:bg-amber-400"
 									>
-										Generate NavMesh
+										Generate
 									</button>
 									<button
 										type="button"
 										data-testid="btn-clear-navmesh"
 										onClick={handleClearNavMesh}
-										className="rounded-none border border-rose-500/50 bg-rose-950/60 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200 hover:bg-rose-900"
+										className="rounded-none border border-rose-500/50 bg-rose-950/60 px-1 py-0.5 text-[9px] font-semibold text-rose-200 hover:bg-rose-900"
 									>
-										Clear NavMesh
+										Clear
 									</button>
 									<button
 										type="button"
 										onClick={handleAddNavNode}
-										className="rounded-none border border-stone-600 bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:bg-stone-700"
+										className="rounded-none border border-stone-600 bg-stone-800 px-1 py-0.5 text-[9px] font-semibold text-stone-200 hover:bg-stone-700"
 									>
-										+ Add Node (0,0,0)
+										+ Node
 									</button>
 									<button
 										type="button"
 										data-testid="btn-test-navpath"
 										onClick={handleTestNavMeshPath}
-										className="inline-flex items-center justify-center gap-1 rounded-none border border-emerald-500/50 bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-900"
+										className="inline-flex items-center justify-center gap-0.5 rounded-none border border-emerald-500/50 bg-emerald-950/70 px-1 py-0.5 text-[9px] font-semibold text-emerald-200 hover:bg-emerald-900"
 									>
 										<Route className="h-3 w-3" />
-										<span>Test A* Path</span>
+										<span>Test A*</span>
 									</button>
 								</div>
-								<label className="mt-1 flex items-center gap-1 text-[10px] text-stone-300">
+								<label className="mt-1 flex items-center gap-1 text-[9px] text-stone-300">
 									<input
 										type="checkbox"
 										checked={placeOnFloorClick}
 										onChange={(e) => setPlaceOnFloorClick(e.target.checked)}
 										className="h-3 w-3 accent-amber-500"
 									/>
-									<span>Click house floor in 3D to drop new node</span>
+									<span>Drop node on floor click</span>
 								</label>
 							</div>
+							<div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto border border-stone-800 bg-[#0b0e14] p-1">
+								{(bundle.meta.navMesh?.nodes ?? []).map((n) => (
+									<button
+										key={n.id}
+										type="button"
+										onClick={() => setSelectedNodeId(n.id)}
+										className={`flex w-full items-center justify-between px-1 py-0.5 text-left font-mono text-[9px] ${
+											selectedNodeId === n.id
+												? "bg-lime-500/20 font-bold text-lime-200"
+												: "text-stone-300 hover:bg-stone-800"
+										}`}
+									>
+										<span className="truncate">{n.id}</span>
+										<span className="text-[8px] text-stone-400">{n.floorTag}</span>
+									</button>
+								))}
+							</div>
+						</div>
+					)}
+				</aside>
 
-							{selectedNavNode && (
+				{/* CENTER PANE: 3D Viewport */}
+				<div className="relative min-h-[360px] min-w-0 flex-1 overflow-hidden rounded-none border border-stone-700 bg-[#0b1017]">
+					<div ref={canvasHostRef} data-testid="house-editor-canvas-host" className="h-full w-full" />
+
+					{marqueeRect && (
+						<div
+							className="pointer-events-none absolute border border-sky-400 bg-sky-400/20"
+							style={{
+								left: `${marqueeRect.left}px`,
+								top: `${marqueeRect.top}px`,
+								width: `${marqueeRect.width}px`,
+								height: `${marqueeRect.height}px`,
+							}}
+						/>
+					)}
+
+					<div className="pointer-events-none absolute left-1 top-1 flex flex-col gap-0.5">
+						<div
+							data-testid="house-editor-info-hud"
+							className="rounded-none border border-stone-700/90 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] text-stone-200"
+						>
+							<div className="flex items-center gap-1">
+								<span className="font-bold text-amber-300">
+									Sel ({selectedKeys.length}): {selectedKeys.length > 0 ? primaryKey : "None"}
+								</span>
+								<span>·</span>
+								<span className="text-sky-300">
+									Layer: {activeLayerId}
+									{limitSelectionToActiveLayer ? " [LOCKED]" : ""}
+								</span>
+							</div>
+							<div className="text-[9px] text-stone-300">
+								Pos: [{activeDisplayTransform.pos.join(", ")}] · Rot°: [{activeDisplayTransform.rotDeg.join(", ")}] · Axis:{" "}
+								<strong className="text-emerald-300">
+									{activeDisplayTransform.activeAxis ?? axisConstraint}
+								</strong>
+								{activeDisplayTransform.dragging ? " · DRAGGING" : ""}
+							</div>
+							<div className="text-[9px] text-stone-400">{hoveredHudInfo}</div>
+						</div>
+					</div>
+
+					<div className="pointer-events-none absolute bottom-1 left-1 rounded-none border border-stone-700 bg-black/80 px-1.5 py-0.5 text-[9px] text-stone-300">
+						{statusMsg}
+					</div>
+				</div>
+
+				{/* RIGHT PANE: Property Inspector — Rendered ONLY when >= 1 item is selected */}
+				{((mode === "house" && selectedKeys.length > 0) || (mode === "navmesh" && selectedNavNode !== null)) && (
+					<aside
+						data-testid="house-right-inspector"
+						className="flex h-full min-h-0 w-72 shrink-0 flex-col overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1"
+					>
+						{mode === "house" ? (
+							<>
+								<div className="mb-1 flex items-center justify-between gap-1 border-b border-stone-800 pb-1">
+									<div className="flex gap-0.5">
+										<button
+											type="button"
+											data-testid="house-insp-tab-components"
+											onClick={() => setRightInspectorTab("components")}
+											className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold ${
+												rightInspectorTab === "components"
+													? "bg-amber-500 text-stone-950"
+													: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+											}`}
+										>
+											<Sliders className="h-3 w-3" />
+											<span>Components</span>
+										</button>
+										<button
+											type="button"
+											data-testid="house-insp-tab-details"
+											onClick={() => setRightInspectorTab("details")}
+											className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold ${
+												rightInspectorTab === "details"
+													? "bg-amber-500 text-stone-950"
+													: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+											}`}
+										>
+											<Box className="h-3 w-3" />
+											<span>Tools &amp; Raw</span>
+										</button>
+									</div>
+									<button
+										type="button"
+										data-testid="house-insp-deselect"
+										onClick={() => setSelectedKeys([])}
+										className="border border-stone-700 bg-stone-900 px-1 py-0.5 text-[9px] text-stone-400 hover:text-white"
+									>
+										Deselect
+									</button>
+								</div>
+
+								{rightInspectorTab === "components" ? (
+									<div className="min-h-0 flex-1 overflow-y-auto">
+										<ComponentInspectorPanel
+											entities={unifiedMapEntities}
+											selectedKeys={selectedKeys}
+											targetKind="map"
+											onUpdateEntities={(nextEntities, actionLabel) => {
+												setBundle((prev) => UnifiedSceneModel.applyToMap(prev, nextEntities), actionLabel);
+											}}
+										/>
+									</div>
+								) : (
+									<div className="min-h-0 flex-1 overflow-y-auto rounded-none border border-stone-800 bg-[#0b0e14] p-1">
+										{renderSelectedInspector()}
+									</div>
+								)}
+							</>
+						) : (
+							selectedNavNode && (
 								<div className="space-y-1 rounded-none border border-stone-800 bg-[#0b0e14] p-1 text-[10px]">
 									<div className="flex items-center justify-between">
 										<span className="font-mono font-bold text-lime-300">Node {selectedNavNode.id}</span>
@@ -4880,12 +5288,11 @@ export const HouseGeometryEditor: React.FC<HouseGeometryEditorProps> = ({
 										</button>
 									</div>
 								</div>
-							)}
-						</div>
-					)}
-				</div>
-				}
-			/>
+							)
+						)}
+					</aside>
+				)}
+			</div>
 
 			{exportJson !== null && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2">

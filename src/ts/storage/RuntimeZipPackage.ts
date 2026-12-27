@@ -1,4 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { ContentManifestTypes } from "../../ghr/content/ContentManifestTypes";
+import { ContentPackageSystem } from "../../ghr/content/ContentPackageSystem";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { ObjCodec } from "../modeling/ObjCodec";
@@ -328,10 +330,46 @@ export const RuntimeZipPackage = {
 			writeJson("baseGameOverrides.json", bundle.baseGameOverrides);
 		}
 
+		// 10. Custom / Other non-standard imported files
+		for (const [otherKey, otherFile] of Object.entries(bundle.otherFiles ?? {})) {
+			const cleanPath = otherFile.path?.startsWith("Other/")
+				? otherFile.path
+				: `Other/${otherKey.replace(/^\/+/, "")}`;
+			try {
+				const binStr = atob(otherFile.dataB64);
+				const rawBytes = new Uint8Array(binStr.length);
+				for (let i = 0; i < binStr.length; i++) {
+					rawBytes[i] = binStr.charCodeAt(i);
+				}
+				VirtualPackageFs.writeFileBytes(vfs, cleanPath, rawBytes);
+			} catch {
+				// Ignore corrupt base64 other entry
+			}
+		}
+
 		const pkgType = options?.packageType ?? bundle.packageMeta?.type ?? "addon";
-		const manifest: RuntimeZipPackageTypes.ModManifestJson = {
+		const contentFiles = [
+			"checksums.json",
+			"textures/list.json",
+			"materials/list.json",
+			"meshes/list.json",
+			"audio/list.json",
+			"parts/list.json",
+			"missions/list.json",
+			"maps/list.json",
+			"routines/list.json",
+			...(bundle.baseGameOverrides ? ["baseGameOverrides.json"] : []),
+		];
+
+		const modernManifest: ContentManifestTypes.ContentPackageManifestJson = {
+			type: "samsoft.ghr.Content",
 			id: options?.packageId ?? bundle.packageMeta?.id ?? "samsoft.ghr_studio_export",
-			type: pkgType,
+			name: bundle.packageMeta?.name ?? "Repairman Content Package",
+			description: "Exported Repairman 2.0.0 content package.",
+			author: "Samsoft Studio User",
+			version: "1.0.0",
+			kind: pkgType,
+			contentFiles,
 			textureList: "textures/list.json",
 			materialList: "materials/list.json",
 			meshList: "meshes/list.json",
@@ -341,16 +379,13 @@ export const RuntimeZipPackage = {
 			mapList: "maps/list.json",
 			routineList: "routines/list.json",
 			baseGameOverrides: bundle.baseGameOverrides ? "baseGameOverrides.json" : undefined,
-			checksums: "checksums.json",
 		};
-		writeJson("manifest.json", manifest);
+		writeJson("index.json", modernManifest);
 
-		// Compute CRC32 map for every virtual file stored so far
-		const checksums: Record<string, string> = {};
-		for (const [path, info] of Object.entries(vfs.centralDirectory)) {
-			checksums[path] = info.crc32;
-		}
-		writeJson("checksums.json", checksums);
+		// Compute CRC32 map for every virtual file stored so far and wrap as samsoft.ghr.ChecksumCollection
+		const rawEntries = VirtualPackageFs.toRawZipEntries(vfs);
+		const checksumCollection = ContentPackageSystem.buildChecksumCollection(rawEntries);
+		writeJson("checksums.json", checksumCollection);
 
 		return zipSync(VirtualPackageFs.toRawZipEntries(vfs), { level: 6 });
 	},
@@ -426,8 +461,9 @@ export const RuntimeZipPackage = {
 			}
 		}
 
-		const manifestBytes = safeEntries["manifest.json"];
-		if (!manifestBytes) {
+		const indexBytes = safeEntries["index.json"];
+		const legacyManifestBytes = safeEntries["manifest.json"];
+		if (!indexBytes && !legacyManifestBytes) {
 			return {
 				ok: false,
 				isManifestPackage: false,
@@ -438,41 +474,83 @@ export const RuntimeZipPackage = {
 			};
 		}
 
-		let parsedManifest: Record<string, unknown>;
+		let parsedRaw: Record<string, unknown>;
+		const manifestAnchor = indexBytes ? "index.json" : "manifest.json";
 		try {
-			parsedManifest = JSON.parse(strFromU8(manifestBytes)) as Record<string, unknown>;
+			parsedRaw = JSON.parse(strFromU8((indexBytes ?? legacyManifestBytes)!)) as Record<string, unknown>;
 		} catch {
 			return {
 				ok: false,
 				isManifestPackage: false,
 				bundle: baseBundle ? structuredClone(baseBundle) : emptyBundle(),
-				warnings: ["Invalid JSON in manifest.json"],
+				warnings: [`Invalid JSON in ${manifestAnchor}`],
 				checksumMismatches: 0,
 				counts,
 			};
 		}
 
-		// Check if it is our new manifest format (has id + type or *List refs) rather than legacy ghr_studio_bundle_v1 stats manifest
-		const isModManifest =
-			typeof parsedManifest.id === "string" ||
-			typeof parsedManifest.textureList === "string" ||
-			typeof parsedManifest.meshList === "string" ||
-			typeof parsedManifest.mapList === "string" ||
-			typeof parsedManifest.routineList === "string" ||
-			typeof parsedManifest.type === "string";
+		let modernManifest: ContentManifestTypes.ContentPackageManifestJson | null = null;
+		let manifest: RuntimeZipPackageTypes.ModManifestJson;
 
-		if (!isModManifest) {
-			return {
-				ok: false,
-				isManifestPackage: false,
-				bundle: baseBundle ? structuredClone(baseBundle) : emptyBundle(),
-				warnings,
-				checksumMismatches: 0,
-				counts,
+		if (indexBytes && (parsedRaw.type === "samsoft.ghr.Content" || parsedRaw.type === "ghr.Content")) {
+			const validation = ContentPackageSystem.validateContentPackageManifest(parsedRaw);
+			if (!validation.ok || !validation.data) {
+				return {
+					ok: false,
+					isManifestPackage: true,
+					bundle: baseBundle ? structuredClone(baseBundle) : emptyBundle(),
+					warnings: validation.errors,
+					checksumMismatches: 0,
+					counts,
+				};
+			}
+			warnings.push(...validation.warnings);
+			modernManifest = validation.data;
+			manifest = {
+				id: modernManifest.id,
+				type: modernManifest.kind === "replace" ? "replace" : "addon",
+				name: modernManifest.name,
+				version: modernManifest.version,
+				author: modernManifest.author,
+				description: modernManifest.description,
+				textureList: modernManifest.textureList,
+				materialList: modernManifest.materialList,
+				meshList: modernManifest.meshList,
+				audioList: modernManifest.audioList,
+				partList: modernManifest.partList,
+				missionList: modernManifest.missionList,
+				mapList: modernManifest.mapList,
+				routineList: modernManifest.routineList,
+				baseGameOverrides: modernManifest.baseGameOverrides,
+				checksums: modernManifest.contentFiles.find((f) => f.endsWith("checksums.json")) ?? "checksums.json",
 			};
+		} else {
+			// Check if it is our legacy manifest format (has id + type or *List refs) rather than ghr_studio_bundle_v1 stats manifest
+			const isModManifest =
+				typeof parsedRaw.id === "string" ||
+				typeof parsedRaw.textureList === "string" ||
+				typeof parsedRaw.meshList === "string" ||
+				typeof parsedRaw.mapList === "string" ||
+				typeof parsedRaw.routineList === "string" ||
+				typeof parsedRaw.type === "string";
+
+			if (!isModManifest) {
+				return {
+					ok: false,
+					isManifestPackage: false,
+					bundle: baseBundle ? structuredClone(baseBundle) : emptyBundle(),
+					warnings,
+					checksumMismatches: 0,
+					counts,
+				};
+			}
+
+			manifest = parsedRaw as unknown as RuntimeZipPackageTypes.ModManifestJson;
+			const upgraded = ContentPackageSystem.upgradeLegacyManifest(manifest);
+			modernManifest = upgraded.modern;
+			warnings.push(...upgraded.warnings);
 		}
 
-		const manifest = parsedManifest as unknown as RuntimeZipPackageTypes.ModManifestJson;
 		const modType: RuntimeZipPackageTypes.ModPackageType =
 			manifest.type === "replace" ? "replace" : "addon";
 
@@ -480,24 +558,32 @@ export const RuntimeZipPackage = {
 		const out = modType === "replace" || !baseBundle ? emptyBundle() : structuredClone(baseBundle);
 		if (!out.routines) out.routines = {};
 		if (!out.bakedObjs) out.bakedObjs = {};
+		if (!out.otherFiles) out.otherFiles = {};
 		out.assets = AssetLibrary.normalizeAssetSection(out.assets);
 
-		// Optional CRC32 checksum verification
+		// Optional CRC32 checksum verification (modern samsoft.ghr.ChecksumCollection or legacy flat map)
 		let checksumMismatches = 0;
 		const checksumRef = manifest.checksums ?? (safeEntries["checksums.json"] ? "checksums.json" : undefined);
 		if (checksumRef) {
 			try {
-				const cPath = VirtualPackageFs.resolvePackagePath("manifest.json", checksumRef);
+				const cPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, checksumRef);
 				if (safeEntries[cPath]) {
-					const expectedMap = JSON.parse(strFromU8(safeEntries[cPath])) as Record<string, string>;
-					const mismatches = Crc32Utils.verifyChecksums(safeEntries, expectedMap);
-					checksumMismatches = mismatches.length;
-					for (const m of mismatches) {
-						warnings.push(
-							m.actual === null
-								? `Checksum failure: missing file ${m.path}`
-								: `Checksum mismatch on ${m.path}: expected ${m.expected}, got ${m.actual}`,
-						);
+					const parsedChecksum = ContentPackageSystem.validateChecksumCollection(
+						JSON.parse(strFromU8(safeEntries[cPath])),
+					);
+					if (parsedChecksum.ok && parsedChecksum.data) {
+						warnings.push(...parsedChecksum.warnings);
+						const mismatches = Crc32Utils.verifyChecksums(safeEntries, parsedChecksum.data.checksums);
+						checksumMismatches = mismatches.length;
+						for (const m of mismatches) {
+							warnings.push(
+								m.actual === null
+									? `Checksum failure: missing file ${m.path}`
+									: `Checksum mismatch on ${m.path}: expected ${m.expected}, got ${m.actual}`,
+							);
+						}
+					} else {
+						warnings.push(...parsedChecksum.errors);
 					}
 				}
 			} catch (err) {
@@ -522,10 +608,25 @@ export const RuntimeZipPackage = {
 			warnings: [...warnings],
 		};
 
+		// Import unknown/miscellaneous files located under Other/
+		for (const [entryPath, entryBytes] of Object.entries(safeEntries)) {
+			if (entryPath.startsWith("Other/") || entryPath.startsWith("other/")) {
+				const normPath = `Other/${entryPath.slice(6).replace(/^\/+/, "")}`;
+				const fileName = normPath.split("/").pop() ?? normPath;
+				out.otherFiles[normPath] = {
+					path: normPath,
+					name: fileName,
+					mimeType: guessMimeFromExt(normPath),
+					dataB64: RoutineBytecode.bytesToBase64(entryBytes),
+					sizeBytes: entryBytes.byteLength,
+				};
+			}
+		}
+
 		// 1. Textures list
 		if (manifest.textureList) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.textureList);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.textureList);
 				const files = readListEntries(safeEntries, listPath, warnings);
 				for (const fp of files) {
 					const b = safeEntries[fp];
@@ -563,7 +664,7 @@ export const RuntimeZipPackage = {
 		// 2. Material list
 		if (manifest.materialList) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.materialList);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.materialList);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -581,7 +682,7 @@ export const RuntimeZipPackage = {
 		// 3. Mesh list
 		if (manifest.meshList) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.meshList);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.meshList);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -619,7 +720,7 @@ export const RuntimeZipPackage = {
 		const audioListRef = manifest.audioList ?? manifest.soundList;
 		if (audioListRef) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", audioListRef);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, audioListRef);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -652,7 +753,7 @@ export const RuntimeZipPackage = {
 		// 5. Part list
 		if (manifest.partList) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.partList);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.partList);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -687,7 +788,7 @@ export const RuntimeZipPackage = {
 		const mapListRef = manifest.mapList ?? manifest.houseList;
 		if (mapListRef) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", mapListRef);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, mapListRef);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -713,7 +814,7 @@ export const RuntimeZipPackage = {
 		// 7. Mission list
 		if (manifest.missionList) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.missionList);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.missionList);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -732,7 +833,7 @@ export const RuntimeZipPackage = {
 		const routineListRef = manifest.routineList ?? manifest.subroutineList;
 		if (routineListRef) {
 			try {
-				const listPath = VirtualPackageFs.resolvePackagePath("manifest.json", routineListRef);
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, routineListRef);
 				for (const fp of readListEntries(safeEntries, listPath, warnings)) {
 					const b = safeEntries[fp];
 					if (!b) continue;
@@ -762,7 +863,7 @@ export const RuntimeZipPackage = {
 		// 9. Optional Base Game Overrides
 		if (manifest.baseGameOverrides) {
 			try {
-				const oPath = VirtualPackageFs.resolvePackagePath("manifest.json", manifest.baseGameOverrides);
+				const oPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, manifest.baseGameOverrides);
 				if (safeEntries[oPath]) {
 					out.baseGameOverrides = JSON.parse(strFromU8(safeEntries[oPath]));
 				}

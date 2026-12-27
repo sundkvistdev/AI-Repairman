@@ -21,6 +21,7 @@ import { SettingsModal } from "./ui/SettingsModal";
 import { SaveLoadModal } from "./ui/SaveLoadModal";
 import { CheatConsoleModal } from "./ui/CheatConsoleModal";
 import { DeveloperEditorModal } from "./ui/DeveloperEditorModal";
+import { DialogViewspace } from "./ui/DialogViewspace";
 import { WireColorConventions } from "./simulation/WireColorConventions";
 import { GraphicsSettings } from "./simulation/GraphicsSettings";
 import { GraphicsSettingsTypes } from "./simulation/GraphicsSettingsTypes";
@@ -310,6 +311,9 @@ export const GameApp: React.FC = () => {
 			},
 			setSubpartSignal: (targetId, signal, value, context) => {
 				viewportRef.current?.setPropSubpartSignal(targetId, signal, value, context);
+			},
+			setComponentProp: (targetId, component, property, value, context) => {
+				viewportRef.current?.setTargetComponentProp(targetId, component, property, value, context);
 			},
 			playSound: (soundId) => {
 				soundRef.current?.playSoundById(soundId);
@@ -2298,8 +2302,15 @@ export const GameApp: React.FC = () => {
 							window.setTimeout(() => viewportRef.current?.requestPointerLockSafe(), 30);
 						}
 					}}
+					onExitToTitle={() => {
+						setDevEditorOpen(false);
+						document.body.dataset.state = "title";
+						setGameState("title");
+					}}
 				/>
 			)}
+
+			<DialogViewspace />
 
 			{/* Black fade curtain for Grandma 3 AM front door transition */}
 			<div

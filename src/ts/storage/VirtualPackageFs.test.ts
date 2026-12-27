@@ -110,8 +110,16 @@ test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc bina
 test("RuntimeZipPackage exports default Core Asset Pack ZIP and round-trips cleanly", () => {
 	const coreZip = ZipArchiveCodec.exportCoreBundleToZipBytes(null, {}, { packageType: "replace" });
 	const raw = unzipSync(coreZip);
-	assert.ok(raw["manifest.json"]);
+	assert.ok(raw["index.json"], "New packages should emit index.json");
+	assert.equal(raw["manifest.json"], undefined, "New packages must omit deprecated manifest.json");
+	assert.ok(raw["checksums.json"]);
 	assert.ok(raw["baseGameOverrides.json"]);
+
+	const parsedIndex = JSON.parse(new TextDecoder().decode(raw["index.json"])) as { type: string; kind: string };
+	assert.equal(parsedIndex.type, "samsoft.ghr.Content");
+	assert.equal(parsedIndex.kind, "replace");
+	const parsedChecksums = JSON.parse(new TextDecoder().decode(raw["checksums.json"])) as { type: string };
+	assert.equal(parsedChecksums.type, "samsoft.ghr.ChecksumCollection");
 
 	const reimported = ZipArchiveCodec.importBundleFromZipBytes(coreZip);
 	assert.equal(reimported.ok, true);

@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
 import { MissionCatalog } from "../../simulation/MissionCatalog";
 import { MissionCatalogTypes } from "../../simulation/MissionCatalogTypes";
 import { HouseLoader } from "../../simulation/HouseLoader";
@@ -7,17 +8,24 @@ import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes"
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
 import { Download, Play, Plus, Save, Trash2 } from "lucide-react";
 
 export interface MissionEditorPanelProps {
+	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 	onMissionSaved: (missionId: string) => void;
 	onPlaytestMission: (missionId: string) => void;
 }
 
 export const MissionEditorPanel: React.FC<MissionEditorPanelProps> = ({
+	isActive = true,
 	history,
+	bridgeRef,
+	onStatusChange,
 	onMissionSaved,
 	onPlaytestMission,
 }) => {
@@ -169,6 +177,76 @@ export const MissionEditorPanel: React.FC<MissionEditorPanelProps> = ({
 		if (!clean || cur.includes(clean)) return cur;
 		return [...cur, clean];
 	};
+
+	const statusInfo = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			selectionCount: 0,
+			targetKind: `Mission(${mission.tasks.length} tasks)`,
+			categoryPath: `Missions/${mission.missionId}`,
+			itemId: mission.missionId,
+			progressText: statusMsg,
+		}),
+		[mission.tasks.length, mission.missionId, statusMsg],
+	);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(statusInfo);
+	}, [isActive, statusInfo]);
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: () => handleNewMission(),
+			openItem: (itemId) => {
+				const found = MissionCatalog.getAll().find((m) => m.missionId === itemId);
+				if (found) {
+					setMission(structuredClone(found));
+					setStatusMsg(`Loaded mission "${found.title}".`);
+				}
+			},
+			save: () => {
+				const savedId = handleSave();
+				return { ok: true, savedId, message: `Saved Missions/${savedId}` };
+			},
+			saveAsPath: (categoryPath, name) => {
+				const val = ContentPackageSystem.validateSaveCategoryPath("Missions", categoryPath);
+				if (!val.ok) return { ok: false, error: val.error };
+				const leafRaw = val.normalizedPath.replace(/^Missions\//i, "").replace(/\.json$/i, "");
+				const cleanId =
+					leafRaw.replace(/[^a-zA-Z0-9_-]+/g, "_") || `custom_mission_${Date.now().toString(36).slice(-4)}`;
+				const toSave: MissionCatalogTypes.MissionDefinition = {
+					...structuredClone(missionRef.current),
+					missionId: cleanId,
+					title: name?.trim() || missionRef.current.title || cleanId,
+					isCustom: true,
+				};
+				DeveloperContentStore.saveCustomMission(toSave);
+				setMissions(MissionCatalog.getAll());
+				setMission(toSave);
+				onMissionSaved(cleanId);
+				setStatusMsg(`Saved As ${val.normalizedPath} (${cleanId}).`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () => ({
+				defaultFilename: `${missionRef.current.missionId || "mission"}.json`,
+				content: JSON.stringify(missionRef.current, null, "\t"),
+				mimeType: "application/json",
+			}),
+			hasSelection: () => false,
+			getSelectionLabel: () => "",
+			copySelection: () => null,
+			cutSelection: () => null,
+			pasteClipboard: () => false,
+			duplicateSelection: () => {},
+			deleteSelection: () => {},
+			getViewOptions: () => [],
+			toggleViewOption: () => {},
+			getStatus: () => statusInfo,
+		};
+	}, [bridgeRef, statusInfo, onMissionSaved]);
 
 	return (
 		<div className="flex h-full min-h-0 flex-col gap-1">

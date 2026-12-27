@@ -1,0 +1,7 @@
+{
+	"type": "ghr.GameContent",
+	"contentDirectories": [
+		"ghr.content/"
+	],
+	"contentDirectoryVersionedContentFile": "index.json"
+}

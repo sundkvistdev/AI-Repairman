@@ -9,6 +9,7 @@ import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { GraphicsSettings } from "../../simulation/GraphicsSettings";
 import { HouseMaterials, HouseMaterialPalette } from "../../world/HouseMaterials";
 import { FixtureMeshes, FixtureVisualHandle } from "../../world/FixtureMeshes";
+import { ThreeResourceDisposer } from "../../world/ThreeResourceDisposer";
 import { PartSubpartUtils } from "../../simulation/PartSubpartUtils";
 import { EditorCoreTypes } from "../../editor/EditorCoreTypes";
 import { EditorLayerUtils } from "../../editor/EditorLayerUtils";
@@ -25,14 +26,18 @@ import { AssetLibrary } from "../../assets/AssetLibrary";
 import { EditorSettings } from "../../editor/EditorSettings";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
 import { EditorHistoryManager } from "../../editor/EditorHistoryManager";
+import { StudioBridgeTypes } from "../../editor/StudioBridgeTypes";
+import { UnifiedSceneModel } from "../../editor/UnifiedSceneModel";
+import { UnifiedSceneModelTypes } from "../../editor/UnifiedSceneModelTypes";
+import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem";
 import { AssetMaterialFactory } from "../../world/AssetMaterialFactory";
+import { ComponentInspectorPanel } from "./ComponentInspectorPanel";
 import { EditorLayerPanel } from "./EditorLayerPanel";
 import { EditorHierarchyItem, EditorHierarchyPanel } from "./EditorHierarchyPanel";
 import { EditorGridCameraBar } from "./EditorGridCameraBar";
 import { PartModelerPanel } from "./PartModelerPanel";
 import { UvEditorPanel } from "./UvEditorPanel";
 import { ComboAutocomplete } from "./EditorUiPrimitives";
-import { ResizableSplitPane } from "./ResizableSplitPane";
 import {
 	Box,
 	Copy,
@@ -53,6 +58,8 @@ export interface PartAssetEditorProps {
 	externalToolCmd?: { tool: string; seq: number };
 	isActive?: boolean;
 	history?: EditorHistoryManager;
+	bridgeRef?: React.MutableRefObject<StudioBridgeTypes.StudioWorkspaceHandle | null>;
+	onStatusChange?: (status: StudioBridgeTypes.StudioStatusInfo) => void;
 	onPartSaved: (partId: string) => void;
 }
 
@@ -516,6 +523,8 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 	externalToolCmd,
 	isActive = true,
 	history,
+	bridgeRef,
+	onStatusChange,
 	onPartSaved,
 }) => {
 	const [choices, setChoices] = useState<PartEntryChoice[]>(() => listEditableParts());
@@ -553,13 +562,16 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 	} | null>(null);
 
 	// Transform, Grid, Camera & Workbench UI State
-	const [inspectorTab, setInspectorTab] = useState<"hierarchy" | "layers" | "inspector" | "modeler" | "meta">("hierarchy");
+	const [leftSideTab, setLeftSideTab] = useState<"hierarchy" | "layers">("hierarchy");
+	const [inspectorTab, setInspectorTab] = useState<"components" | "inspector" | "modeler" | "meta">("components");
 	const [viewportMode, setViewportMode] = useState<"3d" | "split" | "uv">("3d");
 	const [meshEditMode, setMeshEditMode] = useState<MeshModelerTypes.MeshEditSelectionMode>("object");
 	const [selectedVerts, setSelectedVerts] = useState<number[]>([]);
 	const [selectedEdges, setSelectedEdges] = useState<number[]>([]);
 	const [selectedFaces, setSelectedFaces] = useState<number[]>([]);
 	const [gizmoMode, setGizmoMode] = useState<"translate" | "rotate" | "scale">("translate");
+	const gizmoModeRef = useRef(gizmoMode);
+	gizmoModeRef.current = gizmoMode;
 	const [axisConstraint, setAxisConstraint] = useState<EditorCoreTypes.EditorAxisConstraint>("free");
 	const [gridConfig, setGridConfig] = useState<EditorCoreTypes.EditorGridConfig>(() => {
 		const base = EditorGridHelper.createDefaultPartGridConfig();
@@ -584,8 +596,11 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		});
 	}, []);
 
+	const lastAppliedToolSeqRef = useRef<number>(-1);
 	useEffect(() => {
-		if (!externalToolCmd) return;
+		if (!externalToolCmd || externalToolCmd.seq <= 0) return;
+		if (externalToolCmd.seq === lastAppliedToolSeqRef.current) return;
+		lastAppliedToolSeqRef.current = externalToolCmd.seq;
 		if (externalToolCmd.tool === "select") {
 			setSelectionMode("click");
 		} else if (externalToolCmd.tool === "move") {
@@ -760,6 +775,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 
 	// Sync KeybindManager group & fly layer
 	useEffect(() => {
+		if (!isActive) return;
 		KeybindManager.setActiveGroup("part_editor");
 		const refresh = () => {
 			setKeybindSummary({
@@ -769,7 +785,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		};
 		refresh();
 		return KeybindManager.subscribe(refresh);
-	}, []);
+	}, [isActive]);
 
 	useEffect(() => {
 		KeybindManager.setRuntimeLayerEnabled("editor_fly_cam", cameraState.mode === "fly_wasd");
@@ -1473,6 +1489,13 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			window.removeEventListener("keyup", onKeyUpFly);
 			transform.dispose();
 			orbit.dispose();
+			state.handle?.dispose();
+			state.handle = null;
+			ThreeResourceDisposer.clearGroupWithDispose(partRoot);
+			ThreeResourceDisposer.clearGroupWithDispose(selectionGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(meshSubObjGroup);
+			ThreeResourceDisposer.clearGroupWithDispose(gridGroup);
+			ThreeResourceDisposer.disposeObject3D(wallBack, true);
 			for (const d of state.palette.disposables) {
 				d.dispose();
 			}
@@ -1499,15 +1522,11 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		ctx.transform.detach();
 		ctx.objectMap.clear();
 		ctx.wallBack.visible = meta.kind !== "prop";
-		while (ctx.partRoot.children.length > 0) {
-			ctx.partRoot.remove(ctx.partRoot.children[0]);
-		}
-		while (ctx.selectionGroup.children.length > 0) {
-			ctx.selectionGroup.remove(ctx.selectionGroup.children[0]);
-		}
-		while (ctx.meshSubObjGroup.children.length > 0) {
-			ctx.meshSubObjGroup.remove(ctx.meshSubObjGroup.children[0]);
-		}
+		ctx.handle?.dispose();
+		ctx.handle = null;
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.partRoot);
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.selectionGroup);
+		ThreeResourceDisposer.clearGroupWithDispose(ctx.meshSubObjGroup);
 
 		const mappedKind: ElectricalCatalogTypes.PlacedFixture["kind"] =
 			meta.kind === "lamp_base"
@@ -1621,6 +1640,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 				const lDef = layers.find((l) => l.id === lId);
 				if (!lDef?.locked) {
 					ctx.transform.attach(target);
+					ctx.transform.setMode(gizmoModeRef.current);
 				}
 			}
 		}
@@ -1898,6 +1918,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 	// KeybindManager listener for Part Studio
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (!isActiveRef.current) return;
 			flyKeysRef.current.add(e.code);
 			const match = KeybindManager.resolveEvent(e, { groupId: "part_editor" });
 			if (!match) return;
@@ -2346,6 +2367,242 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		});
 	};
 
+	const unifiedPartEntities = useMemo<UnifiedSceneModelTypes.UnifiedEntity[]>(
+		() => UnifiedSceneModel.extractFromPart(meta, geo),
+		[meta, geo],
+	);
+
+	const mappedUnifiedSelectionKeys = useMemo(() => {
+		const out: string[] = [];
+		for (const k of selectedKeys) {
+			if (k.startsWith("el:")) {
+				out.push(`elements:${k.slice(3)}`);
+			} else if (k.startsWith("sub:") && !k.slice(4).includes(".")) {
+				out.push(`subparts:${k.slice(4)}`);
+			}
+		}
+		return out;
+	}, [selectedKeys]);
+
+	const activePartCoords = useMemo<[number, number, number]>(() => {
+		if (liveTransformReadout?.dragging) return liveTransformReadout.pos;
+		if (currentElement?.pos) return [clampN(currentElement.pos[0]), clampN(currentElement.pos[1]), clampN(currentElement.pos[2])];
+		if (currentSubpart?.pos) return [clampN(currentSubpart.pos[0]), clampN(currentSubpart.pos[1]), clampN(currentSubpart.pos[2])];
+		return [0, 0, 0];
+	}, [liveTransformReadout, currentElement, currentSubpart]);
+
+	const activePartAngles = useMemo<[number, number, number]>(() => {
+		if (liveTransformReadout?.dragging) return liveTransformReadout.rotDeg;
+		if (currentElement) return RotationDegreesUtils.resolveEulerDegrees(currentElement.rotDeg, currentElement.rot);
+		if (currentSubpart) return RotationDegreesUtils.resolveEulerDegrees(currentSubpart.rotDeg, currentSubpart.rot);
+		return [0, 0, 0];
+	}, [liveTransformReadout, currentElement, currentSubpart]);
+
+	const onStatusChangeRef = useRef(onStatusChange);
+	onStatusChangeRef.current = onStatusChange;
+
+	const currentPartStatus = useMemo<StudioBridgeTypes.StudioStatusInfo>(
+		() => ({
+			coords: activePartCoords,
+			angles: activePartAngles,
+			selectionCount: selectedKeys.length,
+			targetKind:
+				selectedKeys.length > 1
+					? "Multi"
+					: currentElement
+						? `Element(${currentElement.shape})`
+						: currentSubpart
+							? `Subpart(${currentSubpart.template})`
+							: "Part",
+			categoryPath: `Parts/${meta.kind}/${meta.id}`,
+			itemId: meta.id,
+			progressText: statusMsg,
+		}),
+		[activePartCoords, activePartAngles, selectedKeys.length, currentElement, currentSubpart, meta.kind, meta.id, statusMsg],
+	);
+
+	useEffect(() => {
+		if (!isActive) return;
+		onStatusChangeRef.current?.(currentPartStatus);
+	}, [isActive, currentPartStatus]);
+
+	const handleSelectPartFromKeyRef = useRef(selectPartFromKey);
+	handleSelectPartFromKeyRef.current = selectPartFromKey;
+	const handleSavePartRef = useRef(handleSavePart);
+	handleSavePartRef.current = handleSavePart;
+	const handleCreateNewPartRef = useRef(handleCreateNewPart);
+	handleCreateNewPartRef.current = handleCreateNewPart;
+
+	useEffect(() => {
+		if (!bridgeRef) return;
+		bridgeRef.current = {
+			createNew: () => {
+				handleCreateNewPartRef.current();
+			},
+			openItem: (itemId, subCategory) => {
+				const list = listEditableParts();
+				const hit =
+					(subCategory ? list.find((p) => p.id === itemId && p.kind === subCategory) : undefined) ??
+					list.find((p) => p.id === itemId);
+				if (hit) {
+					handleSelectPartFromKeyRef.current(`${hit.kind}:${hit.id}`);
+				}
+			},
+			save: () => {
+				handleSavePartRef.current();
+				return {
+					ok: true,
+					savedId: metaRef.current.id,
+					message: `Saved Parts/${metaRef.current.id}`,
+				};
+			},
+			saveAsPath: (categoryPath, name) => {
+				const val = ContentPackageSystem.validateSaveCategoryPath("Parts", categoryPath);
+				if (!val.ok) {
+					return { ok: false, error: val.error };
+				}
+				const leafRaw = val.normalizedPath.replace(/^Parts\//i, "").replace(/\.json$/i, "");
+				const cleanId =
+					leafRaw.replace(/[^a-zA-Z0-9_-]+/g, "_") || `custom_part_${Date.now().toString(36).slice(-4)}`;
+				const finalMeta: PartCatalogLoaderTypes.PartMetadataFile = {
+					...metaRef.current,
+					id: cleanId,
+					name: name?.trim() || metaRef.current.name || cleanId,
+					geometryFile: `${cleanId}_geometry.json`,
+					isCustom: true,
+				};
+				const finalGeo: PartCatalogLoaderTypes.FixtureGeometryDefinition = {
+					...geoRef.current,
+					layers: layersRef.current,
+				};
+				MeshBakeCache.clear();
+				DeveloperContentStore.saveCustomPart(finalMeta, finalGeo);
+				ElectricalCatalog.reloadRegistry();
+				const updatedChoices = listEditableParts();
+				setChoices(updatedChoices);
+				setSelectedChoiceKey(`${finalMeta.kind}:${finalMeta.id}`);
+				metaRef.current = finalMeta;
+				geoRef.current = finalGeo;
+				setMetaRaw(finalMeta);
+				setGeoRaw(finalGeo);
+				onPartSaved(cleanId);
+				setStatusMsg(`Saved As ${val.normalizedPath} (${cleanId}).`);
+				return { ok: true, savedPath: val.normalizedPath };
+			},
+			exportContent: () => ({
+				defaultFilename: `${metaRef.current.id || "part"}.json`,
+				content: JSON.stringify({ meta: metaRef.current, geometry: geoRef.current }, null, "\t"),
+				mimeType: "application/json",
+			}),
+			hasSelection: () => selectedKeysRef.current.length > 0,
+			getSelectionLabel: () => `${selectedKeysRef.current.length} part node(s)`,
+			copySelection: () => {
+				const items: Array<{ kind: "el" | "sub"; data: unknown }> = [];
+				for (const k of selectedKeysRef.current) {
+					if (k.startsWith("el:")) {
+						const el = geoRef.current.elements[Number(k.slice(3))];
+						if (el) items.push({ kind: "el", data: structuredClone(el) });
+					} else if (k.startsWith("sub:")) {
+						const sp = getSubpartByPath(geoRef.current.subparts, k.slice(4));
+						if (sp) items.push({ kind: "sub", data: structuredClone(sp) });
+					}
+				}
+				if (items.length === 0) return null;
+				return {
+					kind: "part_items",
+					payload: items,
+					label: `${items.length} part node(s)`,
+				};
+			},
+			cutSelection: () => {
+				const items: Array<{ kind: "el" | "sub"; data: unknown }> = [];
+				for (const k of selectedKeysRef.current) {
+					if (k.startsWith("el:")) {
+						const el = geoRef.current.elements[Number(k.slice(3))];
+						if (el) items.push({ kind: "el", data: structuredClone(el) });
+					} else if (k.startsWith("sub:")) {
+						const sp = getSubpartByPath(geoRef.current.subparts, k.slice(4));
+						if (sp) items.push({ kind: "sub", data: structuredClone(sp) });
+					}
+				}
+				if (items.length === 0) return null;
+				handleDeleteSelected();
+				return {
+					kind: "part_items",
+					payload: items,
+					label: `${items.length} part node(s)`,
+				};
+			},
+			pasteClipboard: (clip) => {
+				if (!clip || clip.kind !== "part_items" || !Array.isArray(clip.payload)) return false;
+				const entries = clip.payload as Array<{ kind: "el" | "sub"; data: Record<string, unknown> }>;
+				if (entries.length === 0) return false;
+				const addedKeys: string[] = [];
+				setGeo((prev) => {
+					const next = structuredClone(prev);
+					for (const entry of entries) {
+						const clone = structuredClone(entry.data);
+						if (Array.isArray(clone.pos)) {
+							clone.pos = [clampN(Number(clone.pos[0]) + 0.03), Number(clone.pos[1]), Number(clone.pos[2])];
+						}
+						if (typeof clone.id === "string") {
+							clone.id = `${clone.id}_copy`;
+						}
+						if (entry.kind === "el") {
+							next.elements.push(clone as unknown as PartCatalogLoaderTypes.PartGeometryElement);
+							addedKeys.push(`el:${next.elements.length - 1}`);
+						} else {
+							next.subparts = next.subparts ?? [];
+							next.subparts.push(clone as unknown as PartCatalogLoaderTypes.PartSubpartNode);
+							addedKeys.push(`sub:${next.subparts.length - 1}`);
+						}
+					}
+					return next;
+				}, "Paste Part Node(s)");
+				if (addedKeys.length > 0) {
+					setPrimaryKey(addedKeys[0]);
+					setSelectedKeys(addedKeys);
+					setStatusMsg(`Pasted ${addedKeys.length} part node(s).`);
+					return true;
+				}
+				return false;
+			},
+			duplicateSelection: () => {
+				handleDuplicateSelected();
+			},
+			deleteSelection: () => {
+				handleDeleteSelected();
+			},
+			getViewOptions: () => [
+				{ id: "grid", label: "Show Part Grid", checked: gridConfig.enabled },
+				{ id: "snap", label: "Grid & Rotation Snap", checked: gridConfig.snapEnabled },
+				{ id: "origin", label: "Camera Origin Pivot Gizmo", checked: cameraState.showOriginGizmo },
+				{ id: "vp_3d", label: "Viewport: 3D Only", checked: viewportMode === "3d" },
+				{ id: "vp_split", label: "Viewport: Split 3D + UV", checked: viewportMode === "split" },
+				{ id: "vp_uv", label: "Viewport: 2D UV Only", checked: viewportMode === "uv" },
+			],
+			toggleViewOption: (optId) => {
+				if (optId === "grid") setGridConfig((g) => ({ ...g, enabled: !g.enabled }));
+				else if (optId === "snap") setGridConfig((g) => ({ ...g, snapEnabled: !g.snapEnabled }));
+				else if (optId === "origin") setCameraState((c) => ({ ...c, showOriginGizmo: !c.showOriginGizmo }));
+				else if (optId === "vp_3d") setViewportMode("3d");
+				else if (optId === "vp_split") setViewportMode("split");
+				else if (optId === "vp_uv") setViewportMode("uv");
+			},
+			getStatus: () => currentPartStatus,
+		};
+	}, [
+		bridgeRef,
+		onPartSaved,
+		handleDuplicateSelected,
+		handleDeleteSelected,
+		gridConfig.enabled,
+		gridConfig.snapEnabled,
+		cameraState.showOriginGizmo,
+		viewportMode,
+		currentPartStatus,
+	]);
+
 	return (
 		<div className="flex h-full min-h-0 flex-col gap-0.5 text-[10px]">
 			{/* Top Toolbar */}
@@ -2455,17 +2712,271 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 				onChangeAxisConstraint={setAxisConstraint}
 			/>
 
-			{/* Main Workbench Grid with Experimental Draggable Split Pane */}
-			<ResizableSplitPane
-				direction="horizontal"
-				defaultRatio={0.73}
-				minFirstPx={300}
-				minSecondPx={240}
-				storageKey="split:parts:main"
-				className="min-h-0 flex-1"
-				onResize={() => threeRef.current?.onResize()}
-				first={
-				<div className="flex h-full min-h-[360px] min-w-0 flex-1 flex-col gap-0.5 pr-0.5">
+			{/* Main 3-Pane IDE Layout: Left Hierarchy | Center 3D/UV Viewport | Conditional Right Inspector */}
+			<div className="flex min-h-0 flex-1 gap-1">
+				{/* LEFT PANE: Hierarchy & Layers */}
+				<aside
+					data-testid="part-left-hierarchy"
+					className="flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1"
+				>
+					<div className="flex items-center gap-0.5 border-b border-stone-800 pb-1">
+						{(
+							[
+								["hierarchy", ListTree, "Hierarchy"],
+								["layers", Layers, `Layers(${layers.length})`],
+							] as const
+						).map(([tKey, Icon, tLabel]) => (
+							<button
+								key={tKey}
+								type="button"
+								data-testid={`part-side-tab-${tKey}`}
+								onClick={() => setLeftSideTab(tKey)}
+								className={`inline-flex flex-1 items-center justify-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-bold ${
+									leftSideTab === tKey
+										? "bg-amber-500 text-stone-950"
+										: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+								}`}
+							>
+								<Icon className="h-3 w-3" />
+								<span>{tLabel}</span>
+							</button>
+						))}
+					</div>
+
+					{/* Quick Add Row */}
+					<div className="flex flex-wrap items-center gap-0.5 rounded-none border border-stone-800 bg-[#0b0e14] p-0.5 text-[9px]">
+						<span className="px-0.5 font-bold text-stone-400">+Sub:</span>
+						{(
+							[
+								"empty",
+								"mesh",
+								"light_source",
+								"rocker_switch",
+								"indicator_bulb",
+								"housing_panel",
+								"collider",
+								"interactable",
+							] as const
+						).map((tpl) => (
+							<button
+								key={tpl}
+								type="button"
+								data-testid={`btn-add-subpart-${tpl}`}
+								onClick={() => handleAddSubpart(tpl)}
+								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[9px] font-semibold ${
+									tpl === "empty"
+										? "bg-cyan-700 text-white hover:bg-cyan-600"
+										: tpl === "mesh"
+											? "bg-indigo-700 text-white hover:bg-indigo-600"
+											: tpl === "collider"
+												? "bg-emerald-700 text-white hover:bg-emerald-600"
+												: tpl === "interactable"
+													? "bg-amber-600 text-stone-950 hover:bg-amber-500"
+													: "bg-sky-700 text-white hover:bg-sky-600"
+								}`}
+							>
+								<Plus className="h-2.5 w-2.5" />
+								<span>{tpl}</span>
+							</button>
+						))}
+						<span className="ml-0.5 px-0.5 font-bold text-stone-400">+El:</span>
+						{(["box", "cylinder", "dome"] as const).map((sh) => (
+							<button
+								key={sh}
+								type="button"
+								onClick={() => handleAddElement(sh)}
+								className="inline-flex items-center gap-0.5 rounded-none bg-stone-700 px-1 py-0.5 text-[9px] font-semibold text-stone-100 hover:bg-stone-600"
+							>
+								<Plus className="h-2.5 w-2.5" />
+								<span>{sh}</span>
+							</button>
+						))}
+					</div>
+
+					<div className="min-h-0 flex-1 overflow-y-auto">
+						{leftSideTab === "layers" ? (
+							<EditorLayerPanel
+								layers={layers}
+								activeLayerId={activeLayerId}
+								limitSelectionToActiveLayer={limitSelectionToActiveLayer}
+								itemCountsByLayer={itemCountsByLayer}
+								selectedCount={selectedKeys.length}
+								onSelectActiveLayer={(id) => setActiveLayerId(id)}
+								onToggleLimitToActiveLayer={setLimitSelectionToActiveLayer}
+								onToggleLayerVisible={(id) =>
+									setGeo((prev) => ({
+										...prev,
+										layers: EditorLayerUtils.ensurePartLayers(prev.layers).map((l) =>
+											l.id === id ? { ...l, visible: !l.visible } : l,
+										),
+									}))
+								}
+								onToggleLayerLocked={(id) =>
+									setGeo((prev) => ({
+										...prev,
+										layers: EditorLayerUtils.ensurePartLayers(prev.layers).map((l) =>
+											l.id === id ? { ...l, locked: !l.locked } : l,
+										),
+									}))
+								}
+								onCreateLayer={(idInput, labelInput) => {
+									const res = EditorLayerUtils.createLayer(layers, idInput, labelInput);
+									setGeo((prev) => ({ ...prev, layers: res.nextLayers }));
+									setActiveLayerId(res.created.id);
+								}}
+								onEditLayer={(targetId, patch) => {
+									let errOut: string | undefined;
+									let resolved = targetId;
+									setGeo((prev) => {
+										const next = structuredClone(prev);
+										const curLayers = EditorLayerUtils.ensurePartLayers(next.layers);
+										const res = EditorLayerUtils.updateLayer(
+											curLayers,
+											targetId,
+											patch,
+											(oldId, newId) => migratePartLayerIds(next, oldId, newId),
+										);
+										if (res.error) {
+											errOut = res.error;
+											return prev;
+										}
+										resolved = res.resolvedId;
+										next.layers = res.nextLayers;
+										return next;
+									});
+									if (errOut) return { error: errOut };
+									if (activeLayerId === targetId && resolved !== targetId) setActiveLayerId(resolved);
+									return {};
+								}}
+								onDeleteLayer={(deleteId) => {
+									let fallback = activeLayerId;
+									setGeo((prev) => {
+										const next = structuredClone(prev);
+										const curLayers = EditorLayerUtils.ensurePartLayers(next.layers);
+										const res = EditorLayerUtils.deleteLayer(curLayers, deleteId, (oldId, fbId) =>
+											migratePartLayerIds(next, oldId, fbId),
+										);
+										if (res.error) return prev;
+										fallback = res.fallbackId;
+										next.layers = res.nextLayers;
+										return next;
+									});
+									if (activeLayerId === deleteId) setActiveLayerId(fallback);
+								}}
+								onAssignSelectedToLayer={(layerId) => assignKeysToLayer(selectedKeys, layerId)}
+								onSelectAllInLayer={(layerId) => {
+									const list = hierarchyItems.filter((it) => it.layerId === layerId).map((it) => it.key);
+									if (list.length > 0) {
+										setPrimaryKey(list[0]);
+										setSelectedKeys(list);
+									}
+								}}
+							/>
+						) : (
+							<EditorHierarchyPanel
+								layers={layers}
+								activeLayerId={activeLayerId}
+								limitSelectionToActiveLayer={limitSelectionToActiveLayer}
+								items={hierarchyItems}
+								selectedKeys={selectedKeys}
+								primaryKey={primaryKey}
+								onToggleExpandItem={(key) =>
+									setExpandedSubPaths((prev) => ({ ...prev, [key]: prev[key] === false }))
+								}
+								onSelectItem={(key, mods) => {
+									const it = hierarchyItems.find((i) => i.key === key);
+									if (
+										it &&
+										!EditorLayerUtils.isItemSelectable(
+											it.layerId,
+											layers,
+											activeLayerId,
+											limitSelectionToActiveLayer,
+										)
+									) {
+										setStatusMsg(`Blocked by layer lock/visibility/filter ("${it.layerId}").`);
+										return;
+									}
+									if (mods.shift && lastClickedKey) {
+										const a = hierarchyItems.findIndex((i) => i.key === lastClickedKey);
+										const b = hierarchyItems.findIndex((i) => i.key === key);
+										if (a !== -1 && b !== -1) {
+											const lo = Math.min(a, b);
+											const hi = Math.max(a, b);
+											const range = hierarchyItems
+												.slice(lo, hi + 1)
+												.filter((x) =>
+													EditorLayerUtils.isItemSelectable(
+														x.layerId,
+														layers,
+														activeLayerId,
+														limitSelectionToActiveLayer,
+													),
+												)
+												.map((x) => x.key);
+											setPrimaryKey(key);
+											setSelectedKeys(Array.from(new Set([...selectedKeys, ...range])));
+											return;
+										}
+									}
+									if (mods.ctrl) {
+										const exists = selectedKeys.includes(key);
+										const next = exists ? selectedKeys.filter((x) => x !== key) : [...selectedKeys, key];
+										setPrimaryKey(key);
+										setSelectedKeys(next.length > 0 ? next : [key]);
+										return;
+									}
+									setPrimaryKey(key);
+									setSelectedKeys([key]);
+									setLastClickedKey(key);
+								}}
+								onSelectAll={() => {
+									const list = hierarchyItems
+										.filter((i) =>
+											EditorLayerUtils.isItemSelectable(
+												i.layerId,
+												layers,
+												activeLayerId,
+												limitSelectionToActiveLayer,
+											),
+										)
+										.map((i) => i.key);
+									if (list.length > 0) {
+										setPrimaryKey(list[0]);
+										setSelectedKeys(list);
+									}
+								}}
+								onInvertSelection={() => {
+									const s = new Set(selectedKeys);
+									const inv = hierarchyItems
+										.filter(
+											(i) =>
+												!s.has(i.key) &&
+												EditorLayerUtils.isItemSelectable(
+													i.layerId,
+													layers,
+													activeLayerId,
+													limitSelectionToActiveLayer,
+												),
+										)
+										.map((i) => i.key);
+									setPrimaryKey(inv[0] ?? null);
+									setSelectedKeys(inv);
+								}}
+								onDeselectAll={() => {
+									setPrimaryKey(null);
+									setSelectedKeys([]);
+								}}
+								onDuplicateSelected={handleDuplicateSelected}
+								onDeleteSelected={handleDeleteSelected}
+								onFocusSelected={handleFocusSelection}
+							/>
+						)}
+					</div>
+				</aside>
+
+				{/* CENTER PANE: 3D & UV Viewport */}
+				<div className="flex h-full min-h-[360px] min-w-0 flex-1 flex-col gap-0.5">
 					{/* Viewport Mode Switcher Strip (3D / Split 3D + UV / UV Editor) */}
 					<div className="flex flex-wrap items-center justify-between gap-1 border border-stone-700 bg-[#10141b] px-1 py-0.5 text-[10px]">
 						<div className="flex items-center gap-0.5">
@@ -2623,266 +3134,85 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 						</label>
 					</div>
 				</div>
-				}
-				second={
-				<div className="flex h-full min-h-0 w-full flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1">
-					<div className="flex flex-wrap items-center gap-0.5">
-						{(
-							[
-								["hierarchy", ListTree, "Hierarchy"],
-								["layers", Layers, `Layers(${layers.length})`],
-								["inspector", Sliders, "Inspect"],
-								["modeler", Box, "Modeler"],
-								["meta", Copy, "Meta"],
-							] as const
-						).map(([tKey, Icon, tLabel]) => (
-							<button
-								key={tKey}
-								type="button"
-								data-testid={`part-side-tab-${tKey}`}
-								onClick={() => setInspectorTab(tKey)}
-								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-bold ${
-									inspectorTab === tKey
-										? "bg-amber-500 text-stone-950"
-										: "bg-stone-800 text-stone-300 hover:bg-stone-700"
-								}`}
-							>
-								<Icon className="h-3 w-3" />
-								<span>{tLabel}</span>
-							</button>
-						))}
-					</div>
 
-					{/* Quick Add Row */}
-					<div className="flex flex-wrap items-center gap-0.5 rounded-none border border-stone-800 bg-[#0b0e14] p-0.5 text-[9px]">
-						<span className="px-0.5 font-bold text-stone-400">+Sub:</span>
-						{(
-							[
-								"empty",
-								"mesh",
-								"light_source",
-								"rocker_switch",
-								"indicator_bulb",
-								"housing_panel",
-								"collider",
-								"interactable",
-							] as const
-						).map((tpl) => (
+				{/* CONDITIONAL RIGHT PANE: Property & Component Inspector (Visible ONLY when a node/object is selected) */}
+				{selectedKeys.length > 0 && (
+					<aside
+						data-testid="part-right-inspector"
+						className="flex h-full min-h-0 w-72 shrink-0 flex-col gap-1 overflow-y-auto rounded-none border border-stone-700 bg-[#10141b] p-1"
+					>
+						<div className="flex flex-wrap items-center justify-between gap-0.5 border-b border-stone-800 pb-1">
+							<div className="flex flex-wrap items-center gap-0.5">
+								{(
+									[
+										["components", Sliders, "Components"],
+										["inspector", Box, "Details"],
+										["modeler", Grid, "Modeler"],
+										["meta", Copy, "Meta"],
+									] as const
+								).map(([tKey, Icon, tLabel]) => (
+									<button
+										key={tKey}
+										type="button"
+										data-testid={
+											tKey === "components" ? "part-insp-tab-components" : `part-side-tab-${tKey}`
+										}
+										onClick={() => setInspectorTab(tKey)}
+										className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[10px] font-bold ${
+											inspectorTab === tKey
+												? "bg-amber-500 text-stone-950"
+												: "bg-stone-800 text-stone-300 hover:bg-stone-700"
+										}`}
+									>
+										<Icon className="h-3 w-3" />
+										<span>{tLabel}</span>
+									</button>
+								))}
+							</div>
 							<button
-								key={tpl}
 								type="button"
-								data-testid={`btn-add-subpart-${tpl}`}
-								onClick={() => handleAddSubpart(tpl)}
-								className={`inline-flex items-center gap-0.5 rounded-none px-1 py-0.5 text-[9px] font-semibold ${
-									tpl === "empty"
-										? "bg-cyan-700 text-white hover:bg-cyan-600"
-										: tpl === "mesh"
-											? "bg-indigo-700 text-white hover:bg-indigo-600"
-											: tpl === "collider"
-												? "bg-emerald-700 text-white hover:bg-emerald-600"
-												: tpl === "interactable"
-													? "bg-amber-600 text-stone-950 hover:bg-amber-500"
-													: "bg-sky-700 text-white hover:bg-sky-600"
-								}`}
+								data-testid="part-insp-deselect"
+								onClick={() => {
+									setPrimaryKey(null);
+									setSelectedKeys([]);
+								}}
+								className="border border-stone-700 bg-stone-900 px-1 py-0.5 text-[9px] text-stone-400 hover:text-white"
 							>
-								<Plus className="h-2.5 w-2.5" />
-								<span>{tpl}</span>
+								Deselect
 							</button>
-						))}
-						<span className="ml-0.5 px-0.5 font-bold text-stone-400">+El:</span>
-						{(["box", "cylinder", "dome"] as const).map((sh) => (
-							<button
-								key={sh}
-								type="button"
-								onClick={() => handleAddElement(sh)}
-								className="inline-flex items-center gap-0.5 rounded-none bg-stone-700 px-1 py-0.5 text-[9px] font-semibold text-stone-100 hover:bg-stone-600"
-							>
-								<Plus className="h-2.5 w-2.5" />
-								<span>{sh}</span>
-							</button>
-						))}
-					</div>
+						</div>
 
-					{inspectorTab === "layers" && (
-						<EditorLayerPanel
-							layers={layers}
-							activeLayerId={activeLayerId}
-							limitSelectionToActiveLayer={limitSelectionToActiveLayer}
-							itemCountsByLayer={itemCountsByLayer}
-							selectedCount={selectedKeys.length}
-							onSelectActiveLayer={(id) => setActiveLayerId(id)}
-							onToggleLimitToActiveLayer={setLimitSelectionToActiveLayer}
-							onToggleLayerVisible={(id) =>
-								setGeo((prev) => ({
-									...prev,
-									layers: EditorLayerUtils.ensurePartLayers(prev.layers).map((l) =>
-										l.id === id ? { ...l, visible: !l.visible } : l,
-									),
-								}))
-							}
-							onToggleLayerLocked={(id) =>
-								setGeo((prev) => ({
-									...prev,
-									layers: EditorLayerUtils.ensurePartLayers(prev.layers).map((l) =>
-										l.id === id ? { ...l, locked: !l.locked } : l,
-									),
-								}))
-							}
-							onCreateLayer={(idInput, labelInput) => {
-								const res = EditorLayerUtils.createLayer(layers, idInput, labelInput);
-								setGeo((prev) => ({ ...prev, layers: res.nextLayers }));
-								setActiveLayerId(res.created.id);
-							}}
-							onEditLayer={(targetId, patch) => {
-								let errOut: string | undefined;
-								let resolved = targetId;
-								setGeo((prev) => {
-									const next = structuredClone(prev);
-									const curLayers = EditorLayerUtils.ensurePartLayers(next.layers);
-									const res = EditorLayerUtils.updateLayer(
-										curLayers,
-										targetId,
-										patch,
-										(oldId, newId) => migratePartLayerIds(next, oldId, newId),
-									);
-									if (res.error) {
-										errOut = res.error;
-										return prev;
-									}
-									resolved = res.resolvedId;
-									next.layers = res.nextLayers;
-									return next;
-								});
-								if (errOut) return { error: errOut };
-								if (activeLayerId === targetId && resolved !== targetId) setActiveLayerId(resolved);
-								return {};
-							}}
-							onDeleteLayer={(deleteId) => {
-								let fallback = activeLayerId;
-								setGeo((prev) => {
-									const next = structuredClone(prev);
-									const curLayers = EditorLayerUtils.ensurePartLayers(next.layers);
-									const res = EditorLayerUtils.deleteLayer(curLayers, deleteId, (oldId, fbId) =>
-										migratePartLayerIds(next, oldId, fbId),
-									);
-									if (res.error) return prev;
-									fallback = res.fallbackId;
-									next.layers = res.nextLayers;
-									return next;
-								});
-								if (activeLayerId === deleteId) setActiveLayerId(fallback);
-							}}
-							onAssignSelectedToLayer={(layerId) => assignKeysToLayer(selectedKeys, layerId)}
-							onSelectAllInLayer={(layerId) => {
-								const list = hierarchyItems.filter((it) => it.layerId === layerId).map((it) => it.key);
-								if (list.length > 0) {
-									setPrimaryKey(list[0]);
-									setSelectedKeys(list);
-								}
-							}}
-						/>
-					)}
+						{inspectorTab === "components" && (
+							<div className="min-h-0 flex-1 overflow-y-auto">
+								{mappedUnifiedSelectionKeys.length > 0 ? (
+									<ComponentInspectorPanel
+										entities={unifiedPartEntities}
+										selectedKeys={mappedUnifiedSelectionKeys}
+										targetKind="part"
+										onUpdateEntities={(nextEntities, actionLabel) => {
+											const applied = UnifiedSceneModel.applyToPart(metaRef.current, geoRef.current, nextEntities);
+											metaRef.current = applied.meta;
+											setMetaRaw(applied.meta);
+											setGeo(applied.geometry, actionLabel);
+										}}
+									/>
+								) : (
+									<div className="border border-stone-800 bg-[#0b0e14] p-2 text-[10px] text-stone-400">
+										Nested subpart selected ({primaryKey}). Switch to{" "}
+										<button
+											type="button"
+											onClick={() => setInspectorTab("inspector")}
+											className="font-bold text-amber-400 underline"
+										>
+											Details
+										</button>{" "}
+										to edit nested subpart parameters.
+									</div>
+								)}
+							</div>
+						)}
 
-					{inspectorTab === "hierarchy" && (
-						<EditorHierarchyPanel
-							layers={layers}
-							activeLayerId={activeLayerId}
-							limitSelectionToActiveLayer={limitSelectionToActiveLayer}
-							items={hierarchyItems}
-							selectedKeys={selectedKeys}
-							primaryKey={primaryKey}
-							onToggleExpandItem={(key) =>
-								setExpandedSubPaths((prev) => ({ ...prev, [key]: prev[key] === false }))
-							}
-							onSelectItem={(key, mods) => {
-								const it = hierarchyItems.find((i) => i.key === key);
-								if (
-									it &&
-									!EditorLayerUtils.isItemSelectable(
-										it.layerId,
-										layers,
-										activeLayerId,
-										limitSelectionToActiveLayer,
-									)
-								) {
-									setStatusMsg(`Blocked by layer lock/visibility/filter ("${it.layerId}").`);
-									return;
-								}
-								if (mods.shift && lastClickedKey) {
-									const a = hierarchyItems.findIndex((i) => i.key === lastClickedKey);
-									const b = hierarchyItems.findIndex((i) => i.key === key);
-									if (a !== -1 && b !== -1) {
-										const lo = Math.min(a, b);
-										const hi = Math.max(a, b);
-										const range = hierarchyItems
-											.slice(lo, hi + 1)
-											.filter((x) =>
-												EditorLayerUtils.isItemSelectable(
-													x.layerId,
-													layers,
-													activeLayerId,
-													limitSelectionToActiveLayer,
-												),
-											)
-											.map((x) => x.key);
-										setPrimaryKey(key);
-										setSelectedKeys(Array.from(new Set([...selectedKeys, ...range])));
-										return;
-									}
-								}
-								if (mods.ctrl) {
-									const exists = selectedKeys.includes(key);
-									const next = exists ? selectedKeys.filter((x) => x !== key) : [...selectedKeys, key];
-									setPrimaryKey(key);
-									setSelectedKeys(next.length > 0 ? next : [key]);
-									return;
-								}
-								setPrimaryKey(key);
-								setSelectedKeys([key]);
-								setLastClickedKey(key);
-							}}
-							onSelectAll={() => {
-								const list = hierarchyItems
-									.filter((i) =>
-										EditorLayerUtils.isItemSelectable(
-											i.layerId,
-											layers,
-											activeLayerId,
-											limitSelectionToActiveLayer,
-										),
-									)
-									.map((i) => i.key);
-								if (list.length > 0) {
-									setPrimaryKey(list[0]);
-									setSelectedKeys(list);
-								}
-							}}
-							onInvertSelection={() => {
-								const s = new Set(selectedKeys);
-								const inv = hierarchyItems
-									.filter(
-										(i) =>
-											!s.has(i.key) &&
-											EditorLayerUtils.isItemSelectable(
-												i.layerId,
-												layers,
-												activeLayerId,
-												limitSelectionToActiveLayer,
-											),
-									)
-									.map((i) => i.key);
-								setPrimaryKey(inv[0] ?? null);
-								setSelectedKeys(inv);
-							}}
-							onDeselectAll={() => {
-								setPrimaryKey(null);
-								setSelectedKeys([]);
-							}}
-							onDuplicateSelected={handleDuplicateSelected}
-							onDeleteSelected={handleDeleteSelected}
-							onFocusSelected={handleFocusSelection}
-						/>
-					)}
+
 
 					{inspectorTab === "modeler" && (
 						<PartModelerPanel
@@ -3137,7 +3467,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 					)}
 
 					{/* Selected Element or Subpart Property Inspector */}
-					{inspectorTab !== "meta" && inspectorTab !== "modeler" && currentElement && primaryKey && (
+					{inspectorTab === "inspector" && currentElement && primaryKey && (
 						<div className="space-y-1.5 rounded border border-stone-800 bg-[#0b0e14] p-1.5 text-xs">
 							<div className="font-bold text-amber-200">
 								Mesh Element: {currentElement.label ?? currentElement.id ?? primaryKey}
@@ -3300,7 +3630,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 						</div>
 					)}
 
-					{inspectorTab !== "meta" && inspectorTab !== "modeler" && currentSubpart && primaryKey && (
+					{inspectorTab === "inspector" && currentSubpart && primaryKey && (
 						<div className="space-y-1.5 rounded border border-stone-800 bg-[#0b0e14] p-1.5 text-xs">
 							<div className="flex flex-wrap items-center justify-between gap-1">
 								<span className="font-bold text-lime-200">
@@ -4261,9 +4591,9 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 							</div>
 						</div>
 					)}
-				</div>
-				}
-			/>
+					</aside>
+				)}
+			</div>
 
 			{exportJson !== null && (
 				<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">

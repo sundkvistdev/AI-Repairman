@@ -27,7 +27,9 @@
 		"garden_bench/garden_bench.part.json",
 		"pilot_indicator_panel/pilot_indicator_panel.part.json",
 		"selector_rocker_bank/selector_rocker_bank.part.json",
-		"armored_toggle_station/armored_toggle_station.part.json"
+		"armored_toggle_station/armored_toggle_station.part.json",
+		"ground_lawn/ground_lawn.part.json",
+		"gravel_walkway/gravel_walkway.part.json"
 	]
 }
 

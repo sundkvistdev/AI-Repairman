@@ -1,0 +1,12 @@
+{
+	"type": "samsoft.ghr.Content",
+	"id": "ghr.content",
+	"name": "Repairman Core Content",
+	"description": "Built-in stock content package for Repairman.",
+	"author": "Samsoft",
+	"version": "1.0.0",
+	"kind": "addon",
+	"contentFiles": [
+		"checksums.json"
+	]
+}

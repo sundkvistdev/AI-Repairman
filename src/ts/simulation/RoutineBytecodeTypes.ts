@@ -41,6 +41,7 @@ export namespace RoutineBytecodeTypes {
 		HINT = 0x46,
 		CONTEXT_MSG = 0x47,
 		READ_SOLVER = 0x48,
+		SET_COMP_PROP = 0x49,
 	}
 
 	export interface CompiledExport {
@@ -99,6 +100,12 @@ export namespace RoutineBytecodeTypes {
 		hint?: (message: string, timeoutSec: number) => void;
 		contextMessage?: (title: string, message: string, buttonLabel: string) => void;
 		readSolver?: (query: string, targetId?: string) => ConstValue;
+		setComponentProp?: (
+			targetId: string,
+			component: string,
+			property: string,
+			value: ConstValue,
+		) => void;
 	}
 
 	export interface VmExecutionResult {

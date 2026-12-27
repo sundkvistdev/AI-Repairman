@@ -1,0 +1,9 @@
+{
+	"type": "samsoft.ghr.Game",
+	"id": "samsoft.ghr.game",
+	"name": "Repairman",
+	"description": "A comprehensive electrical diagnostic and repair simulator.",
+	"author": "Samsoft",
+	"contentDirectory": "content/",
+	"contentManifest": "content/index.json"
+}

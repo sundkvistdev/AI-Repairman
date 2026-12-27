@@ -178,8 +178,6 @@ export const TerrainVegetationBuilder = {
 		paintOverlayMesh.renderOrder = 1;
 		mesh.add(paintOverlayMesh);
 
-		const geoAllocId = `terrain_geo:${terrain.id}_${Math.random().toString(36).slice(2, 8)}`;
-		const paintAllocId = `terrain_paint:${terrain.id}_${Math.random().toString(36).slice(2, 8)}`;
 		const geoBytes =
 			buffers.positions.byteLength +
 			buffers.normals.byteLength +
@@ -187,8 +185,20 @@ export const TerrainVegetationBuilder = {
 			buffers.paintUvs.byteLength +
 			buffers.indices.byteLength;
 		const paintBytes = paintCanvas.width * paintCanvas.height * 4;
-		LargeDataAllocator.getShared().register(geoAllocId, "terrain", `Terrain geometry ${terrain.id}`, geoBytes);
-		LargeDataAllocator.getShared().register(paintAllocId, "texture", `Terrain paint ${terrain.id}`, paintBytes);
+		const geoAllocId = LargeDataAllocator.getShared().allocate(
+			`terrain_geo:${terrain.id}`,
+			"terrain_heightfield",
+			geoBytes,
+			undefined,
+			`Terrain geometry ${terrain.id}`,
+		);
+		const paintAllocId = LargeDataAllocator.getShared().allocate(
+			`terrain_paint:${terrain.id}`,
+			"terrain_paint",
+			paintBytes,
+			undefined,
+			`Terrain paint ${terrain.id}`,
+		);
 
 		let entryDisposed = false;
 		return {

@@ -265,6 +265,38 @@ export const HouseLayout = {
 		collectFromList(geo.upperRailing, "rail");
 		collectFromList(geo.furnishings, "furn");
 
+		const hasStandaloneFrontDoor = ACTIVE_HOUSE.geometry.colliders.some((c) => c.isFrontDoorCollider);
+		const fd = geo.frontDoor;
+		if (
+			includeFrontDoor &&
+			!hasStandaloneFrontDoor &&
+			fd.collider &&
+			fd.collider.enabled !== false &&
+			!fd.collider.isTrigger
+		) {
+			const ox = fd.collider.offset?.[0] ?? fd.width * 0.5;
+			const oy = fd.collider.offset?.[1] ?? 0;
+			const oz = fd.collider.offset?.[2] ?? 0;
+			const fSize = fd.collider.size ?? [fd.width, fd.height, fd.thickness];
+			const cx = fd.hingePos[0] + ox;
+			const cy = fd.hingePos[1] + oy;
+			const cz = fd.hingePos[2] + oz;
+			extra.push({
+				id: "col_front_door",
+				label: "Front Door Leaf",
+				minX: Number((cx - fSize[0] * 0.5).toFixed(3)),
+				maxX: Number((cx + fSize[0] * 0.5).toFixed(3)),
+				minY: Number((cy - fSize[1] * 0.5).toFixed(3)),
+				maxY: Number((cy + fSize[1] * 0.5).toFixed(3)),
+				minZ: Number((cz - fSize[2] * 0.5).toFixed(3)),
+				maxZ: Number((cz + fSize[2] * 0.5).toFixed(3)),
+				rotDeg: fd.collider.rotDeg,
+				isFrontDoorCollider: true,
+				enabled: true,
+				sourceElementId: "frontDoor",
+			});
+		}
+
 		for (const prop of geo.props ?? []) {
 			if (prop.colliderEnabled === false || coveredSourceIds.has(prop.id)) continue;
 			const propGeo = ElectricalCatalog.getGeometryForProp(prop.partId);

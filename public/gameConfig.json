@@ -1,0 +1,5 @@
+{
+	"type": "ghr.GameConfiguration",
+	"gameDirectory": "ghr/",
+	"gameManifest": "ghr/index.json"
+}

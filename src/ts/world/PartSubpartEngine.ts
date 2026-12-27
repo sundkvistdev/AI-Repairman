@@ -10,7 +10,7 @@ import { HouseMaterialPalette } from "./HouseMaterials";
 import { LightingPhysics } from "./LightingPhysics";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
-import { createDisposeStub, ThreeResourceDisposer } from "./ThreeResourceDisposer";
+import { ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 let cachedFlareTexture: THREE.CanvasTexture | null = null;
 
@@ -343,7 +343,7 @@ export const PartSubpartEngine = {
 					maxAngleRad: args.maxAngleRad ?? 0.24,
 					signalBindingOut: node.signalBindingOut ?? "is_on",
 					subpartIdPath: subIdPath,
-					dispose: createDisposeStub(),
+					dispose: ThreeResourceDisposer.createDisposeStub().dispose,
 				});
 			} else if (node.template === "indicator_bulb") {
 				const radius = args.radius ?? 0.012;

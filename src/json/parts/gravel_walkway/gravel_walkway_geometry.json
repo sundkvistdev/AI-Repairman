@@ -1,0 +1,26 @@
+{
+	"hitboxSize": [1.0, 0.04, 1.0],
+	"terminalPostMode": "none",
+	"mount": true,
+	"colliders": [
+		{
+			"id": "walkway_col",
+			"label": "Gravel Walkway Collider",
+			"enabled": true,
+			"pos": [0, -0.5, 0],
+			"size": [1, 1, 1]
+		}
+	],
+	"elements": [
+		{
+			"id": "walkway_surface",
+			"label": "Gravel Walkway Slab",
+			"role": "base",
+			"shape": "box",
+			"material": "mat_gravel_walkway",
+			"pos": [0, -0.5, 0],
+			"size": [1, 1, 1],
+			"castShadow": false
+		}
+	]
+}

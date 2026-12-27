@@ -6,6 +6,7 @@ import { MediaCompression } from "../../assets/MediaCompression";
 import { ObjCodec } from "../../modeling/ObjCodec";
 import { AssetMaterialFactory } from "../../world/AssetMaterialFactory";
 import { HouseMaterials } from "../../world/HouseMaterials";
+import { ThreeResourceDisposer } from "../../world/ThreeResourceDisposer";
 import { Play, RotateCcw } from "lucide-react";
 
 export interface AssetPreviewWidgetProps {

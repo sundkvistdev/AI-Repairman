@@ -1,3 +1,4 @@
+import { LargeDataAllocator } from "../memory/LargeDataAllocator";
 import { EditorHistoryManagerTypes } from "./EditorHistoryManagerTypes";
 
 type HistoryListener = (snapshot: EditorHistoryManagerTypes.EditorHistorySnapshot) => void;
@@ -5,15 +6,35 @@ type HistoryListener = (snapshot: EditorHistoryManagerTypes.EditorHistorySnapsho
 export class EditorHistoryManager {
 	private undoStack: EditorHistoryManagerTypes.EditorHistoryEntry[] = [];
 	private redoStack: EditorHistoryManagerTypes.EditorHistoryEntry[] = [];
+	private readonly allocIds = new Map<string, string>();
 	private listeners: Set<HistoryListener> = new Set();
 	private readonly maxEntries: number;
 	private readonly mergeWindowMs: number;
 	private nextId: number = 1;
 	private replaying: boolean = false;
 
-	public constructor(maxEntries: number = 120, mergeWindowMs: number = 450) {
-		this.maxEntries = Math.max(10, Math.floor(maxEntries));
+	public constructor(maxEntries: number = 48, mergeWindowMs: number = 450) {
+		this.maxEntries = Math.max(8, Math.floor(maxEntries));
 		this.mergeWindowMs = Math.max(0, Math.floor(mergeWindowMs));
+	}
+
+	private trackSnapshot(entryId: string, label: string): void {
+		const allocId = LargeDataAllocator.getShared().allocate(
+			`history:${entryId}`,
+			"history_snapshot",
+			4096,
+			undefined,
+			label,
+		);
+		this.allocIds.set(entryId, allocId);
+	}
+
+	private releaseSnapshot(entryId: string): void {
+		const allocId = this.allocIds.get(entryId);
+		if (allocId) {
+			LargeDataAllocator.getShared().release(allocId);
+			this.allocIds.delete(entryId);
+		}
 	}
 
 	public isReplaying(): boolean {
@@ -39,6 +60,9 @@ export class EditorHistoryManager {
 				timestamp,
 				redo: entry.redo,
 			};
+			for (const r of this.redoStack) {
+				this.releaseSnapshot(r.id);
+			}
 			this.redoStack = [];
 			this.emit();
 			return;
@@ -52,9 +76,16 @@ export class EditorHistoryManager {
 			undo: entry.undo,
 			redo: entry.redo,
 		};
+		this.trackSnapshot(item.id, item.label);
 		this.undoStack.push(item);
 		if (this.undoStack.length > this.maxEntries) {
-			this.undoStack.splice(0, this.undoStack.length - this.maxEntries);
+			const removed = this.undoStack.splice(0, this.undoStack.length - this.maxEntries);
+			for (const rem of removed) {
+				this.releaseSnapshot(rem.id);
+			}
+		}
+		for (const r of this.redoStack) {
+			this.releaseSnapshot(r.id);
 		}
 		this.redoStack = [];
 		this.emit();
