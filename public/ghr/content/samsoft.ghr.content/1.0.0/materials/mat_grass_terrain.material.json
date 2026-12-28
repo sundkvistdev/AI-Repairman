@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_grass_terrain",
+	"name": "Meadow Grass (Tiled)",
+	"color": "#4d783d",
+	"roughness": 0.92,
+	"metalness": 0.02,
+	"albedoTextureId": "tex_grass",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		12,
+		12
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

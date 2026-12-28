@@ -1,0 +1,9 @@
+{
+	"type": "samsoft.ghr.Mesh",
+	"id": "mesh_shed_interior",
+	"name": "Utility Shed Interior Shell",
+	"meshClass": "interior",
+	"defaultMaterialId": "mat_plaster_interior",
+	"gapPadding": 0.14,
+	"objFilePath": "mesh_shed_interior.obj"
+}

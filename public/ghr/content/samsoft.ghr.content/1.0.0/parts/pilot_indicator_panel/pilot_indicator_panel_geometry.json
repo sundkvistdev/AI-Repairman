@@ -1,0 +1,136 @@
+{
+	"type": "samsoft.ghr.PartGeometry",
+	"hitboxSize": [
+		0.34,
+		0.42,
+		0.22
+	],
+	"terminalPostMode": "none",
+	"colliders": [
+		{
+			"id": "pilot_panel_col",
+			"label": "Panel Enclosure Collider",
+			"enabled": true,
+			"pos": [
+				0,
+				0.2,
+				0
+			],
+			"size": [
+				0.3,
+				0.38,
+				0.16
+			]
+		}
+	],
+	"elements": [
+		{
+			"id": "backplate",
+			"label": "Enclosure Backplate",
+			"role": "base",
+			"shape": "box",
+			"material": "steelBrushed",
+			"pos": [
+				0,
+				0.2,
+				-0.02
+			],
+			"size": [
+				0.28,
+				0.36,
+				0.08
+			],
+			"castShadow": true
+		}
+	],
+	"subparts": [
+		{
+			"id": "door",
+			"label": "Access Door Pivot",
+			"type": "subpart",
+			"template": "empty",
+			"pos": [
+				-0.12,
+				0.2,
+				0.025
+			],
+			"rotDeg": [
+				0,
+				0,
+				0
+			],
+			"children": [
+				{
+					"id": "handle",
+					"label": "Door Latch Handle",
+					"type": "subpart",
+					"template": "empty",
+					"pos": [
+						0.12,
+						0.07,
+						0.02
+					],
+					"rotDeg": [
+						0,
+						0,
+						0
+					],
+					"children": [
+						{
+							"id": "lamp",
+							"label": "Pilot Dome Lamp",
+							"type": "subpart",
+							"template": "indicator_bulb",
+							"pos": [
+								0,
+								0,
+								0.012
+							],
+							"signalBindingIn": "is_on",
+							"templateArgs": {
+								"radius": 0.024,
+								"bezelMaterial": "brassPolished",
+								"bezelColor": "#d9b45a",
+								"domeColor": "#ff5522",
+								"onColor": "#ff5522",
+								"offColor": "#45190c",
+								"domeOpacity": 0.65,
+								"emissiveIntensity": 2.2
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "main_rocker",
+			"label": "Primary Rocker Switch",
+			"type": "subpart",
+			"template": "rocker_switch",
+			"pos": [
+				0,
+				0.12,
+				0.032
+			],
+			"signalBindingOut": "is_on",
+			"interactable": {
+				"enabled": true,
+				"label": "Toggle Pilot Rocker",
+				"outlineColor": "#ffffff",
+				"routineId": "sample_door_toggle"
+			},
+			"templateArgs": {
+				"paddleColor": "#f3eee4",
+				"paddleMaterial": "plasticCheap",
+				"bezelColor": "#1f242d",
+				"bezelMaterial": "steelBrushed",
+				"size": [
+					0.068,
+					0.088,
+					0.024
+				],
+				"rockerIndex": 0
+			}
+		}
+	]
+}

@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_roof_shingle",
+	"name": "Roof Slate Shingles",
+	"category": "surface",
+	"proceduralPreset": "roof_shingle",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "tile_uniform",
+	"repeat": [
+		6,
+		6
+	]
+}

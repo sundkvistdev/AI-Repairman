@@ -16,7 +16,7 @@ export namespace VirtualPackageFsTypes {
 	}
 
 	export interface SerializedVirtualPackageStore {
-		format: "ghr_vfs_v1";
+		format: "samsoft.ghr.vfs.v2" | "ghr_vfs_v1";
 		centralDirectory: Record<string, CentralDirectoryEntry>;
 		virtualFiles: Record<string, VirtualFilePayload>;
 	}

@@ -1,0 +1,18 @@
+{
+	"type": "samsoft.ghr.AudioCollection",
+	"id": "audio",
+	"soundFilePaths": [
+		"cable_tag.sound.json",
+		"door_open.sound.json",
+		"electric_shock.sound.json",
+		"explosion.sound.json",
+		"footstep.sound.json",
+		"hammer_thud.sound.json",
+		"multimeter_beep.sound.json",
+		"screw_turn.sound.json",
+		"success_chime.sound.json",
+		"switch_off.sound.json",
+		"switch_on.sound.json",
+		"wire_snap.sound.json"
+	]
+}

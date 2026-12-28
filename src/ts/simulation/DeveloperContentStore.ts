@@ -10,7 +10,8 @@ import { IndexedDbContentStore } from "../storage/IndexedDbContentStore";
 import { BaseGameOverrides } from "./BaseGameOverrides";
 import { BaseGameOverridesTypes } from "./BaseGameOverridesTypes";
 
-const CUSTOM_CONTENT_KEY = "ghr_developer_custom_content_v1";
+const CUSTOM_CONTENT_KEY = "samsoft.ghr.custom_content.v2";
+const LEGACY_CUSTOM_CONTENT_KEY = "ghr_developer_custom_content_v1";
 
 function createEmptyBundle(): DeveloperContentStoreTypes.StoredCustomBundle {
 	return {
@@ -50,7 +51,9 @@ let inMemoryOverride: DeveloperContentStoreTypes.StoredCustomBundle | null = nul
 function readLegacyLocalStorage(): DeveloperContentStoreTypes.StoredCustomBundle | null {
 	try {
 		if (typeof window !== "undefined" && window.localStorage) {
-			const raw = window.localStorage.getItem(CUSTOM_CONTENT_KEY);
+			const raw =
+				window.localStorage.getItem(CUSTOM_CONTENT_KEY) ??
+				window.localStorage.getItem(LEGACY_CUSTOM_CONTENT_KEY);
 			if (raw) {
 				const parsed = JSON.parse(raw) as Partial<DeveloperContentStoreTypes.StoredCustomBundle>;
 				return normalizeBundle(parsed);

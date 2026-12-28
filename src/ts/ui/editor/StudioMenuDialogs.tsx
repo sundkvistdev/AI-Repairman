@@ -12,6 +12,8 @@ import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { ElectricalCatalog } from "../../simulation/ElectricalCatalog";
 import { HouseLoader } from "../../simulation/HouseLoader";
 import { MissionCatalog } from "../../simulation/MissionCatalog";
+import { RoutineBytecode } from "../../simulation/RoutineBytecode";
+import { RoutineSourceCodec } from "../../simulation/RoutineSourceCodec";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { DialogViewspaceStore } from "../DialogViewspaceStore";
 import {
@@ -467,6 +469,28 @@ export const StudioMenuDialogs: React.FC<StudioMenuDialogsProps> = ({
 				onRefreshStudio();
 				onOpenTarget("assets", id, `Audio/${id}`, "sounds");
 				onSetStatus(`Imported audio "${file.name}" into Audio/${id}.`);
+				onClose();
+				return;
+			}
+			if (lower.endsWith(".rout")) {
+				const text = await file.text();
+				const id = slugifyId(file.name, `routine_${Date.now().toString(36).slice(-4)}`);
+				const def = RoutineSourceCodec.parseRoutSource(text, id);
+				DeveloperContentStore.saveCustomRoutine(def);
+				onRefreshStudio();
+				onOpenTarget("routines", def.id, `Routines/${def.id}`);
+				onSetStatus(`Imported routine source "${file.name}" into Routines/${def.id}.`);
+				onClose();
+				return;
+			}
+			if (lower.endsWith(".rb") || lower.endsWith(".ghbc")) {
+				const buf = await file.arrayBuffer();
+				const id = slugifyId(file.name, `routine_${Date.now().toString(36).slice(-4)}`);
+				const def = RoutineBytecode.deserializeToRoutineDefinition(new Uint8Array(buf), id);
+				DeveloperContentStore.saveCustomRoutine(def);
+				onRefreshStudio();
+				onOpenTarget("routines", def.id, `Routines/${def.id}`);
+				onSetStatus(`Imported compiled binary "${file.name}" into Routines/${def.id}.`);
 				onClose();
 				return;
 			}

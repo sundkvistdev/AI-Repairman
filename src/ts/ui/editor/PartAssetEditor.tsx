@@ -130,7 +130,7 @@ function loadPartPair(
 				lidName: s.lidName,
 				hasRightRocker: s.hasRightRocker,
 				terminals: structuredClone(s.terminals),
-				geometryFile: `${s.id}_geometry.json`,
+				geometryFilePath: `${s.id}_geometry.json`,
 			},
 			geo: normalizeGeo(
 				reg.switchGeometries[id] ?? {
@@ -156,7 +156,7 @@ function loadPartPair(
 				ratedAmps: o.ratedAmps,
 				isConductiveChassis: o.isConductiveChassis,
 				terminals: structuredClone(o.terminals),
-				geometryFile: `${o.id}_geometry.json`,
+				geometryFilePath: `${o.id}_geometry.json`,
 			},
 			geo: normalizeGeo(
 				reg.outletGeometries[id] ?? {
@@ -184,7 +184,7 @@ function loadPartPair(
 				isConductiveChassis: a.isConductiveChassis,
 				hasRockerSwitch: a.hasRockerSwitch,
 				terminals: structuredClone(a.terminals),
-				geometryFile: `${a.id}_geometry.json`,
+				geometryFilePath: `${a.id}_geometry.json`,
 			},
 			geo: normalizeGeo(
 				reg.applianceGeometries[id] ?? {
@@ -210,7 +210,7 @@ function loadPartPair(
 				price: p.price,
 				category: p.category ?? fullMeta?.category ?? "exterior",
 				interactable: p.interactable ? structuredClone(p.interactable) : undefined,
-				geometryFile: `${p.id}_geometry.json`,
+				geometryFilePath: `${p.id}_geometry.json`,
 				isCustom: fullMeta?.isCustom,
 			},
 			geo: normalizeGeo(
@@ -236,7 +236,7 @@ function loadPartPair(
 			isConductiveChassis: l.isConductiveChassis,
 			mountSurface: l.mountSurface,
 			terminals: structuredClone(l.terminals),
-			geometryFile: `${l.id}_geometry.json`,
+			geometryFilePath: `${l.id}_geometry.json`,
 		},
 		geo: normalizeGeo(
 			reg.lampBaseGeometries[l.id] ?? {
@@ -1887,7 +1887,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 		const finalMeta: PartCatalogLoaderTypes.PartMetadataFile = {
 			...meta,
 			id: cleanId,
-			geometryFile: `${cleanId}_geometry.json`,
+			geometryFilePath: `${cleanId}_geometry.json`,
 			isCustom: true,
 		};
 		const finalGeo: PartCatalogLoaderTypes.FixtureGeometryDefinition = {
@@ -2040,7 +2040,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			...prev,
 			id: slug,
 			name: `${prev.name} Custom`,
-			geometryFile: `${slug}_geometry.json`,
+			geometryFilePath: `${slug}_geometry.json`,
 			isCustom: true,
 		}));
 		setStatusMsg(`Cloned as new part ID "${slug}".`);
@@ -2056,7 +2056,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 			description: "Procedural 3D modeled / CSG-carved prop part.",
 			price: 45,
 			category: "exterior",
-			geometryFile: `${slug}_geometry.json`,
+			geometryFilePath: `${slug}_geometry.json`,
 			isCustom: true,
 		});
 		setGeo({
@@ -2468,7 +2468,7 @@ export const PartAssetEditor: React.FC<PartAssetEditorProps> = ({
 					...metaRef.current,
 					id: cleanId,
 					name: name?.trim() || metaRef.current.name || cleanId,
-					geometryFile: `${cleanId}_geometry.json`,
+					geometryFilePath: `${cleanId}_geometry.json`,
 					isCustom: true,
 				};
 				const finalGeo: PartCatalogLoaderTypes.FixtureGeometryDefinition = {

@@ -131,3 +131,52 @@ test("RuntimeZipPackage emits v2.0.0 index.json + checksums.json and roundtrips 
 	assert.ok(imported.bundle.otherFiles?.["Other/notes.bin"]);
 	assert.equal(imported.bundle.otherFiles["Other/notes.bin"].sizeBytes, 10);
 });
+
+test("RoutineCollection rejects listing the same routine in both sourceFilePaths and compiledFilePaths", () => {
+	const valid = ContentPackageSystem.validateRoutineCollection({
+		type: "samsoft.ghr.RoutineCollection",
+		id: "routines",
+		sourceFilePaths: ["interact_front_door.rout"],
+		compiledFilePaths: ["on_shift_start.rb"],
+	});
+	assert.equal(valid.ok, true);
+
+	const invalid = ContentPackageSystem.validateRoutineCollection({
+		type: "samsoft.ghr.RoutineCollection",
+		id: "routines",
+		sourceFilePaths: ["safety_notice.rout"],
+		compiledFilePaths: ["safety_notice.rb"],
+	});
+	assert.equal(invalid.ok, false);
+	assert.match(invalid.errors[0] ?? "", /never both/i);
+});
+
+test("PackageIdResolver resolves package-local and fully qualified samsoft.ghr.content.* IDs", async () => {
+	const { PackageIdResolver } = await import("./PackageIdResolver");
+	assert.equal(
+		PackageIdResolver.qualifyId("samsoft.ghr.content", "tex_grass"),
+		"samsoft.ghr.content.tex_grass",
+	);
+	assert.equal(
+		PackageIdResolver.qualifyId("samsoft.ghr.content", "samsoft.ghr.content.tex_grass"),
+		"samsoft.ghr.content.tex_grass",
+	);
+	assert.equal(
+		PackageIdResolver.getLocalId("samsoft.ghr.content", "samsoft.ghr.content.tex_grass"),
+		"tex_grass",
+	);
+
+	const texObj = { id: "tex_grass" };
+	const map: Record<string, { id: string }> = {
+		tex_grass: texObj,
+	};
+	const aliases: Record<string, { id: string }> = {
+		"samsoft.ghr.content.tex_grass": texObj,
+	};
+	assert.equal(PackageIdResolver.lookup(map, "tex_grass", "samsoft.ghr.content", aliases)?.id, "tex_grass");
+	assert.equal(
+		PackageIdResolver.lookup(map, "samsoft.ghr.content.tex_grass", "samsoft.ghr.content", aliases)?.id,
+		"tex_grass",
+	);
+});
+

@@ -3,6 +3,7 @@ import { ContentPackageSystem } from "../../../ghr/content/ContentPackageSystem"
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
 import { HouseLoader } from "../../simulation/HouseLoader";
 import { RoutineBytecode } from "../../simulation/RoutineBytecode";
+import { RoutineSourceCodec } from "../../simulation/RoutineSourceCodec";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
 import { EditorCatalogOptions } from "../../editor/EditorCatalogOptions";
@@ -40,23 +41,62 @@ const STEP_CATEGORIES: Array<{
 }> = [
 	{
 		label: "Transform",
-		steps: ["rotate_object", "move_object", "set_object_visible", "set_subpart_signal", "set_time_of_day"],
+		steps: [
+			"rotate_object",
+			"move_object",
+			"scale_object",
+			"set_object_visible",
+			"set_subpart_signal",
+			"set_light_state",
+			"set_material_prop",
+			"set_time_of_day",
+		],
 	},
 	{
 		label: "Signals",
-		steps: ["set_signal", "toggle_signal", "set_component_prop", "math_op", "random", "read_solver"],
+		steps: [
+			"set_signal",
+			"toggle_signal",
+			"set_component_prop",
+			"math_op",
+			"lerp_value",
+			"string_op",
+			"random",
+			"read_solver",
+		],
 	},
 	{
 		label: "Electrical",
-		steps: ["set_breaker", "toggle_fixture_switch", "play_sound", "spawn_fx"],
+		steps: ["set_breaker", "toggle_fixture_switch", "play_sound", "stop_sound", "spawn_fx"],
 	},
 	{
 		label: "Flow & UI",
-		steps: ["if", "repeat", "wait", "call_subroutine", "context_message", "hint"],
+		steps: [
+			"if",
+			"switch_case",
+			"repeat",
+			"while_loop",
+			"wait",
+			"set_timer",
+			"cancel_timer",
+			"emit_event",
+			"call_subroutine",
+			"context_message",
+			"hint",
+			"log_debug",
+		],
 	},
 	{
 		label: "Gameplay",
-		steps: ["give_cash", "give_item", "open_ui", "start_grandma_inspection", "teleport_player"],
+		steps: [
+			"give_cash",
+			"give_item",
+			"complete_task",
+			"camera_fx",
+			"open_ui",
+			"start_grandma_inspection",
+			"teleport_player",
+		],
 	},
 ];
 
@@ -148,6 +188,34 @@ function createDefaultStep(
 			};
 		case "hint":
 			return { type: "hint", message: "Check voltage before touching terminals.", timeoutSec: 4 };
+		case "scale_object":
+			return { type: "scale_object", targetId: defaultTarget, scale: [1, 1, 1], mode: "set" };
+		case "lerp_value":
+			return { type: "lerp_value", signal: "lerp_out", from: 0, to: 1, t: 0.5, scope: "auto" };
+		case "string_op":
+			return { type: "string_op", signal: "label_text", op: "upper", scope: "auto" };
+		case "set_light_state":
+			return { type: "set_light_state", targetId: defaultTarget, enabled: true, colorHex: "#ffdd88", intensity: 2.5 };
+		case "set_material_prop":
+			return { type: "set_material_prop", targetId: defaultTarget, property: "color", value: "#ff8844" };
+		case "emit_event":
+			return { type: "emit_event", eventName: "custom_event", payload: true };
+		case "set_timer":
+			return { type: "set_timer", timerId: "timer_1", intervalSec: 1.0, routineId: "", repeat: false };
+		case "cancel_timer":
+			return { type: "cancel_timer", timerId: "timer_1" };
+		case "stop_sound":
+			return { type: "stop_sound", soundId: "" };
+		case "camera_fx":
+			return { type: "camera_fx", fxKind: "shake", intensity: 0.4, durationSec: 0.35 };
+		case "while_loop":
+			return { type: "while_loop", signal: "counter", operator: "<", operand: 5, maxIterations: 32, routineId: "" };
+		case "switch_case":
+			return { type: "switch_case", signal: "mode", scope: "auto", cases: [{ value: "a", routineId: "" }], defaultRoutine: "" };
+		case "complete_task":
+			return { type: "complete_task", taskId: "task_vestibule" };
+		case "log_debug":
+			return { type: "log_debug", message: "Debug: {{is_on}}", channel: "info" };
 	}
 }
 
@@ -216,7 +284,17 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		}
 	};
 
-	const [editorMode, setEditorMode] = useState<"visual" | "code" | "json">("visual");
+	const [editorMode, setEditorMode] = useState<"visual" | "code" | "json">(() => {
+		const initial = draftRef.current;
+		return initial &&
+			initial.steps.length === 0 &&
+			(initial.storageMode === "source" ||
+				initial.storageMode === "bytecode" ||
+				Boolean(initial.sourceCode) ||
+				Boolean(initial.bytecodeB64))
+			? "code"
+			: "visual";
+	});
 	const [jsonText, setJsonText] = useState("");
 	const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
 	const [statusMsg, setStatusMsg] = useState(
@@ -285,6 +363,17 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 	const handleSelectRoutine = (r: RoutineSystemTypes.SubroutineDefinition) => {
 		setDraft(structuredClone(r));
 		setJsonText(JSON.stringify(r, null, "\t"));
+		if (
+			r.steps.length === 0 &&
+			(r.storageMode === "source" ||
+				r.storageMode === "bytecode" ||
+				Boolean(r.sourceCode) ||
+				Boolean(r.bytecodeB64))
+		) {
+			setEditorMode("code");
+		} else {
+			setEditorMode("visual");
+		}
 		setStatusMsg(`Loaded routine "${r.id}".`);
 	};
 
@@ -304,6 +393,7 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 		};
 		setDraft(next);
 		setJsonText(JSON.stringify(next, null, "\t"));
+		setEditorMode("visual");
 		setStatusMsg(`Created draft "${slug}".`);
 	};
 
@@ -335,7 +425,14 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				return;
 			}
 		} else if (editorMode === "code" && draft.sourceCode) {
-			const compiled = RoutineBytecode.compile(draft.sourceCode, draft.id || "main");
+			const compiled = RoutineBytecode.compile(draft.sourceCode, draft.id || "main", {
+				id: draft.id,
+				name: draft.name,
+				description: draft.description,
+				contextMode: draft.contextMode,
+				contextPartId: draft.contextPartId,
+				defaultSignals: draft.defaultSignals,
+			});
 			if (!compiled.ok) {
 				setStatusMsg(
 					`Bytecode compile failed: ${compiled.errors.map((e) => `L${e.line}: ${e.message}`).join("; ")}`,
@@ -345,25 +442,38 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			toSave = {
 				...draft,
 				routineMode: "bytecode",
+				sourceCode: draft.sourceCode,
 				bytecodeB64: compiled.bytecodeB64,
 			};
 		}
 
 		const cleanId =
 			toSave.id.trim().replace(/\s+/g, "_") || `routine_${Date.now().toString(36).slice(-4)}`;
-		const finalized: RoutineSystemTypes.SubroutineDefinition = {
-			...structuredClone(toSave),
-			id: cleanId,
-			name: toSave.name.trim() || cleanId,
-			isCustom: true,
-		};
-		DeveloperContentStore.saveCustomRoutine(finalized);
+		const wantMode: RoutineSystemTypes.RoutineStorageMode =
+			toSave.storageMode === "none"
+				? "none"
+				: toSave.compileForExport || toSave.storageMode === "bytecode"
+					? "bytecode"
+					: "source";
+
+		const exclusive = RoutineSourceCodec.normalizeExclusiveRoutineStorage(
+			{
+				...structuredClone(toSave),
+				id: cleanId,
+				name: toSave.name.trim() || cleanId,
+				isCustom: true,
+			},
+			wantMode,
+		);
+		DeveloperContentStore.saveCustomRoutine({ ...exclusive, isCustom: true });
 		refreshRoutines(cleanId);
 		onRoutineSaved?.(cleanId);
 		setStatusMsg(
-			finalized.routineMode === "bytecode"
-				? `Saved bytecode routine "${finalized.id}" (${finalized.bytecodeB64?.length ?? 0} B64 chars).`
-				: `Saved custom routine "${finalized.id}" (${finalized.steps.length} steps).`,
+			wantMode === "bytecode"
+				? `Saved compiled binary routine "${cleanId}" (.rb · ${exclusive.bytecodeB64?.length ?? 0} B64 chars).`
+				: wantMode === "none"
+					? `Saved metadata-only routine "${cleanId}".`
+					: `Saved source routine "${cleanId}" (.rout · ${toSave.steps.length} steps).`,
 		);
 	};
 
@@ -436,10 +546,18 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 				logs.push(
 					`move_object -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} [${pos.join(", ")}] (${mode})`,
 				),
+			scaleObject: (targetId, scale, mode, ctx) =>
+				logs.push(
+					`scale_object -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} [${scale.join(", ")}] (${mode})`,
+				),
 			setObjectVisible: (targetId, visible, ctx) =>
 				logs.push(
 					`set_object_visible -> "${targetId}"${ctx?.subpartId ? ` (subpart:${ctx.subpartId})` : ""} = ${visible}`,
 				),
+			setLightState: (targetId, enabled, colorHex, intensity) =>
+				logs.push(`set_light_state -> "${targetId}" enabled=${enabled} color=${colorHex ?? "-"} intensity=${intensity ?? "-"}`),
+			setMaterialProp: (targetId, property, value) =>
+				logs.push(`set_material_prop -> "${targetId}".${property} = ${JSON.stringify(value)}`),
 			querySolver: (query, targetId) => {
 				const mockMap: Record<RoutineSystemTypes.SolverQueryKind, RoutineSystemTypes.RoutineSignalValue> = {
 					mains_on: true,
@@ -456,6 +574,14 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 					player_cash: 250,
 					tasks_completed: 2,
 					time_of_day: "night",
+					player_pos_x: 0,
+					player_pos_y: 0,
+					player_pos_z: 5.6,
+					distance_to_self: 1.8,
+					grandma_passed: false,
+					grandma_active: false,
+					elapsed_sec: 42.5,
+					signal_exists: true,
 				};
 				const val = mockMap[query];
 				logs.push(`read_solver -> ${query}${targetId ? `(${targetId})` : ""} = ${JSON.stringify(val)}`);
@@ -469,8 +595,16 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			setComponentProp: (targetId, component, property, value) =>
 				logs.push(`set_component_prop -> ${targetId}.${component}.${property} = ${JSON.stringify(value)}`),
 			playSound: (soundId) => logs.push(`play_sound -> ${soundId}`),
+			stopSound: (soundId) => logs.push(`stop_sound -> ${soundId || "all"}`),
 			spawnFx: (fxKind, targetId, pos) =>
 				logs.push(`spawn_fx -> ${fxKind} target=${targetId ?? "pos:" + JSON.stringify(pos)}`),
+			cameraFx: (fxKind, intensity, durationSec) =>
+				logs.push(`camera_fx -> ${fxKind} (${intensity}, ${durationSec}s)`),
+			completeTask: (taskId) => logs.push(`complete_task -> ${taskId}`),
+			emitEvent: (eventName, payload) =>
+				logs.push(`emit_event -> ${eventName} (${JSON.stringify(payload ?? "")})`),
+			onDebugLog: (channel, message) =>
+				logs.push(`[${channel}] ${message}`),
 			setTimeOfDay: (mode) => logs.push(`set_time_of_day -> ${mode}`),
 			giveCash: (amount, reason) => logs.push(`give_cash -> +$${amount} (${reason ?? ""})`),
 			giveItem: (kind, itemId, quantity) => logs.push(`give_item -> ${quantity}x ${kind}:${itemId}`),
@@ -694,7 +828,26 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 								}
 								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
 							>
-								{(["add", "sub", "mul", "div", "mod", "round", "abs", "clamp"] as const).map((op) => (
+								{(
+									[
+										"add",
+										"sub",
+										"mul",
+										"div",
+										"mod",
+										"round",
+										"floor",
+										"ceil",
+										"abs",
+										"clamp",
+										"min",
+										"max",
+										"pow",
+										"sqrt",
+										"sin",
+										"cos",
+									] as const
+								).map((op) => (
 									<option key={op} value={op}>
 										{op}
 									</option>
@@ -1333,6 +1486,467 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 						</label>
 					</div>
 				);
+
+			case "scale_object":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-6">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Target (@self / ID)</span>
+							<ComboAutocomplete
+								value={step.targetId}
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+							/>
+						</div>
+						{(["X", "Y", "Z"] as const).map((lbl, i) => (
+							<label key={lbl}>
+								<span className="block text-[9px] text-stone-400">Scale {lbl}</span>
+								<input
+									type="number"
+									step={0.1}
+									value={step.scale[i]}
+									onChange={(e) => {
+										const nextScale: [number, number, number] = [...step.scale] as [number, number, number];
+										nextScale[i] = Number(e.target.value) || 0;
+										updateStep(idx, { scale: nextScale });
+									}}
+									className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+								/>
+							</label>
+						))}
+						<label>
+							<span className="block text-[9px] text-stone-400">Mode</span>
+							<select
+								value={step.mode ?? "set"}
+								onChange={(e) => updateStep(idx, { mode: e.target.value as "set" | "add" })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="set">set</option>
+								<option value="add">add</option>
+							</select>
+						</label>
+					</div>
+				);
+
+			case "lerp_value":
+				return (
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+						<div className="sm:col-span-2">
+							<span className="block text-[9px] text-stone-400">Target Signal</span>
+							<ComboAutocomplete
+								value={step.signal}
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">From</span>
+							<input
+								type="number"
+								step={0.1}
+								value={step.from}
+								onChange={(e) => updateStep(idx, { from: Number(e.target.value) || 0 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">To</span>
+							<input
+								type="number"
+								step={0.1}
+								value={step.to}
+								onChange={(e) => updateStep(idx, { to: Number(e.target.value) || 0 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">t (0..1)</span>
+							<input
+								type="number"
+								step={0.05}
+								value={step.t}
+								onChange={(e) => updateStep(idx, { t: Number(e.target.value) || 0 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "string_op":
+				return (
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+						<div>
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
+								value={step.signal}
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">Op</span>
+							<select
+								value={step.op}
+								onChange={(e) => updateStep(idx, { op: e.target.value as RoutineSystemTypes.StringOperationKind })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="concat">concat</option>
+								<option value="upper">upper</option>
+								<option value="lower">lower</option>
+								<option value="trim">trim</option>
+								<option value="replace">replace</option>
+								<option value="len">len</option>
+							</select>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Arg A</span>
+							<input
+								type="text"
+								value={step.argA ?? ""}
+								onChange={(e) => updateStep(idx, { argA: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Replace With</span>
+							<input
+								type="text"
+								value={step.argB ?? ""}
+								onChange={(e) => updateStep(idx, { argB: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "set_light_state":
+				return (
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+						<div>
+							<span className="block text-[9px] text-stone-400">Target Light</span>
+							<ComboAutocomplete
+								value={step.targetId}
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">Enabled</span>
+							<select
+								value={step.enabled ? "true" : "false"}
+								onChange={(e) => updateStep(idx, { enabled: e.target.value === "true" })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="true">on</option>
+								<option value="false">off</option>
+							</select>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Color Hex</span>
+							<input
+								type="text"
+								value={step.colorHex ?? ""}
+								onChange={(e) => updateStep(idx, { colorHex: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Intensity</span>
+							<input
+								type="number"
+								step={0.2}
+								value={step.intensity ?? 2.5}
+								onChange={(e) => updateStep(idx, { intensity: Number(e.target.value) || 0 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "set_material_prop":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+						<div>
+							<span className="block text-[9px] text-stone-400">Target Mesh</span>
+							<ComboAutocomplete
+								value={step.targetId}
+								options={targetOptions}
+								onChange={(targetId) => updateStep(idx, { targetId })}
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">Property</span>
+							<input
+								type="text"
+								value={step.property}
+								onChange={(e) => updateStep(idx, { property: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Value</span>
+							<input
+								type="text"
+								value={String(step.value)}
+								onChange={(e) => updateStep(idx, { value: parseSignalInput(e.target.value) })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "emit_event":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+						<label>
+							<span className="block text-[9px] text-stone-400">Event Name</span>
+							<input
+								type="text"
+								value={step.eventName}
+								onChange={(e) => updateStep(idx, { eventName: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Payload</span>
+							<input
+								type="text"
+								value={step.payload !== undefined ? String(step.payload) : ""}
+								onChange={(e) => updateStep(idx, { payload: parseSignalInput(e.target.value) })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "set_timer":
+				return (
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+						<label>
+							<span className="block text-[9px] text-stone-400">Timer ID</span>
+							<input
+								type="text"
+								value={step.timerId}
+								onChange={(e) => updateStep(idx, { timerId: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Interval (s)</span>
+							<input
+								type="number"
+								step={0.1}
+								min={0.05}
+								value={step.intervalSec}
+								onChange={(e) => updateStep(idx, { intervalSec: Math.max(0.05, Number(e.target.value) || 1) })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<div>
+							<span className="block text-[9px] text-stone-400">Trigger Routine</span>
+							<ComboAutocomplete
+								value={step.routineId}
+								options={routineOptions}
+								onChange={(routineId) => updateStep(idx, { routineId })}
+							/>
+						</div>
+						<label className="flex items-end gap-1 pb-0.5 text-[10px] text-stone-300">
+							<input
+								type="checkbox"
+								checked={Boolean(step.repeat)}
+								onChange={(e) => updateStep(idx, { repeat: e.target.checked })}
+								className="h-3 w-3 accent-amber-500"
+							/>
+							<span>Repeat</span>
+						</label>
+					</div>
+				);
+
+			case "cancel_timer":
+				return (
+					<label className="block">
+						<span className="block text-[9px] text-stone-400">Timer ID</span>
+						<input
+							type="text"
+							value={step.timerId}
+							onChange={(e) => updateStep(idx, { timerId: e.target.value })}
+							className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+						/>
+					</label>
+				);
+
+			case "stop_sound":
+				return (
+					<div>
+						<span className="block text-[9px] text-stone-400">Sound ID (blank = all active sounds)</span>
+						<ComboAutocomplete
+							value={step.soundId ?? ""}
+							options={soundOptions}
+							onChange={(soundId) => updateStep(idx, { soundId })}
+						/>
+					</div>
+				);
+
+			case "camera_fx":
+				return (
+					<div className="grid grid-cols-3 gap-1">
+						<label>
+							<span className="block text-[9px] text-stone-400">Effect</span>
+							<select
+								value={step.fxKind}
+								onChange={(e) =>
+									updateStep(idx, { fxKind: e.target.value as RoutineSystemTypes.CameraFxStep["fxKind"] })
+								}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="shake">shake</option>
+								<option value="fov_pulse">fov_pulse</option>
+								<option value="flash">flash</option>
+							</select>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Intensity</span>
+							<input
+								type="number"
+								step={0.1}
+								value={step.intensity ?? 0.4}
+								onChange={(e) => updateStep(idx, { intensity: Number(e.target.value) || 0 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Duration (s)</span>
+							<input
+								type="number"
+								step={0.1}
+								value={step.durationSec ?? 0.35}
+								onChange={(e) => updateStep(idx, { durationSec: Number(e.target.value) || 0.2 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+					</div>
+				);
+
+			case "while_loop":
+				return (
+					<div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+						<div>
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
+								value={step.signal}
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
+							/>
+						</div>
+						<label>
+							<span className="block text-[9px] text-stone-400">Op</span>
+							<select
+								value={step.operator}
+								onChange={(e) =>
+									updateStep(idx, { operator: e.target.value as RoutineSystemTypes.RoutineCompareOperator })
+								}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="==">==</option>
+								<option value="!=">!=</option>
+								<option value="<">&lt;</option>
+								<option value="<=">&lt;=</option>
+								<option value=">">&gt;</option>
+								<option value=">=">&gt;=</option>
+							</select>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Operand</span>
+							<input
+								type="text"
+								value={String(step.operand)}
+								onChange={(e) => updateStep(idx, { operand: parseSignalInput(e.target.value) })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Max Iters</span>
+							<input
+								type="number"
+								min={1}
+								max={256}
+								value={step.maxIterations ?? 32}
+								onChange={(e) => updateStep(idx, { maxIterations: Number(e.target.value) || 32 })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<div>
+							<span className="block text-[9px] text-stone-400">Body Routine</span>
+							<ComboAutocomplete
+								value={step.routineId ?? ""}
+								options={routineOptions}
+								onChange={(routineId) => updateStep(idx, { routineId })}
+							/>
+						</div>
+					</div>
+				);
+
+			case "switch_case":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+						<div>
+							<span className="block text-[9px] text-stone-400">Signal</span>
+							<ComboAutocomplete
+								value={step.signal}
+								options={signalOptions}
+								onChange={(signal) => updateStep(idx, { signal })}
+							/>
+						</div>
+						<div>
+							<span className="block text-[9px] text-stone-400">Default Routine</span>
+							<ComboAutocomplete
+								value={step.defaultRoutine ?? ""}
+								options={routineOptions}
+								onChange={(defaultRoutine) => updateStep(idx, { defaultRoutine })}
+							/>
+						</div>
+					</div>
+				);
+
+			case "complete_task":
+				return (
+					<label className="block">
+						<span className="block text-[9px] text-stone-400">Task ID</span>
+						<input
+							type="text"
+							value={step.taskId}
+							onChange={(e) => updateStep(idx, { taskId: e.target.value })}
+							className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+						/>
+					</label>
+				);
+
+			case "log_debug":
+				return (
+					<div className="grid grid-cols-1 gap-1 sm:grid-cols-4">
+						<label className="sm:col-span-3">
+							<span className="block text-[9px] text-stone-400">Log Message</span>
+							<input
+								type="text"
+								value={step.message}
+								onChange={(e) => updateStep(idx, { message: e.target.value })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							/>
+						</label>
+						<label>
+							<span className="block text-[9px] text-stone-400">Channel</span>
+							<select
+								value={step.channel ?? "info"}
+								onChange={(e) => updateStep(idx, { channel: e.target.value as "info" | "warn" | "debug" })}
+								className="w-full rounded-none border border-stone-700 bg-stone-950 px-1 py-0.5 font-mono text-[10px] text-stone-100"
+							>
+								<option value="info">info</option>
+								<option value="warn">warn</option>
+								<option value="debug">debug</option>
+							</select>
+						</label>
+					</div>
+				);
 		}
 	};
 
@@ -1404,8 +2018,8 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 			exportContent: () =>
 				editorMode === "code"
 					? {
-							defaultFilename: `${draftRef.current.id || "routine"}.ghs`,
-							content: draftRef.current.sourceCode ?? "",
+							defaultFilename: `${draftRef.current.id || "routine"}.rout`,
+							content: RoutineSourceCodec.serializeToRoutSource(draftRef.current),
 							mimeType: "text/plain",
 						}
 					: {
@@ -1557,7 +2171,14 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 										)}
 									</div>
 									<div className="truncate font-mono text-[9px] text-stone-400">
-										{r.id} · {r.steps.length} step{r.steps.length === 1 ? "" : "s"}
+										{r.id} ·{" "}
+										{r.storageMode === "bytecode" || (r.steps.length === 0 && r.bytecodeB64 && !r.sourceCode)
+											? ".rb binary"
+											: r.storageMode === "source" || (r.steps.length === 0 && r.sourceCode)
+												? ".rout source"
+												: r.storageMode === "none"
+													? "metadata"
+													: `${r.steps.length} step${r.steps.length === 1 ? "" : "s"}`}
 									</div>
 								</button>
 								{isCustom && (
@@ -1670,22 +2291,33 @@ export const SubroutineEditorPanel: React.FC<SubroutineEditorPanelProps> = ({
 							/>
 						</label>
 						<label
-							className="flex shrink-0 cursor-pointer items-center gap-1 rounded-none border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[10px] text-emerald-200 hover:border-emerald-500/60"
-							title="Compile this routine to .ghbc bytecode when exporting package ZIP"
+							className="flex shrink-0 items-center gap-1 rounded-none border border-stone-700 bg-stone-900 px-1.5 py-0.5 text-[10px] text-emerald-200"
+							title="Exclusive routine export format: .rout source OR .rb compiled binary (never both)"
 						>
-							<input
-								type="checkbox"
+							<span className="font-mono text-[9px] uppercase text-stone-400">Storage</span>
+							<select
 								data-testid="routine-compile-export-checkbox"
-								checked={Boolean(draft.compileForExport)}
-								onChange={(e) =>
-									applyDraftChange("Toggle Compile for export", (prev) => ({
-										...prev,
-										compileForExport: e.target.checked,
-									}))
+								value={
+									draft.storageMode === "none"
+										? "none"
+										: draft.compileForExport || draft.storageMode === "bytecode"
+											? "bytecode"
+											: "source"
 								}
-								className="h-3 w-3 accent-emerald-500"
-							/>
-							<span className="font-mono text-[10px]">Compile for export</span>
+								onChange={(e) => {
+									const mode = e.target.value as RoutineSystemTypes.RoutineStorageMode;
+									applyDraftChange("Change routine storage mode", (prev) => ({
+										...prev,
+										storageMode: mode,
+										compileForExport: mode === "bytecode",
+									}));
+								}}
+								className="bg-transparent font-mono text-[10px] text-emerald-200 outline-none"
+							>
+								<option value="source" className="bg-stone-900">Source (.rout)</option>
+								<option value="bytecode" className="bg-stone-900">Compiled (.rb)</option>
+								<option value="none" className="bg-stone-900">Metadata Only</option>
+							</select>
 						</label>
 						<div className="flex items-center gap-0.5">
 						<button

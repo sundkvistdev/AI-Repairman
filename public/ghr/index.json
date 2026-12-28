@@ -4,6 +4,6 @@
 	"name": "Repairman",
 	"description": "A comprehensive electrical diagnostic and repair simulator.",
 	"author": "Samsoft",
-	"contentDirectory": "content/",
-	"contentManifest": "content/index.json"
+	"contentDirectoryPath": "content/",
+	"contentManifestFilePath": "content/index.json"
 }

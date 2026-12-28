@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "electric_shock",
+	"name": "Electric Shock Buzz",
+	"source": "builtin",
+	"category": "Hazard",
+	"mimeType": "audio/wav"
+}

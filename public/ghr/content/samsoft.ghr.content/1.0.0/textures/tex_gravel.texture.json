@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_gravel",
+	"name": "Driveway Gravel",
+	"category": "terrain",
+	"proceduralPreset": "gravel",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "tile_uniform",
+	"repeat": [
+		12,
+		12
+	]
+}

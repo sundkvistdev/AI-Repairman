@@ -1,7 +1,7 @@
 {
-	"type": "ghr.GameContent",
-	"contentDirectories": [
-		"ghr.content/"
+	"type": "samsoft.ghr.GameContent",
+	"contentDirectoryPaths": [
+		"samsoft.ghr.content/"
 	],
-	"contentDirectoryVersionedContentFile": "index.json"
+	"versionedContentFilePath": "index.json"
 }

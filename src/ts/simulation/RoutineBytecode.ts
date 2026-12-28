@@ -1,8 +1,9 @@
 import { RoutineBytecodeTypes } from "./RoutineBytecodeTypes";
 import type { RoutineSystemTypes } from "./RoutineSystemTypes";
 
-const MAGIC_BYTES = [0x47, 0x48, 0x42, 0x43]; // "GHBC"
-const FORMAT_VERSION = 1;
+const MAGIC_BYTES = [0x47, 0x48, 0x52, 0x42]; // "GHRB"
+const LEGACY_MAGIC_BYTES = [0x47, 0x48, 0x42, 0x43]; // "GHBC"
+const FORMAT_VERSION = 2;
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder();
 
@@ -59,7 +60,7 @@ function stripCommentsAndTokenizeLine(rawLine: string): string[] {
 			i++;
 			continue;
 		}
-		let start = i;
+		const start = i;
 		while (i < n) {
 			const c = rawLine[i];
 			if (c === " " || c === "\t" || c === "\r" || c === ",") break;
@@ -115,6 +116,11 @@ function getInstructionByteLength(op: Opcode): number {
 		case Op.CALL_LOCAL:
 		case Op.CALL_EXT:
 		case Op.PLAY_SOUND:
+		case Op.STOP_SOUND:
+		case Op.CANCEL_TIMER:
+		case Op.COMPLETE_TASK:
+		case Op.STR_OP:
+		case Op.LOG_DEBUG:
 			return 3; // u8 + u16
 		case Op.SET_BREAKER:
 			return 2; // u8 + u8
@@ -124,11 +130,18 @@ function getInstructionByteLength(op: Opcode): number {
 			return 6; // u8 + u16 + u16 + u8
 		case Op.HINT:
 		case Op.READ_SOLVER:
-			return 5; // u8 + u16 + u16
+		case Op.EMIT_EVENT:
+			return 5; // u8 + 2*u16
 		case Op.CONTEXT_MSG:
-			return 7; // u8 + u16 + u16 + u16
+		case Op.SET_MAT_PROP:
+		case Op.CAMERA_FX:
+			return 7; // u8 + 3*u16
+		case Op.SET_LIGHT_STATE:
+		case Op.SET_TIMER:
+			return 8; // u8 + 3*u16 + u8
 		case Op.ROTATE_OBJ:
 		case Op.MOVE_OBJ:
+		case Op.SCALE_OBJ:
 			return 10; // u8 + 4*u16 + u8
 		case Op.SET_COMP_PROP:
 			return 9; // u8 + 4*u16
@@ -284,6 +297,10 @@ export class RoutineBytecode {
 			pushU16(exp.offset);
 		}
 
+		// Version 2 metadata block
+		const metaJson = program.metadata ? JSON.stringify(program.metadata) : "";
+		pushStr(metaJson);
+
 		pushU32(program.code.length);
 		for (let i = 0; i < program.code.length; i++) {
 			parts.push(program.code[i]);
@@ -296,15 +313,15 @@ export class RoutineBytecode {
 		if (bytes.length < 12) {
 			throw new Error("Bytecode buffer too short.");
 		}
-		for (let i = 0; i < 4; i++) {
-			if (bytes[i] !== MAGIC_BYTES[i]) {
-				throw new Error("Invalid GHBC bytecode header.");
-			}
+		const matchesModern = MAGIC_BYTES.every((b, idx) => bytes[idx] === b);
+		const matchesLegacy = LEGACY_MAGIC_BYTES.every((b, idx) => bytes[idx] === b);
+		if (!matchesModern && !matchesLegacy) {
+			throw new Error("Invalid GHRB/GHBC bytecode header.");
 		}
 		let cursor = 4;
 		const version = bytes[cursor++];
-		if (version !== FORMAT_VERSION) {
-			throw new Error(`Unsupported GHBC version ${version}.`);
+		if (version !== 1 && version !== FORMAT_VERSION) {
+			throw new Error(`Unsupported bytecode version ${version}.`);
 		}
 
 		const readU16 = (): number => {
@@ -365,15 +382,61 @@ export class RoutineBytecode {
 			exports.push({ name, kind, offset });
 		}
 
+		let metadata: RoutineBytecodeTypes.CompiledMetadata | undefined;
+		if (version >= 2) {
+			const metaRaw = readStr();
+			if (metaRaw) {
+				try {
+					metadata = JSON.parse(metaRaw) as RoutineBytecodeTypes.CompiledMetadata;
+				} catch {
+					metadata = undefined;
+				}
+			}
+		}
+
 		const codeLen = readU32();
 		const code = bytes.slice(cursor, cursor + codeLen);
-		return { version, entryName, constants, code, labels, exports };
+		return { version, entryName, constants, code, labels, exports, metadata };
 	}
 
-	public static compile(source: string, fallbackEntryName = "main"): RoutineBytecodeTypes.CompileResult {
+	public static deserializeToRoutineDefinition(
+		bytes: Uint8Array,
+		fallbackId = "compiled_routine",
+		packageId?: string,
+	): RoutineSystemTypes.SubroutineDefinition {
+		const prog = RoutineBytecode.deserializeProgram(bytes);
+		const meta = prog.metadata ?? {};
+		const id = meta.id?.trim() || prog.entryName || fallbackId;
+		return {
+			type: "samsoft.ghr.Routine",
+			id,
+			packageId,
+			name: meta.name?.trim() || id,
+			description: meta.description ?? "Compiled Repairman bytecode routine (.rb)",
+			contextMode: meta.contextMode ?? "global",
+			contextPartId: meta.contextPartId,
+			defaultSignals: meta.defaultSignals ? structuredClone(meta.defaultSignals) : undefined,
+			steps: [],
+			routineMode: "bytecode",
+			storageMode: "bytecode",
+			bytecodeB64: RoutineBytecode.bytesToBase64(bytes),
+		};
+	}
+
+	public static compile(
+		source: string,
+		fallbackEntryName = "main",
+		metadataOverride?: RoutineBytecodeTypes.CompiledMetadata,
+	): RoutineBytecodeTypes.CompileResult {
 		const lines = source.split(/\r?\n/);
 		const stmts: ParsedStatement[] = [];
 		const errors: RoutineBytecodeTypes.CompileDiagnostic[] = [];
+		const extractedMeta: RoutineBytecodeTypes.CompiledMetadata = {
+			...(metadataOverride ?? {}),
+			defaultSignals: metadataOverride?.defaultSignals
+				? { ...metadataOverride.defaultSignals }
+				: undefined,
+		};
 
 		for (let idx = 0; idx < lines.length; idx++) {
 			const lineNum = idx + 1;
@@ -381,6 +444,31 @@ export class RoutineBytecode {
 			if (tokens.length === 0) continue;
 
 			const head = tokens[0];
+			if (head === "#meta") {
+				const key = tokens[1];
+				const valToken = tokens.slice(2).join(" ");
+				const parsedVal = parseLiteralToken(tokens[2] ?? "");
+				const strVal =
+					tokens.length === 3 ? String(parsedVal.value) : String(parseLiteralToken(valToken).value);
+				if (key === "id") extractedMeta.id = strVal;
+				else if (key === "name") extractedMeta.name = strVal;
+				else if (key === "description") extractedMeta.description = strVal;
+				else if (key === "contextMode" && (strVal === "global" || strVal === "part_local")) {
+					extractedMeta.contextMode = strVal;
+				} else if (key === "contextPartId") {
+					extractedMeta.contextPartId = strVal;
+				}
+				continue;
+			}
+			if (head === "#default") {
+				if (tokens.length >= 3) {
+					const sigKey = String(parseLiteralToken(tokens[1]).value);
+					const sigVal = parseLiteralToken(tokens[2]).value;
+					if (!extractedMeta.defaultSignals) extractedMeta.defaultSignals = {};
+					extractedMeta.defaultSignals[sigKey] = sigVal;
+				}
+				continue;
+			}
 			if (head === "#routine" || head === "#subroutine") {
 				if (tokens.length < 2) {
 					errors.push({ line: lineNum, severity: "error", message: `${head} requires a name.` });
@@ -399,7 +487,6 @@ export class RoutineBytecode {
 				continue;
 			}
 			if (head.endsWith(":")) {
-				// Label followed by inline instruction on the same line
 				stmts.push({ line: lineNum, kind: "label", name: normalizeLabelName(head), args: [] });
 				stmts.push({
 					line: lineNum,
@@ -431,7 +518,7 @@ export class RoutineBytecode {
 
 		const labels: Record<string, number> = {};
 		const exports: RoutineBytecodeTypes.CompiledExport[] = [];
-		let entryName = fallbackEntryName;
+		let entryName = extractedMeta.id || fallbackEntryName;
 
 		interface EmittedOp {
 			line: number;
@@ -454,6 +541,15 @@ export class RoutineBytecode {
 		) => {
 			ops.push({ line, op, u16Args, u8Args, unresolvedTarget, isCallRoutine });
 			byteOffset += getInstructionByteLength(op);
+		};
+
+		const emitPushToken = (line: number, rawToken: string) => {
+			const parsed = parseLiteralToken(rawToken);
+			if (parsed.isLiteral) {
+				emit(line, Op.LOAD_CONST, [internConst(parsed.value)]);
+			} else {
+				emit(line, Op.LOAD_VAR, [internConst(String(parsed.value))]);
+			}
 		};
 
 		for (const st of stmts) {
@@ -498,12 +594,7 @@ export class RoutineBytecode {
 						errors.push({ line: st.line, severity: "error", message: "load_value requires a variable or literal." });
 						break;
 					}
-					const parsed = parseLiteralToken(args[0]);
-					if (parsed.isLiteral) {
-						emit(st.line, Op.LOAD_CONST, [internConst(parsed.value)]);
-					} else {
-						emit(st.line, Op.LOAD_VAR, [internConst(String(parsed.value))]);
-					}
+					emitPushToken(st.line, args[0]);
 					break;
 				}
 				case "save_value": {
@@ -542,6 +633,45 @@ export class RoutineBytecode {
 				case "div":
 					emit(st.line, Op.DIV);
 					break;
+				case "mod":
+					emit(st.line, Op.MOD);
+					break;
+				case "pow":
+					emit(st.line, Op.POW);
+					break;
+				case "sqrt":
+					emit(st.line, Op.SQRT);
+					break;
+				case "abs":
+					emit(st.line, Op.ABS);
+					break;
+				case "round":
+					emit(st.line, Op.ROUND);
+					break;
+				case "floor":
+					emit(st.line, Op.FLOOR);
+					break;
+				case "ceil":
+					emit(st.line, Op.CEIL);
+					break;
+				case "min":
+					emit(st.line, Op.MIN);
+					break;
+				case "max":
+					emit(st.line, Op.MAX);
+					break;
+				case "sin":
+					emit(st.line, Op.SIN);
+					break;
+				case "cos":
+					emit(st.line, Op.COS);
+					break;
+				case "clamp":
+					emit(st.line, Op.CLAMP);
+					break;
+				case "lerp":
+					emit(st.line, Op.LERP);
+					break;
 				case "eq":
 					emit(st.line, Op.EQ);
 					break;
@@ -560,6 +690,23 @@ export class RoutineBytecode {
 				case "lte":
 					emit(st.line, Op.LTE);
 					break;
+				case "str_op": {
+					const opKind = String(parseLiteralToken(args[0] ?? '"trim"').value);
+					if (args.length >= 2) {
+						const sigTok = args[1];
+						emitPushToken(st.line, sigTok);
+						if (args[2] !== undefined) emitPushToken(st.line, args[2]);
+						if (args[3] !== undefined) emitPushToken(st.line, args[3]);
+						emit(st.line, Op.STR_OP, [internConst(opKind)]);
+						const sigParsed = parseLiteralToken(sigTok);
+						if (!sigParsed.isLiteral) {
+							emit(st.line, Op.SAVE_VAR, [internConst(String(sigParsed.value))]);
+						}
+					} else {
+						emit(st.line, Op.STR_OP, [internConst(opKind)]);
+					}
+					break;
+				}
 				case "jmp": {
 					if (args.length < 1) {
 						errors.push({ line: st.line, severity: "error", message: "jmp requires a target label." });
@@ -594,15 +741,14 @@ export class RoutineBytecode {
 					emit(st.line, Op.HALT);
 					break;
 				case "print": {
-					if (args.length >= 1) {
-						const parsed = parseLiteralToken(args[0]);
-						if (parsed.isLiteral) {
-							emit(st.line, Op.LOAD_CONST, [internConst(parsed.value)]);
-						} else {
-							emit(st.line, Op.LOAD_VAR, [internConst(String(parsed.value))]);
-						}
-					}
+					if (args.length >= 1) emitPushToken(st.line, args[0]);
 					emit(st.line, Op.PRINT);
+					break;
+				}
+				case "log_debug": {
+					if (args.length >= 1) emitPushToken(st.line, args[0]);
+					const channel = String(parseLiteralToken(args[1] ?? '"debug"').value);
+					emit(st.line, Op.LOG_DEBUG, [internConst(channel)]);
 					break;
 				}
 				case "rotate_object": {
@@ -633,15 +779,54 @@ export class RoutineBytecode {
 					);
 					break;
 				}
+				case "scale_object": {
+					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
+					const sx = parseNumberArg(args[1], 1);
+					const sy = parseNumberArg(args[2], 1);
+					const sz = parseNumberArg(args[3], 1);
+					const mode = args[4]?.toLowerCase() === "add" ? 1 : 0;
+					emit(
+						st.line,
+						Op.SCALE_OBJ,
+						[internConst(target), internConst(sx), internConst(sy), internConst(sz)],
+						[mode],
+					);
+					break;
+				}
 				case "set_object_visible": {
 					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
 					const visible = parseBoolArg(args[1], true) ? 1 : 0;
 					emit(st.line, Op.SET_VISIBLE, [internConst(target)], [visible]);
 					break;
 				}
+				case "set_light_state": {
+					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
+					const enabled = parseBoolArg(args[1], true) ? 1 : 0;
+					const colorHex = String(parseLiteralToken(args[2] ?? '""').value);
+					const intensity = parseNumberArg(args[3], -1);
+					emit(
+						st.line,
+						Op.SET_LIGHT_STATE,
+						[internConst(target), internConst(colorHex), internConst(intensity)],
+						[enabled],
+					);
+					break;
+				}
+				case "set_material_prop": {
+					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
+					const prop = String(parseLiteralToken(args[1] ?? '"color"').value);
+					const val = parseLiteralToken(args[2] ?? '"#ffffff"').value;
+					emit(st.line, Op.SET_MAT_PROP, [internConst(target), internConst(prop), internConst(val)]);
+					break;
+				}
 				case "play_sound": {
 					const soundId = String(parseLiteralToken(args[0] ?? '"switch_on"').value);
 					emit(st.line, Op.PLAY_SOUND, [internConst(soundId)]);
+					break;
+				}
+				case "stop_sound": {
+					const soundId = String(parseLiteralToken(args[0] ?? '""').value);
+					emit(st.line, Op.STOP_SOUND, [internConst(soundId)]);
 					break;
 				}
 				case "set_breaker": {
@@ -652,8 +837,7 @@ export class RoutineBytecode {
 				case "toggle_fixture_switch": {
 					const fixtureId = String(parseLiteralToken(args[0] ?? '"@fixture"').value);
 					const rocker = String(parseLiteralToken(args[1] ?? '"left"').value);
-					const stateFlag =
-						args[2] === undefined ? 0 : parseBoolArg(args[2], true) ? 2 : 1;
+					const stateFlag = args[2] === undefined ? 0 : parseBoolArg(args[2], true) ? 2 : 1;
 					emit(
 						st.line,
 						Op.TOGGLE_FIXTURE,
@@ -694,6 +878,42 @@ export class RoutineBytecode {
 					]);
 					break;
 				}
+				case "emit_event": {
+					const evtName = String(parseLiteralToken(args[0] ?? '"custom_event"').value);
+					const payload = args[1] !== undefined ? parseLiteralToken(args[1]).value : "";
+					emit(st.line, Op.EMIT_EVENT, [internConst(evtName), internConst(payload)]);
+					break;
+				}
+				case "set_timer": {
+					const timerId = String(parseLiteralToken(args[0] ?? '"timer_1"').value);
+					const intervalMs = Math.max(25, Math.round(parseNumberArg(args[1], 1) * 1000));
+					const routineId = String(parseLiteralToken(args[2] ?? '""').value);
+					const repeat = parseBoolArg(args[3], false) ? 1 : 0;
+					emit(
+						st.line,
+						Op.SET_TIMER,
+						[internConst(timerId), internConst(intervalMs), internConst(routineId)],
+						[repeat],
+					);
+					break;
+				}
+				case "cancel_timer": {
+					const timerId = String(parseLiteralToken(args[0] ?? '"timer_1"').value);
+					emit(st.line, Op.CANCEL_TIMER, [internConst(timerId)]);
+					break;
+				}
+				case "camera_fx": {
+					const fxKind = String(parseLiteralToken(args[0] ?? '"shake"').value);
+					const intensity = parseNumberArg(args[1], 0.5);
+					const duration = parseNumberArg(args[2], 0.4);
+					emit(st.line, Op.CAMERA_FX, [internConst(fxKind), internConst(intensity), internConst(duration)]);
+					break;
+				}
+				case "complete_task": {
+					const taskId = String(parseLiteralToken(args[0] ?? '""').value);
+					emit(st.line, Op.COMPLETE_TASK, [internConst(taskId)]);
+					break;
+				}
 				default:
 					errors.push({
 						line: st.line,
@@ -711,7 +931,6 @@ export class RoutineBytecode {
 			if (targetOffset !== undefined) {
 				item.u16Args[0] = targetOffset;
 			} else if (item.isCallRoutine) {
-				// Convert to external routine call
 				item.op = Op.CALL_EXT;
 				item.u16Args[0] = internConst(item.unresolvedTarget);
 			} else {
@@ -723,7 +942,6 @@ export class RoutineBytecode {
 			}
 		}
 
-		// Pack code buffer
 		const code = new Uint8Array(byteOffset);
 		let pos = 0;
 		for (const item of ops) {
@@ -737,6 +955,14 @@ export class RoutineBytecode {
 			}
 		}
 
+		const hasMetadata =
+			Boolean(extractedMeta.id) ||
+			Boolean(extractedMeta.name) ||
+			Boolean(extractedMeta.description) ||
+			Boolean(extractedMeta.contextMode) ||
+			Boolean(extractedMeta.contextPartId) ||
+			Boolean(extractedMeta.defaultSignals);
+
 		const program: RoutineBytecodeTypes.CompiledProgram = {
 			version: FORMAT_VERSION,
 			entryName,
@@ -744,6 +970,7 @@ export class RoutineBytecode {
 			code,
 			labels,
 			exports,
+			metadata: hasMetadata ? extractedMeta : undefined,
 		};
 		const bytecode = this.serializeProgram(program);
 		const bytecodeB64 = this.bytesToBase64(bytecode);
@@ -776,7 +1003,7 @@ export class RoutineBytecode {
 		}
 
 		const lines: string[] = [
-			`; GHBC v${program.version} | entry="${program.entryName}" | consts=${program.constants.length} | code=${program.code.length}B`,
+			`; GHRB v${program.version} | entry="${program.entryName}" | consts=${program.constants.length} | code=${program.code.length}B`,
 		];
 		const code = program.code;
 		let pc = 0;
@@ -822,13 +1049,13 @@ export class RoutineBytecode {
 					lines.push(`  ${addrStr}: NOP`);
 					break;
 				case Op.LOAD_CONST:
-					lines.push(`  ${addrStr}: LOAD_CONST   ${fmtConst(readU16())}`);
+					lines.push(`  ${addrStr}: LOAD_CONST     ${fmtConst(readU16())}`);
 					break;
 				case Op.LOAD_VAR:
-					lines.push(`  ${addrStr}: LOAD_VAR     ${fmtVar(readU16())}`);
+					lines.push(`  ${addrStr}: LOAD_VAR       ${fmtVar(readU16())}`);
 					break;
 				case Op.SAVE_VAR:
-					lines.push(`  ${addrStr}: SAVE_VAR     ${fmtVar(readU16())}`);
+					lines.push(`  ${addrStr}: SAVE_VAR       ${fmtVar(readU16())}`);
 					break;
 				case Op.DUP:
 					lines.push(`  ${addrStr}: DUP`);
@@ -857,6 +1084,48 @@ export class RoutineBytecode {
 				case Op.DIV:
 					lines.push(`  ${addrStr}: DIV`);
 					break;
+				case Op.MOD:
+					lines.push(`  ${addrStr}: MOD`);
+					break;
+				case Op.POW:
+					lines.push(`  ${addrStr}: POW`);
+					break;
+				case Op.SQRT:
+					lines.push(`  ${addrStr}: SQRT`);
+					break;
+				case Op.ABS:
+					lines.push(`  ${addrStr}: ABS`);
+					break;
+				case Op.ROUND:
+					lines.push(`  ${addrStr}: ROUND`);
+					break;
+				case Op.FLOOR:
+					lines.push(`  ${addrStr}: FLOOR`);
+					break;
+				case Op.CEIL:
+					lines.push(`  ${addrStr}: CEIL`);
+					break;
+				case Op.MIN:
+					lines.push(`  ${addrStr}: MIN`);
+					break;
+				case Op.MAX:
+					lines.push(`  ${addrStr}: MAX`);
+					break;
+				case Op.SIN:
+					lines.push(`  ${addrStr}: SIN`);
+					break;
+				case Op.COS:
+					lines.push(`  ${addrStr}: COS`);
+					break;
+				case Op.CLAMP:
+					lines.push(`  ${addrStr}: CLAMP`);
+					break;
+				case Op.LERP:
+					lines.push(`  ${addrStr}: LERP`);
+					break;
+				case Op.STR_OP:
+					lines.push(`  ${addrStr}: STR_OP         ${fmtConst(readU16())}`);
+					break;
 				case Op.EQ:
 					lines.push(`  ${addrStr}: EQ`);
 					break;
@@ -876,16 +1145,16 @@ export class RoutineBytecode {
 					lines.push(`  ${addrStr}: LTE`);
 					break;
 				case Op.JMP:
-					lines.push(`  ${addrStr}: JMP          ${fmtAddr(readU16())}`);
+					lines.push(`  ${addrStr}: JMP            ${fmtAddr(readU16())}`);
 					break;
 				case Op.JMP_IF_FALSE:
-					lines.push(`  ${addrStr}: JMP_IF_FALSE ${fmtAddr(readU16())}`);
+					lines.push(`  ${addrStr}: JMP_IF_FALSE   ${fmtAddr(readU16())}`);
 					break;
 				case Op.CALL_LOCAL:
-					lines.push(`  ${addrStr}: CALL_LOCAL   ${fmtAddr(readU16())}`);
+					lines.push(`  ${addrStr}: CALL_LOCAL     ${fmtAddr(readU16())}`);
 					break;
 				case Op.CALL_EXT:
-					lines.push(`  ${addrStr}: CALL_EXT     ${fmtConst(readU16())}`);
+					lines.push(`  ${addrStr}: CALL_EXT       ${fmtConst(readU16())}`);
 					break;
 				case Op.RET:
 					lines.push(`  ${addrStr}: RET`);
@@ -896,13 +1165,16 @@ export class RoutineBytecode {
 				case Op.PRINT:
 					lines.push(`  ${addrStr}: PRINT`);
 					break;
+				case Op.LOG_DEBUG:
+					lines.push(`  ${addrStr}: LOG_DEBUG      ${fmtConst(readU16())}`);
+					break;
 				case Op.ROTATE_OBJ: {
 					const t = fmtConst(readU16());
 					const x = fmtConst(readU16());
 					const y = fmtConst(readU16());
 					const z = fmtConst(readU16());
 					const mode = code[pc++] === 1 ? "add" : "set";
-					lines.push(`  ${addrStr}: ROTATE_OBJ   ${t} [${x}, ${y}, ${z}] (${mode})`);
+					lines.push(`  ${addrStr}: ROTATE_OBJ     ${t} [${x}, ${y}, ${z}] (${mode})`);
 					break;
 				}
 				case Op.MOVE_OBJ: {
@@ -911,46 +1183,73 @@ export class RoutineBytecode {
 					const y = fmtConst(readU16());
 					const z = fmtConst(readU16());
 					const mode = code[pc++] === 1 ? "add" : "set";
-					lines.push(`  ${addrStr}: MOVE_OBJ     ${t} [${x}, ${y}, ${z}] (${mode})`);
+					lines.push(`  ${addrStr}: MOVE_OBJ       ${t} [${x}, ${y}, ${z}] (${mode})`);
+					break;
+				}
+				case Op.SCALE_OBJ: {
+					const t = fmtConst(readU16());
+					const x = fmtConst(readU16());
+					const y = fmtConst(readU16());
+					const z = fmtConst(readU16());
+					const mode = code[pc++] === 1 ? "add" : "set";
+					lines.push(`  ${addrStr}: SCALE_OBJ      ${t} [${x}, ${y}, ${z}] (${mode})`);
 					break;
 				}
 				case Op.SET_VISIBLE: {
 					const t = fmtConst(readU16());
 					const v = code[pc++] !== 0;
-					lines.push(`  ${addrStr}: SET_VISIBLE  ${t} = ${v}`);
+					lines.push(`  ${addrStr}: SET_VISIBLE    ${t} = ${v}`);
+					break;
+				}
+				case Op.SET_LIGHT_STATE: {
+					const t = fmtConst(readU16());
+					const col = fmtConst(readU16());
+					const inten = fmtConst(readU16());
+					const en = code[pc++] !== 0;
+					lines.push(`  ${addrStr}: SET_LIGHT      ${t} enabled=${en} col=${col} inten=${inten}`);
+					break;
+				}
+				case Op.SET_MAT_PROP: {
+					const t = fmtConst(readU16());
+					const p = fmtConst(readU16());
+					const v = fmtConst(readU16());
+					lines.push(`  ${addrStr}: SET_MAT_PROP   ${t}.${p} = ${v}`);
 					break;
 				}
 				case Op.PLAY_SOUND:
-					lines.push(`  ${addrStr}: PLAY_SOUND   ${fmtConst(readU16())}`);
+					lines.push(`  ${addrStr}: PLAY_SOUND     ${fmtConst(readU16())}`);
+					break;
+				case Op.STOP_SOUND:
+					lines.push(`  ${addrStr}: STOP_SOUND     ${fmtConst(readU16())}`);
 					break;
 				case Op.SET_BREAKER:
-					lines.push(`  ${addrStr}: SET_BREAKER  ${code[pc++] !== 0}`);
+					lines.push(`  ${addrStr}: SET_BREAKER    ${code[pc++] !== 0}`);
 					break;
 				case Op.TOGGLE_FIXTURE: {
 					const f = fmtConst(readU16());
 					const r = fmtConst(readU16());
 					const s = code[pc++];
 					const sLbl = s === 0 ? "toggle" : s === 1 ? "off" : "on";
-					lines.push(`  ${addrStr}: TOGGLE_FIX   ${f} (${r}, ${sLbl})`);
+					lines.push(`  ${addrStr}: TOGGLE_FIX     ${f} (${r}, ${sLbl})`);
 					break;
 				}
 				case Op.HINT: {
 					const m = fmtConst(readU16());
 					const sec = fmtConst(readU16());
-					lines.push(`  ${addrStr}: HINT         ${m} (${sec}s)`);
+					lines.push(`  ${addrStr}: HINT           ${m} (${sec}s)`);
 					break;
 				}
 				case Op.CONTEXT_MSG: {
 					const t = fmtConst(readU16());
 					const m = fmtConst(readU16());
 					const b = fmtConst(readU16());
-					lines.push(`  ${addrStr}: CONTEXT_MSG  ${t} | ${m} [${b}]`);
+					lines.push(`  ${addrStr}: CONTEXT_MSG    ${t} | ${m} [${b}]`);
 					break;
 				}
 				case Op.READ_SOLVER: {
 					const q = fmtConst(readU16());
 					const t = fmtConst(readU16());
-					lines.push(`  ${addrStr}: READ_SOLVER  ${q} (${t})`);
+					lines.push(`  ${addrStr}: READ_SOLVER    ${q} (${t})`);
 					break;
 				}
 				case Op.SET_COMP_PROP: {
@@ -958,9 +1257,36 @@ export class RoutineBytecode {
 					const c = fmtConst(readU16());
 					const p = fmtConst(readU16());
 					const v = fmtConst(readU16());
-					lines.push(`  ${addrStr}: SET_COMP_PROP ${t}.${c}.${p} = ${v}`);
+					lines.push(`  ${addrStr}: SET_COMP_PROP  ${t}.${c}.${p} = ${v}`);
 					break;
 				}
+				case Op.EMIT_EVENT: {
+					const evt = fmtConst(readU16());
+					const pl = fmtConst(readU16());
+					lines.push(`  ${addrStr}: EMIT_EVENT     ${evt} (${pl})`);
+					break;
+				}
+				case Op.SET_TIMER: {
+					const tid = fmtConst(readU16());
+					const ms = fmtConst(readU16());
+					const rid = fmtConst(readU16());
+					const rep = code[pc++] !== 0;
+					lines.push(`  ${addrStr}: SET_TIMER      ${tid} ${ms}ms -> ${rid} repeat=${rep}`);
+					break;
+				}
+				case Op.CANCEL_TIMER:
+					lines.push(`  ${addrStr}: CANCEL_TIMER   ${fmtConst(readU16())}`);
+					break;
+				case Op.CAMERA_FX: {
+					const fx = fmtConst(readU16());
+					const str = fmtConst(readU16());
+					const dur = fmtConst(readU16());
+					lines.push(`  ${addrStr}: CAMERA_FX      ${fx} (${str}, ${dur}s)`);
+					break;
+				}
+				case Op.COMPLETE_TASK:
+					lines.push(`  ${addrStr}: COMPLETE_TASK  ${fmtConst(readU16())}`);
+					break;
 				default:
 					lines.push(`  ${addrStr}: UNKNOWN(0x${(op as number).toString(16)})`);
 					break;
@@ -1094,6 +1420,97 @@ export class RoutineBytecode {
 						stack.push(Math.abs(b) > 1e-9 ? a / b : 0);
 						break;
 					}
+					case Op.MOD: {
+						const b = Number(popVal());
+						const a = Number(popVal());
+						stack.push(Math.abs(b) > 1e-9 ? a % b : 0);
+						break;
+					}
+					case Op.POW: {
+						const b = Number(popVal());
+						const a = Number(popVal());
+						stack.push(Math.pow(a, b));
+						break;
+					}
+					case Op.SQRT: {
+						const a = Number(popVal());
+						stack.push(Math.sqrt(Math.max(0, a)));
+						break;
+					}
+					case Op.ABS: {
+						stack.push(Math.abs(Number(popVal())));
+						break;
+					}
+					case Op.ROUND: {
+						stack.push(Math.round(Number(popVal())));
+						break;
+					}
+					case Op.FLOOR: {
+						stack.push(Math.floor(Number(popVal())));
+						break;
+					}
+					case Op.CEIL: {
+						stack.push(Math.ceil(Number(popVal())));
+						break;
+					}
+					case Op.MIN: {
+						const b = Number(popVal());
+						const a = Number(popVal());
+						stack.push(Math.min(a, b));
+						break;
+					}
+					case Op.MAX: {
+						const b = Number(popVal());
+						const a = Number(popVal());
+						stack.push(Math.max(a, b));
+						break;
+					}
+					case Op.SIN: {
+						stack.push(Math.sin(Number(popVal())));
+						break;
+					}
+					case Op.COS: {
+						stack.push(Math.cos(Number(popVal())));
+						break;
+					}
+					case Op.CLAMP: {
+						const maxV = Number(popVal());
+						const minV = Number(popVal());
+						const v = Number(popVal());
+						stack.push(Math.max(minV, Math.min(maxV, v)));
+						break;
+					}
+					case Op.LERP: {
+						const t = Number(popVal());
+						const b = Number(popVal());
+						const a = Number(popVal());
+						stack.push(a + (b - a) * t);
+						break;
+					}
+					case Op.STR_OP: {
+						const opKind = String(readConst(readU16()));
+						if (opKind === "upper") {
+							stack.push(String(popVal()).toUpperCase());
+						} else if (opKind === "lower") {
+							stack.push(String(popVal()).toLowerCase());
+						} else if (opKind === "trim") {
+							stack.push(String(popVal()).trim());
+						} else if (opKind === "len") {
+							stack.push(String(popVal()).length);
+						} else if (opKind === "concat") {
+							const b = String(popVal());
+							const a = String(popVal());
+							stack.push(`${a}${b}`);
+						} else if (opKind === "replace") {
+							const repl = String(popVal());
+							const search = String(popVal());
+							const src = String(popVal());
+							stack.push(search ? src.split(search).join(repl) : src);
+						} else {
+							stack.push(String(popVal()));
+						}
+						break;
+					}
 					case Op.EQ: {
 						const b = popVal();
 						const a = popVal();
@@ -1178,6 +1595,13 @@ export class RoutineBytecode {
 						host.print?.(text);
 						break;
 					}
+					case Op.LOG_DEBUG: {
+						const channel = String(readConst(readU16()));
+						const text = String(popVal());
+						trace.push(`log[${channel}]: ${text}`);
+						host.logDebug?.(channel, text);
+						break;
+					}
 					case Op.ROTATE_OBJ: {
 						const target = String(readConst(readU16()));
 						const rx = Number(readConst(readU16()));
@@ -1196,15 +1620,49 @@ export class RoutineBytecode {
 						host.moveObject?.(target, [x, y, z], mode);
 						break;
 					}
+					case Op.SCALE_OBJ: {
+						const target = String(readConst(readU16()));
+						const sx = Number(readConst(readU16()));
+						const sy = Number(readConst(readU16()));
+						const sz = Number(readConst(readU16()));
+						const mode = code[pc++] === 1 ? "add" : "set";
+						host.scaleObject?.(target, [sx, sy, sz], mode);
+						break;
+					}
 					case Op.SET_VISIBLE: {
 						const target = String(readConst(readU16()));
 						const visible = code[pc++] !== 0;
 						host.setObjectVisible?.(target, visible);
 						break;
 					}
+					case Op.SET_LIGHT_STATE: {
+						const target = String(readConst(readU16()));
+						const colRaw = String(readConst(readU16()));
+						const intenRaw = Number(readConst(readU16()));
+						const enabled = code[pc++] !== 0;
+						host.setLightState?.(
+							target,
+							enabled,
+							colRaw || undefined,
+							intenRaw >= 0 ? intenRaw : undefined,
+						);
+						break;
+					}
+					case Op.SET_MAT_PROP: {
+						const target = String(readConst(readU16()));
+						const prop = String(readConst(readU16()));
+						const val = readConst(readU16());
+						host.setMaterialProp?.(target, prop, val);
+						break;
+					}
 					case Op.PLAY_SOUND: {
 						const soundId = String(readConst(readU16()));
 						host.playSound?.(soundId);
+						break;
+					}
+					case Op.STOP_SOUND: {
+						const soundId = String(readConst(readU16()));
+						host.stopSound?.(soundId);
 						break;
 					}
 					case Op.SET_BREAKER: {
@@ -1246,6 +1704,38 @@ export class RoutineBytecode {
 						const prop = String(readConst(readU16()));
 						const val = readConst(readU16());
 						host.setComponentProp?.(target, comp, prop, val);
+						break;
+					}
+					case Op.EMIT_EVENT: {
+						const evtName = String(readConst(readU16()));
+						const payload = readConst(readU16());
+						trace.push(`emit_event ${evtName}`);
+						host.emitEvent?.(evtName, payload === "" ? undefined : payload);
+						break;
+					}
+					case Op.SET_TIMER: {
+						const timerId = String(readConst(readU16()));
+						const intervalMs = Number(readConst(readU16()));
+						const routineId = String(readConst(readU16()));
+						const repeat = code[pc++] !== 0;
+						host.setTimer?.(timerId, intervalMs, routineId, repeat);
+						break;
+					}
+					case Op.CANCEL_TIMER: {
+						const timerId = String(readConst(readU16()));
+						host.cancelTimer?.(timerId);
+						break;
+					}
+					case Op.CAMERA_FX: {
+						const fxKind = String(readConst(readU16())) as "shake" | "flash" | "fov_pulse";
+						const strength = Number(readConst(readU16()));
+						const duration = Number(readConst(readU16()));
+						host.cameraFx?.(fxKind || "shake", strength, duration);
+						break;
+					}
+					case Op.COMPLETE_TASK: {
+						const taskId = String(readConst(readU16()));
+						host.completeTask?.(taskId);
 						break;
 					}
 					default:
@@ -1312,12 +1802,61 @@ export class RoutineBytecode {
 					}
 					case "math_op": {
 						const k = fmtSignalKey(s.signal, s.scope);
-						if (s.op === "add" || s.op === "sub" || s.op === "mul" || s.op === "div") {
+						if (
+							s.op === "add" ||
+							s.op === "sub" ||
+							s.op === "mul" ||
+							s.op === "div" ||
+							s.op === "mod" ||
+							s.op === "pow" ||
+							s.op === "min" ||
+							s.op === "max"
+						) {
 							lines.push(`load_value ${k}`);
 							lines.push(`load_value ${Number(s.value ?? 0)}`);
 							lines.push(s.op);
 							lines.push(`save_value ${k}`);
+						} else if (
+							s.op === "abs" ||
+							s.op === "round" ||
+							s.op === "floor" ||
+							s.op === "ceil" ||
+							s.op === "sqrt" ||
+							s.op === "sin" ||
+							s.op === "cos"
+						) {
+							lines.push(`load_value ${k}`);
+							lines.push(s.op);
+							lines.push(`save_value ${k}`);
+						} else if (s.op === "clamp") {
+							lines.push(`load_value ${k}`);
+							lines.push(`load_value ${Number(s.min ?? 0)}`);
+							lines.push(`load_value ${Number(s.max ?? 100)}`);
+							lines.push("clamp");
+							lines.push(`save_value ${k}`);
 						}
+						break;
+					}
+					case "lerp_value": {
+						lines.push(`load_value ${Number(s.from ?? 0)}`);
+						lines.push(`load_value ${Number(s.to ?? 1)}`);
+						lines.push(`load_value ${Number(s.t ?? 0.5)}`);
+						lines.push("lerp");
+						lines.push(`save_value ${fmtSignalKey(s.signal, s.scope)}`);
+						break;
+					}
+					case "string_op": {
+						const k = fmtSignalKey(s.signal, s.scope);
+						const targetKey = s.storeSignal ? fmtSignalKey(s.storeSignal, s.scope) : k;
+						lines.push(`load_value ${k}`);
+						if (s.op === "concat") {
+							lines.push(`load_value ${JSON.stringify(s.argA ?? "")}`);
+						} else if (s.op === "replace") {
+							lines.push(`load_value ${JSON.stringify(s.argA ?? "")}`);
+							lines.push(`load_value ${JSON.stringify(s.argB ?? "")}`);
+						}
+						lines.push(`str_op ${JSON.stringify(s.op)}`);
+						lines.push(`save_value ${targetKey}`);
 						break;
 					}
 					case "read_solver": {
@@ -1335,8 +1874,23 @@ export class RoutineBytecode {
 							`move_object ${JSON.stringify(s.targetId)} ${s.pos?.[0] ?? 0} ${s.pos?.[1] ?? 0} ${s.pos?.[2] ?? 0} ${s.mode ?? "set"}`,
 						);
 						break;
+					case "scale_object":
+						lines.push(
+							`scale_object ${JSON.stringify(s.targetId)} ${s.scale?.[0] ?? 1} ${s.scale?.[1] ?? 1} ${s.scale?.[2] ?? 1} ${s.mode ?? "set"}`,
+						);
+						break;
 					case "set_object_visible":
 						lines.push(`set_object_visible ${JSON.stringify(s.targetId)} ${s.visible ? "true" : "false"}`);
+						break;
+					case "set_light_state":
+						lines.push(
+							`set_light_state ${JSON.stringify(s.targetId)} ${s.enabled ? "true" : "false"} ${JSON.stringify(s.colorHex ?? "")} ${s.intensity ?? -1}`,
+						);
+						break;
+					case "set_material_prop":
+						lines.push(
+							`set_material_prop ${JSON.stringify(s.targetId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+						);
 						break;
 					case "set_subpart_signal": {
 						const k = fmtSignalKey(s.signal, s.scope ?? "local");
@@ -1353,6 +1907,9 @@ export class RoutineBytecode {
 					case "play_sound":
 						lines.push(`play_sound ${JSON.stringify(s.soundId)}`);
 						break;
+					case "stop_sound":
+						lines.push(`stop_sound ${JSON.stringify(s.soundId)}`);
+						break;
 					case "set_breaker":
 						lines.push(`set_breaker ${s.on ? "true" : "false"}`);
 						break;
@@ -1368,6 +1925,30 @@ export class RoutineBytecode {
 						lines.push(
 							`context_message ${JSON.stringify(s.title ?? "Information")} ${JSON.stringify(s.message)} ${JSON.stringify(s.buttonLabel ?? "Continue")}`,
 						);
+						break;
+					case "emit_event":
+						lines.push(
+							`emit_event ${JSON.stringify(s.eventName)}${s.payload !== undefined ? ` ${fmtLiteral(s.payload)}` : ""}`,
+						);
+						break;
+					case "set_timer":
+						lines.push(
+							`set_timer ${JSON.stringify(s.timerId)} ${s.intervalSec ?? 1} ${JSON.stringify(s.routineId)} ${s.repeat ? "true" : "false"}`,
+						);
+						break;
+					case "cancel_timer":
+						lines.push(`cancel_timer ${JSON.stringify(s.timerId)}`);
+						break;
+					case "camera_fx":
+						lines.push(
+							`camera_fx ${JSON.stringify(s.fxKind)} ${s.intensity ?? 0.5} ${s.durationSec ?? 0.4}`,
+						);
+						break;
+					case "complete_task":
+						lines.push(`complete_task ${JSON.stringify(s.taskId)}`);
+						break;
+					case "log_debug":
+						lines.push(`log_debug ${JSON.stringify(s.message)} ${JSON.stringify(s.channel ?? "debug")}`);
 						break;
 					case "call_subroutine":
 						lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
@@ -1416,6 +1997,60 @@ export class RoutineBytecode {
 						lines.push(`save_value ${idxKey}`);
 						lines.push(`jmp @${lblTop}`);
 						lines.push(`${lblDone}:`);
+						break;
+					}
+					case "while_loop": {
+						const lblTop = `while_top_${++seq}`;
+						const lblDone = `while_done_${seq}`;
+						const guardKey = `@self.__wh_${seq}`;
+						const maxIter = Math.max(1, Math.min(128, Math.round(s.maxIterations ?? 32)));
+						const cmpMap: Record<string, string> = {
+							"==": "eq",
+							"!=": "neq",
+							">": "gt",
+							">=": "gte",
+							"<": "lt",
+							"<=": "lte",
+						};
+						lines.push("load_value 0");
+						lines.push(`save_value ${guardKey}`);
+						lines.push(`${lblTop}:`);
+						lines.push(`load_value ${guardKey}`);
+						lines.push(`load_value ${maxIter}`);
+						lines.push("lt");
+						lines.push(`jmp_if_false @${lblDone}`);
+						lines.push(`load_value ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`load_value ${fmtLiteral(s.operand)}`);
+						lines.push(cmpMap[s.operator] ?? "eq");
+						lines.push(`jmp_if_false @${lblDone}`);
+						if (s.steps) emitSteps(s.steps);
+						if (s.routineId) lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
+						lines.push(`load_value ${guardKey}`);
+						lines.push("load_value 1");
+						lines.push("add");
+						lines.push(`save_value ${guardKey}`);
+						lines.push(`jmp @${lblTop}`);
+						lines.push(`${lblDone}:`);
+						break;
+					}
+					case "switch_case": {
+						const lblEnd = `switch_end_${++seq}`;
+						const keyExpr = fmtSignalKey(s.signal, s.scope);
+						for (let cIdx = 0; cIdx < s.cases.length; cIdx++) {
+							const br = s.cases[cIdx];
+							const lblNext = `case_next_${seq}_${cIdx}`;
+							lines.push(`load_value ${keyExpr}`);
+							lines.push(`load_value ${fmtLiteral(br.value)}`);
+							lines.push("eq");
+							lines.push(`jmp_if_false @${lblNext}`);
+							if (br.steps) emitSteps(br.steps);
+							if (br.routineId) lines.push(`call_routine ${JSON.stringify(br.routineId)}`);
+							lines.push(`jmp @${lblEnd}`);
+							lines.push(`${lblNext}:`);
+						}
+						if (s.defaultSteps) emitSteps(s.defaultSteps);
+						if (s.defaultRoutine) lines.push(`call_routine ${JSON.stringify(s.defaultRoutine)}`);
+						lines.push(`${lblEnd}:`);
 						break;
 					}
 				}

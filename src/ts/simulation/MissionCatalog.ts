@@ -1,33 +1,28 @@
-import { MissionCatalogTypes } from "./MissionCatalogTypes";
-import { JsonAssetDiscovery } from "./JsonAssetDiscovery";
+import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
+import { PackageIdResolver } from "../../ghr/content/PackageIdResolver";
 import { DeveloperContentStore } from "./DeveloperContentStore";
-
-function loadBundledMissions(): Record<string, MissionCatalogTypes.MissionDefinition> {
-	const manifest = JsonAssetDiscovery.readJson<MissionCatalogTypes.MissionListManifest>("missionlist.json");
-	const files = manifest?.missions ?? ["mission0_tasks.json", "mission1_tasks.json"];
-	const map: Record<string, MissionCatalogTypes.MissionDefinition> = {};
-	for (const file of files) {
-		const parsed = JsonAssetDiscovery.readJson<MissionCatalogTypes.MissionDefinition>(file);
-		if (parsed && parsed.missionId) {
-			map[parsed.missionId] = parsed;
-		}
-	}
-	return map;
-}
+import { MissionCatalogTypes } from "./MissionCatalogTypes";
 
 export const MissionCatalog = {
 	getAll(): MissionCatalogTypes.MissionDefinition[] {
-		const map = loadBundledMissions();
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
+		const map: Record<string, MissionCatalogTypes.MissionDefinition> = {};
+		for (const [id, m] of Object.entries(snapshot.missions)) {
+			map[id] = structuredClone(m);
+		}
 		const custom = DeveloperContentStore.loadBundle();
 		for (const [id, m] of Object.entries(custom.missions)) {
-			map[id] = m;
+			const localId = PackageIdResolver.getLocalId(snapshot.defaultPackageId, id);
+			map[localId] = structuredClone(m);
 		}
 		return Object.values(map);
 	},
 
 	getById(id: MissionCatalogTypes.MissionId | string): MissionCatalogTypes.MissionDefinition {
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
 		const all = MissionCatalog.getAll();
-		const match = all.find((m) => m.missionId === id);
+		const localTarget = PackageIdResolver.getLocalId(snapshot.defaultPackageId, id);
+		const match = all.find((m) => m.missionId === id || m.missionId === localTarget);
 		if (match) {
 			return match;
 		}

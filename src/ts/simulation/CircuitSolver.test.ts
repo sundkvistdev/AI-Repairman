@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import mission0Data from "../../json/mission0_tasks.json";
-import mission1Data from "../../json/mission1_tasks.json";
 import { ElectricalCatalog } from "./ElectricalCatalog";
 import { ElectricalCatalogTypes } from "./ElectricalCatalogTypes";
 import { CircuitSolver } from "./CircuitSolver";
@@ -158,6 +156,7 @@ test("wiring live to brass lamp PE chassis creates shock hazard", () => {
 });
 
 test("two Type 6 SPDT switches implement true 2-way stairwell toggling in mission0", () => {
+	const mission0Data = MissionCatalog.getById("mission0");
 	const tasks = mission0Data.tasks as ElectricalCatalogTypes.MissionTaskDefinition[];
 	const stairTask = tasks.find((t) => t.id === "task_stairwell")!;
 
@@ -371,6 +370,7 @@ test("Grandma multi-floor A* pathfinder routes cleanly without phasing through w
 });
 
 test("grounded outlets verify true PE earth continuity and mission1 evaluates outlet, radiator, and boiler", () => {
+	const mission1Data = MissionCatalog.getById("mission1");
 	const tasks = mission1Data.tasks as ElectricalCatalogTypes.MissionTaskDefinition[];
 	const brk = makeFixture({ id: "brk", kind: "breaker", subType: "main", room: "vestibule", leftRockerOn: true });
 	const kitchenOut = makeFixture({ id: "out_k", kind: "outlet", subType: "outlet_single", room: "kitchen" });
@@ -605,7 +605,7 @@ test("Update 3.0 modular *list.json manifests, custom parts/houses/missions, and
 				{ id: "L", label: "L (Switched)", roleHint: "live", uiX: 110, uiY: 110 },
 				{ id: "N", label: "N (Neutral)", roleHint: "neutral", uiX: 250, uiY: 110 },
 			],
-			geometryFile: "led_integrated_spot_geometry.json",
+			geometryFilePath: "led_integrated_spot_geometry.json",
 		},
 		{
 			hitboxSize: [0.22, 0.22, 0.16],
@@ -947,7 +947,7 @@ test("HouseLayout resolves rotated OBB rooms, element collider components, and n
 				{ id: "L", label: "L", roleHint: "live", uiX: 100, uiY: 120 },
 				{ id: "N", label: "N", roleHint: "neutral", uiX: 240, uiY: 120 },
 			],
-			geometryFile: "nested_pivot_unit_geometry.json",
+			geometryFilePath: "nested_pivot_unit_geometry.json",
 		},
 		{
 			hitboxSize: [0.3, 0.3, 0.2],

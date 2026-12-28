@@ -149,7 +149,7 @@ test("ZipArchiveCodec exports and re-imports parts, baked .obj meshes, houses, m
 					name: "ZIP Test Wedge",
 					description: "Exported via ZipArchiveCodec",
 					price: 30,
-					geometryFile: "zip_test_prop_geometry.json",
+					geometryFilePath: "zip_test_prop_geometry.json",
 				},
 				geometry: {
 					hitboxSize: [0.5, 0.5, 0.5],

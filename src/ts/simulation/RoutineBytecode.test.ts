@@ -144,3 +144,85 @@ test("RoutineBytecode transpiles visual steps cleanly and invokes other_routine.
 	void hints;
 });
 
+test("RoutineBytecode GHRB v2 embeds routine metadata in standalone .rb binaries and supports math/string/flow opcodes", () => {
+	const src = [
+		"#routine v2_demo",
+		"load_value 9",
+		"sqrt",
+		"save_value root_val",
+		'load_value "repair"',
+		'load_value "_ok"',
+		'str_op "concat"',
+		'str_op "upper"',
+		"save_value label_val",
+		"return_value",
+	].join("\n");
+
+	const compiled = RoutineBytecode.compile(src, "v2_demo", {
+		id: "v2_demo",
+		name: "V2 Standalone Binary",
+		description: "Compiled GHRB v2 test",
+		contextMode: "part_local",
+		contextPartId: "street_light",
+		defaultSignals: { root_val: 0, label_val: "none" },
+	});
+	assert.equal(compiled.ok, true);
+	assert.ok(compiled.program);
+
+	const rawBytes = RoutineBytecode.base64ToBytes(compiled.bytecodeB64);
+	assert.equal(rawBytes[4], 2);
+	const decoded = RoutineBytecode.deserializeProgram(rawBytes);
+	assert.equal(decoded.metadata?.id, "v2_demo");
+	assert.equal(decoded.metadata?.name, "V2 Standalone Binary");
+	assert.equal(decoded.metadata?.contextMode, "part_local");
+	assert.equal(decoded.metadata?.contextPartId, "street_light");
+	assert.deepEqual(decoded.metadata?.defaultSignals, { root_val: 0, label_val: "none" });
+
+	const vars = new Map<string, RoutineBytecodeTypes.ConstValue>();
+	const execRes = RoutineBytecode.executeVm(decoded, {
+		loadVar: (k) => vars.get(k),
+		saveVar: (k, v) => vars.set(k, v),
+	});
+	assert.equal(execRes.ok, true);
+	assert.equal(vars.get("root_val"), 3);
+	assert.equal(vars.get("label_val"), "REPAIR_OK");
+});
+
+test("RoutineSourceCodec round-trips .rout headers/source and enforces exclusive storage normalization", async () => {
+	const { RoutineSourceCodec } = await import("./RoutineSourceCodec");
+	const sampleDef = {
+		id: "codec_roundtrip",
+		name: "Codec Roundtrip",
+		description: "Tests .rout parsing and exclusive storage",
+		contextMode: "part_local" as const,
+		contextPartId: "wall_switch_1",
+		defaultSignals: { count: 2, active: true },
+		steps: [
+			{ type: "set_signal" as const, signal: "@self.active", value: false },
+			{ type: "math_op" as const, signal: "count", op: "pow" as const, value: 3 },
+		],
+	};
+
+	const routText = RoutineSourceCodec.serializeToRoutSource(sampleDef);
+	assert.match(routText, /#meta id "codec_roundtrip"/);
+	assert.match(routText, /#default count 2/);
+
+	const parsed = RoutineSourceCodec.parseRoutSource(routText, "fallback_id", "samsoft.ghr.content");
+	assert.equal(parsed.id, "codec_roundtrip");
+	assert.equal(parsed.packageId, "samsoft.ghr.content");
+	assert.equal(parsed.storageMode, "source");
+	assert.equal(parsed.bytecodeB64, undefined);
+	assert.equal(parsed.defaultSignals?.count, 2);
+
+	const asBytecode = RoutineSourceCodec.normalizeExclusiveRoutineStorage(parsed, "bytecode");
+	assert.equal(asBytecode.storageMode, "bytecode");
+	assert.ok(asBytecode.bytecodeB64);
+	assert.equal(asBytecode.sourceCode, undefined);
+
+	const asNone = RoutineSourceCodec.normalizeExclusiveRoutineStorage(asBytecode, "none");
+	assert.equal(asNone.storageMode, "none");
+	assert.equal(asNone.sourceCode, undefined);
+	assert.equal(asNone.bytecodeB64, undefined);
+});
+
+

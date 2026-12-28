@@ -1,0 +1,20 @@
+{
+	"type": "samsoft.ghr.MaterialCollection",
+	"id": "materials",
+	"materialFilePaths": [
+		"mat_brick_exterior.material.json",
+		"mat_cable_aluminum.material.json",
+		"mat_cable_cloth.material.json",
+		"mat_cable_copper.material.json",
+		"mat_cable_melted.material.json",
+		"mat_checker_uv.material.json",
+		"mat_diamond_plate.material.json",
+		"mat_dirt_terrain.material.json",
+		"mat_foliage_card.material.json",
+		"mat_grass_terrain.material.json",
+		"mat_gravel_walkway.material.json",
+		"mat_metal_brushed.material.json",
+		"mat_plaster_interior.material.json",
+		"mat_tree_bark.material.json"
+	]
+}

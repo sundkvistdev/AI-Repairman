@@ -1,0 +1,17 @@
+{
+	"type": "samsoft.ghr.Part",
+	"id": "selector_rocker_bank",
+	"kind": "prop",
+	"name": "Selector Rocker Bank",
+	"codeName": "PROP-ROCKER-BANK",
+	"description": "Dual illuminated rocker bank with independent paddle materials, colored bezels, and translucent pilot domes.",
+	"price": 175,
+	"category": "utility",
+	"interactable": {
+		"enabled": true,
+		"label": "Selector Bank",
+		"outlineColor": "#38bdf8",
+		"routineId": ""
+	},
+	"geometryFilePath": "selector_rocker_bank_geometry.json"
+}

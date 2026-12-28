@@ -1,0 +1,12 @@
+{
+	"type": "samsoft.ghr.MeshCollection",
+	"id": "meshes",
+	"meshFilePaths": [
+		"mesh_crossed_planes.mesh.json",
+		"mesh_cube.mesh.json",
+		"mesh_cylinder.mesh.json",
+		"mesh_shed_exterior.mesh.json",
+		"mesh_shed_interior.mesh.json",
+		"mesh_sphere.mesh.json"
+	]
+}

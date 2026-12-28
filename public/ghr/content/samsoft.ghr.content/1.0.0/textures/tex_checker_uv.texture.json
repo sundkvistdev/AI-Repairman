@@ -1,0 +1,16 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_checker_uv",
+	"name": "UV Test Checkerboard",
+	"category": "general",
+	"channelKind": "albedo",
+	"proceduralPreset": "checker_uv",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "stretch",
+	"repeat": [
+		1,
+		1
+	]
+}

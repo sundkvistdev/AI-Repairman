@@ -10,6 +10,7 @@ export namespace MissionCatalogTypes {
 	}
 
 	export interface MissionDefinition {
+		id?: MissionId;
 		missionId: MissionId;
 		title: string;
 		subtitle: string;

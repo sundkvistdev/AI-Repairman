@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_tree_bark",
+	"name": "Oak Bark",
+	"color": "#5c4330",
+	"roughness": 0.92,
+	"metalness": 0.02,
+	"albedoTextureId": "tex_wood_bark",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		2,
+		3
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

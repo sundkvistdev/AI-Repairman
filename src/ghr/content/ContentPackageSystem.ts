@@ -1,6 +1,7 @@
 import { Crc32Utils } from "../../ts/storage/Crc32Utils";
 import { RuntimeZipPackageTypes } from "../../ts/storage/RuntimeZipPackageTypes";
 import { ContentManifestTypes } from "./ContentManifestTypes";
+import { PackageIdResolver } from "./PackageIdResolver";
 
 const LEGAL_CATEGORIES: readonly ContentManifestTypes.PackageCategory[] = [
 	"Maps",
@@ -18,7 +19,13 @@ function trimVersionSegment(value: number): number {
 	return Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
 }
 
+function isValidSchemaTypeName(typeStr: unknown): typeStr is string {
+	return typeof typeStr === "string" && /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\.[A-Z][A-Za-z0-9]*$/.test(typeStr);
+}
+
 export const ContentPackageSystem = {
+	isValidSchemaTypeName,
+
 	parseSemver(versionStr: string): ContentManifestTypes.ParsedSemver | null {
 		const trimmed = versionStr.trim().replace(/\/+$/, "");
 		const match = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(trimmed);
@@ -84,27 +91,45 @@ export const ContentPackageSystem = {
 		raw: unknown,
 	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.GameConfigurationJson> {
 		const errors: string[] = [];
+		const warnings: string[] = [];
 		const obj = raw as Record<string, unknown> | null;
 		if (!obj || typeof obj !== "object") {
-			return { ok: false, errors: ["gameConfig.json must be a JSON object."], warnings: [] };
+			return { ok: false, errors: ["gameConfig.json must be a JSON object."], warnings };
 		}
-		if (obj.type !== "ghr.GameConfiguration") {
-			errors.push(`Invalid type "${String(obj.type)}": expected "ghr.GameConfiguration".`);
+		if (obj.type !== "samsoft.ghr.GameConfiguration" && obj.type !== "ghr.GameConfiguration") {
+			errors.push(
+				`Invalid type "${String(obj.type)}": expected "samsoft.ghr.GameConfiguration".`,
+			);
+		} else if (obj.type === "ghr.GameConfiguration") {
+			warnings.push(`Legacy type "ghr.GameConfiguration" detected; upgrade to "samsoft.ghr.GameConfiguration".`);
 		}
-		if (typeof obj.gameDirectory !== "string" || !obj.gameDirectory) {
-			errors.push("Missing gameDirectory.");
-		}
-		if (typeof obj.gameManifest !== "string" || !obj.gameManifest) {
-			errors.push("Missing gameManifest.");
-		}
+		const gameDirectoryPath =
+			typeof obj.gameDirectoryPath === "string" && obj.gameDirectoryPath
+				? obj.gameDirectoryPath
+				: typeof obj.gameDirectory === "string" && obj.gameDirectory
+					? obj.gameDirectory
+					: "";
+		const gameManifestFilePath =
+			typeof obj.gameManifestFilePath === "string" && obj.gameManifestFilePath
+				? obj.gameManifestFilePath
+				: typeof obj.gameManifest === "string" && obj.gameManifest
+					? obj.gameManifest
+					: "";
+		if (!gameDirectoryPath) errors.push("Missing gameDirectoryPath.");
+		if (!gameManifestFilePath) errors.push("Missing gameManifestFilePath.");
 		if (errors.length > 0) {
-			return { ok: false, errors, warnings: [] };
+			return { ok: false, errors, warnings };
 		}
 		return {
 			ok: true,
-			data: obj as unknown as ContentManifestTypes.GameConfigurationJson,
+			data: {
+				...(obj as Record<string, unknown>),
+				type: "samsoft.ghr.GameConfiguration",
+				gameDirectoryPath,
+				gameManifestFilePath,
+			},
 			errors: [],
-			warnings: [],
+			warnings,
 		};
 	},
 
@@ -112,44 +137,90 @@ export const ContentPackageSystem = {
 		raw: unknown,
 	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.GameManifestJson> {
 		const errors: string[] = [];
+		const warnings: string[] = [];
 		const obj = raw as Record<string, unknown> | null;
 		if (!obj || typeof obj !== "object") {
-			return { ok: false, errors: ["Game manifest must be a JSON object."], warnings: [] };
+			return { ok: false, errors: ["Game manifest must be a JSON object."], warnings };
 		}
 		if (obj.type !== "samsoft.ghr.Game" && obj.type !== "ghr.Game") {
-			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.Game" or "ghr.Game".`);
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.Game".`);
+		} else if (obj.type === "ghr.Game") {
+			warnings.push(`Legacy type "ghr.Game" detected; upgrade to "samsoft.ghr.Game".`);
 		}
 		if (typeof obj.id !== "string" || !obj.id) errors.push("Missing id.");
 		if (typeof obj.name !== "string" || !obj.name) errors.push("Missing name.");
-		if (typeof obj.contentDirectory !== "string" || !obj.contentDirectory) errors.push("Missing contentDirectory.");
-		if (typeof obj.contentManifest !== "string" || !obj.contentManifest) errors.push("Missing contentManifest.");
-		if (errors.length > 0) return { ok: false, errors, warnings: [] };
-		return { ok: true, data: obj as unknown as ContentManifestTypes.GameManifestJson, errors: [], warnings: [] };
+		const contentDirectoryPath =
+			typeof obj.contentDirectoryPath === "string" && obj.contentDirectoryPath
+				? obj.contentDirectoryPath
+				: typeof obj.contentDirectory === "string" && obj.contentDirectory
+					? obj.contentDirectory
+					: "";
+		const contentManifestFilePath =
+			typeof obj.contentManifestFilePath === "string" && obj.contentManifestFilePath
+				? obj.contentManifestFilePath
+				: typeof obj.contentManifest === "string" && obj.contentManifest
+					? obj.contentManifest
+					: "";
+		if (!contentDirectoryPath) errors.push("Missing contentDirectoryPath.");
+		if (!contentManifestFilePath) errors.push("Missing contentManifestFilePath.");
+		if (errors.length > 0) return { ok: false, errors, warnings };
+		return {
+			ok: true,
+			data: {
+				type: "samsoft.ghr.Game",
+				id: String(obj.id),
+				name: String(obj.name),
+				description: typeof obj.description === "string" ? obj.description : "",
+				author: typeof obj.author === "string" ? obj.author : "Samsoft",
+				contentDirectoryPath,
+				contentManifestFilePath,
+			},
+			errors: [],
+			warnings,
+		};
 	},
 
 	validateGameContentManifest(
 		raw: unknown,
 	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.GameContentManifestJson> {
 		const errors: string[] = [];
+		const warnings: string[] = [];
 		const obj = raw as Record<string, unknown> | null;
 		if (!obj || typeof obj !== "object") {
-			return { ok: false, errors: ["Game content manifest must be a JSON object."], warnings: [] };
+			return { ok: false, errors: ["Game content manifest must be a JSON object."], warnings };
 		}
-		if (obj.type !== "ghr.GameContent") {
-			errors.push(`Invalid type "${String(obj.type)}": expected "ghr.GameContent".`);
+		if (obj.type !== "samsoft.ghr.GameContent" && obj.type !== "ghr.GameContent") {
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.GameContent".`);
+		} else if (obj.type === "ghr.GameContent") {
+			warnings.push(`Legacy type "ghr.GameContent" detected; upgrade to "samsoft.ghr.GameContent".`);
 		}
-		if (!Array.isArray(obj.contentDirectories)) {
-			errors.push("contentDirectories must be an array.");
+		const contentDirectoryPaths = Array.isArray(obj.contentDirectoryPaths)
+			? (obj.contentDirectoryPaths as string[])
+			: Array.isArray(obj.contentDirectories)
+				? (obj.contentDirectories as string[])
+				: null;
+		if (!contentDirectoryPaths) {
+			errors.push("contentDirectoryPaths must be an array.");
 		}
-		if (typeof obj.contentDirectoryVersionedContentFile !== "string") {
-			errors.push("Missing contentDirectoryVersionedContentFile.");
+		const versionedContentFilePath =
+			typeof obj.versionedContentFilePath === "string" && obj.versionedContentFilePath
+				? obj.versionedContentFilePath
+				: typeof obj.contentDirectoryVersionedContentFile === "string" && obj.contentDirectoryVersionedContentFile
+					? obj.contentDirectoryVersionedContentFile
+					: "";
+		if (!versionedContentFilePath) {
+			errors.push("Missing versionedContentFilePath.");
 		}
-		if (errors.length > 0) return { ok: false, errors, warnings: [] };
+		if (errors.length > 0 || !contentDirectoryPaths) return { ok: false, errors, warnings };
 		return {
 			ok: true,
-			data: obj as unknown as ContentManifestTypes.GameContentManifestJson,
+			data: {
+				type: "samsoft.ghr.GameContent",
+				contentDirectoryPaths,
+				versionedContentFilePath,
+			},
 			errors: [],
-			warnings: [],
+			warnings,
 		};
 	},
 
@@ -157,28 +228,48 @@ export const ContentPackageSystem = {
 		raw: unknown,
 	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.VersionedContentManifestJson> {
 		const errors: string[] = [];
+		const warnings: string[] = [];
 		const obj = raw as Record<string, unknown> | null;
 		if (!obj || typeof obj !== "object") {
-			return { ok: false, errors: ["Versioned content manifest must be a JSON object."], warnings: [] };
+			return { ok: false, errors: ["Versioned content manifest must be a JSON object."], warnings };
 		}
 		if (obj.type !== "samsoft.ghr.VersionedContent" && obj.type !== "ghr.VersionedContent") {
 			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.VersionedContent".`);
+		} else if (obj.type === "ghr.VersionedContent") {
+			warnings.push(`Legacy type "ghr.VersionedContent" detected; upgrade to "samsoft.ghr.VersionedContent".`);
 		}
-		const dirs = obj.contentVersionDirectories ?? obj.contentDirectories;
-		if (!Array.isArray(dirs)) {
-			errors.push("Missing contentVersionDirectories array.");
+		const dirs = Array.isArray(obj.contentVersionDirectoryPaths)
+			? (obj.contentVersionDirectoryPaths as string[])
+			: Array.isArray(obj.contentVersionDirectories)
+				? (obj.contentVersionDirectories as string[])
+				: Array.isArray(obj.contentDirectories)
+					? (obj.contentDirectories as string[])
+					: null;
+		if (!dirs) {
+			errors.push("Missing contentVersionDirectoryPaths array.");
 		}
-		if (errors.length > 0) return { ok: false, errors, warnings: [] };
+		const contentManifestFilePath =
+			typeof obj.contentManifestFilePath === "string" && obj.contentManifestFilePath
+				? obj.contentManifestFilePath
+				: typeof obj.contentDirectoryManifest === "string" && obj.contentDirectoryManifest
+					? obj.contentDirectoryManifest
+					: "index.json";
+		if (errors.length > 0 || !dirs) return { ok: false, errors, warnings };
 		return {
 			ok: true,
-			data: obj as unknown as ContentManifestTypes.VersionedContentManifestJson,
+			data: {
+				type: "samsoft.ghr.VersionedContent",
+				contentVersionDirectoryPaths: dirs,
+				contentManifestFilePath,
+			},
 			errors: [],
-			warnings: [],
+			warnings,
 		};
 	},
 
 	getOrderedVersionDirectories(v: ContentManifestTypes.VersionedContentManifestJson): string[] {
-		const rawDirs = v.contentVersionDirectories ?? v.contentDirectories ?? [];
+		const rawDirs =
+			v.contentVersionDirectoryPaths ?? v.contentVersionDirectories ?? v.contentDirectories ?? [];
 		return [...rawDirs].sort((a, b) =>
 			ContentPackageSystem.compareSemver(a.replace(/\/+$/, ""), b.replace(/\/+$/, "")),
 		);
@@ -194,20 +285,42 @@ export const ContentPackageSystem = {
 			return { ok: false, errors: ["Package index.json must be a JSON object."], warnings };
 		}
 		if (obj.type !== "samsoft.ghr.Content" && obj.type !== "ghr.Content") {
-			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.Content" or "ghr.Content".`);
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.Content".`);
+		} else if (obj.type === "ghr.Content") {
+			warnings.push(`Legacy type "ghr.Content" detected; upgrade to "samsoft.ghr.Content".`);
 		}
 		if (typeof obj.id !== "string" || !obj.id.trim()) errors.push("Missing package id.");
 		if (typeof obj.name !== "string" || !obj.name.trim()) warnings.push("Missing package name; defaulting to id.");
 		if (typeof obj.version !== "string" || !obj.version.trim()) warnings.push("Missing version; defaulting to 1.0.0.");
-		if (!Array.isArray(obj.contentFiles)) {
-			errors.push("contentFiles must be an array.");
+
+		const contentFilePaths = Array.isArray(obj.contentFilePaths)
+			? (obj.contentFilePaths as string[])
+			: Array.isArray(obj.contentFiles)
+				? (obj.contentFiles as string[])
+				: null;
+		if (!contentFilePaths) {
+			errors.push("contentFilePaths must be an array.");
 		}
-		if (errors.length > 0) return { ok: false, errors, warnings };
+		if (errors.length > 0 || !contentFilePaths) return { ok: false, errors, warnings };
+
+		const normalizedId = obj.id === "ghr.content" ? "samsoft.ghr.content" : String(obj.id);
+		if (obj.id === "ghr.content") {
+			warnings.push(`Legacy package id "ghr.content" auto-mapped to "samsoft.ghr.content".`);
+		}
+
 		const normalized: ContentManifestTypes.ContentPackageManifestJson = {
 			...(obj as unknown as ContentManifestTypes.ContentPackageManifestJson),
-			name: typeof obj.name === "string" && obj.name.trim() ? obj.name : String(obj.id),
+			type: "samsoft.ghr.Content",
+			id: normalizedId,
+			name: typeof obj.name === "string" && obj.name.trim() ? obj.name : normalizedId,
 			version: typeof obj.version === "string" && obj.version.trim() ? obj.version : "1.0.0",
 			kind: obj.kind === "replace" ? "replace" : "addon",
+			checksumsFilePath:
+				typeof obj.checksumsFilePath === "string"
+					? obj.checksumsFilePath
+					: contentFilePaths.find((f) => f.endsWith("checksums.json")) ?? "checksums.json",
+			contentFilePaths,
+			contentFiles: contentFilePaths,
 		};
 		return { ok: true, data: normalized, errors: [], warnings };
 	},
@@ -227,7 +340,6 @@ export const ContentPackageSystem = {
 				warnings: [],
 			};
 		}
-		// Legacy flat checksum record support
 		const flat: Record<string, string> = {};
 		let validFlat = true;
 		for (const [k, v] of Object.entries(obj)) {
@@ -247,8 +359,64 @@ export const ContentPackageSystem = {
 		}
 		return {
 			ok: false,
-			errors: ["Expected type \"samsoft.ghr.ChecksumCollection\" with a checksums object."],
+			errors: ['Expected type "samsoft.ghr.ChecksumCollection" with a checksums object.'],
 			warnings: [],
+		};
+	},
+
+	validateRoutineCollection(
+		raw: unknown,
+	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.RoutineCollectionJson> {
+		const errors: string[] = [];
+		const warnings: string[] = [];
+		const obj = raw as Record<string, unknown> | null;
+		if (!obj || typeof obj !== "object") {
+			return { ok: false, errors: ["Routine collection must be a JSON object."], warnings };
+		}
+		if (obj.type !== "samsoft.ghr.RoutineCollection") {
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.RoutineCollection".`);
+		}
+		if (typeof obj.id !== "string" || !obj.id.trim()) {
+			errors.push("RoutineCollection requires a package-local string id.");
+		}
+		const sourceFilePaths = Array.isArray(obj.sourceFilePaths)
+			? obj.sourceFilePaths.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+			: [];
+		const compiledFilePaths = Array.isArray(obj.compiledFilePaths)
+			? obj.compiledFilePaths.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+			: [];
+
+		if (obj.sourceFilePaths !== undefined && !Array.isArray(obj.sourceFilePaths)) {
+			errors.push("sourceFilePaths must be an array of relative file paths.");
+		}
+		if (obj.compiledFilePaths !== undefined && !Array.isArray(obj.compiledFilePaths)) {
+			errors.push("compiledFilePaths must be an array of relative file paths.");
+		}
+
+		// Routines must be stored as EITHER source OR compiled binary (or neither), NEVER both.
+		const sourceNames = new Set(sourceFilePaths.map((p) => PackageIdResolver.stripExtension(p)));
+		for (const cp of compiledFilePaths) {
+			const base = PackageIdResolver.stripExtension(cp);
+			if (sourceNames.has(base)) {
+				errors.push(
+					`Routine "${base}" is listed in both sourceFilePaths and compiledFilePaths. Store routines as source OR binary, never both.`,
+				);
+			}
+		}
+
+		if (errors.length > 0) {
+			return { ok: false, errors, warnings };
+		}
+		return {
+			ok: true,
+			data: {
+				type: "samsoft.ghr.RoutineCollection",
+				id: String(obj.id).trim(),
+				sourceFilePaths,
+				compiledFilePaths,
+			},
+			errors: [],
+			warnings,
 		};
 	},
 
@@ -256,10 +424,11 @@ export const ContentPackageSystem = {
 		entries: Record<string, Uint8Array>,
 	): ContentManifestTypes.ChecksumCollectionJson {
 		const checksums: Record<string, string> = {};
-		for (const [rawPath, bytes] of Object.entries(entries)) {
+		const sortedKeys = Object.keys(entries).sort();
+		for (const rawPath of sortedKeys) {
 			const normalized = rawPath.replace(/^\/+/, "").replace(/\\/g, "/");
 			if (normalized === "checksums.json") continue;
-			checksums[normalized] = Crc32Utils.computeCrc32Hex(bytes).toLowerCase();
+			checksums[normalized] = Crc32Utils.computeCrc32Hex(entries[rawPath]).toLowerCase();
 		}
 		return {
 			type: "samsoft.ghr.ChecksumCollection",
@@ -274,7 +443,7 @@ export const ContentPackageSystem = {
 		modern: ContentManifestTypes.ContentPackageManifestJson;
 		warnings: string[];
 	} {
-		const contentFiles = Array.from(
+		const contentFilePaths = Array.from(
 			new Set([
 				...(legacy.checksums ? [legacy.checksums] : ["checksums.json"]),
 				...[
@@ -291,16 +460,22 @@ export const ContentPackageSystem = {
 				...extraContentFiles,
 			]),
 		);
+		const normalizedId =
+			legacy.id === "ghr.content"
+				? "samsoft.ghr.content"
+				: legacy.id || "samsoft.ghr.legacy_package";
 		return {
 			modern: {
 				type: "samsoft.ghr.Content",
-				id: legacy.id || "samsoft.ghr.legacy_package",
-				name: legacy.name || legacy.id || "Legacy Content Package",
+				id: normalizedId,
+				name: legacy.name || normalizedId || "Legacy Content Package",
 				description: legacy.description ?? "Upgraded from deprecated manifest.json format.",
 				author: legacy.author ?? "Community",
 				version: legacy.version ?? "1.0.0",
 				kind: legacy.type === "replace" ? "replace" : "addon",
-				contentFiles,
+				checksumsFilePath: legacy.checksums ?? "checksums.json",
+				contentFilePaths,
+				contentFiles: contentFilePaths,
 				textureList: legacy.textureList,
 				materialList: legacy.materialList,
 				meshList: legacy.meshList,
@@ -312,7 +487,7 @@ export const ContentPackageSystem = {
 				baseGameOverrides: legacy.baseGameOverrides,
 			},
 			warnings: [
-				`Deprecated manifest.json detected for "${legacy.id || "package"}"; auto-upgraded to samsoft.ghr.Content (index.json).`,
+				`Deprecated manifest.json detected for "${normalizedId}"; auto-upgraded to samsoft.ghr.Content (index.json).`,
 			],
 		};
 	},

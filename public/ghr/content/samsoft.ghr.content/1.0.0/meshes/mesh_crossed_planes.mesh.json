@@ -1,0 +1,108 @@
+{
+	"type": "samsoft.ghr.Mesh",
+	"id": "mesh_crossed_planes",
+	"name": "Crossed-Plane Foliage Card",
+	"meshClass": "prop",
+	"defaultMaterialId": "mat_foliage_card",
+	"editableMesh": {
+		"name": "prim_crossed_planes",
+		"meshClass": "standard",
+		"vertices": [
+			[
+				-0.35,
+				-0.425,
+				0
+			],
+			[
+				0.35,
+				-0.425,
+				0
+			],
+			[
+				0.35,
+				0.425,
+				0
+			],
+			[
+				-0.35,
+				0.425,
+				0
+			],
+			[
+				-2.143131898507868e-17,
+				-0.425,
+				-0.35
+			],
+			[
+				2.143131898507868e-17,
+				-0.425,
+				0.35
+			],
+			[
+				2.143131898507868e-17,
+				0.425,
+				0.35
+			],
+			[
+				-2.143131898507868e-17,
+				0.425,
+				-0.35
+			]
+		],
+		"faces": [
+			{
+				"indices": [
+					0,
+					1,
+					2,
+					3
+				],
+				"uvs": [
+					[
+						0,
+						0
+					],
+					[
+						1,
+						0
+					],
+					[
+						1,
+						1
+					],
+					[
+						0,
+						1
+					]
+				]
+			},
+			{
+				"indices": [
+					4,
+					5,
+					6,
+					7
+				],
+				"uvs": [
+					[
+						0,
+						0
+					],
+					[
+						1,
+						0
+					],
+					[
+						1,
+						1
+					],
+					[
+						0,
+						1
+					]
+				]
+			}
+		]
+	},
+	"objFilePath": "mesh_crossed_planes.obj"
+}

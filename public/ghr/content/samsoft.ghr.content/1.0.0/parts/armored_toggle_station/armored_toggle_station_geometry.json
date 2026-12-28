@@ -1,0 +1,112 @@
+{
+	"type": "samsoft.ghr.PartGeometry",
+	"hitboxSize": [
+		0.36,
+		0.44,
+		0.24
+	],
+	"terminalPostMode": "none",
+	"colliders": [
+		{
+			"id": "armor_station_col",
+			"label": "Armored Enclosure Collider",
+			"enabled": true,
+			"pos": [
+				0,
+				0.22,
+				0
+			],
+			"size": [
+				0.32,
+				0.4,
+				0.18
+			]
+		}
+	],
+	"elements": [
+		{
+			"id": "steel_body",
+			"label": "Cast Steel Housing",
+			"role": "base",
+			"shape": "box",
+			"material": "steelBrushed",
+			"pos": [
+				0,
+				0.22,
+				-0.025
+			],
+			"size": [
+				0.3,
+				0.38,
+				0.1
+			],
+			"castShadow": true
+		},
+		{
+			"id": "top_flange",
+			"label": "Brass Escutcheon",
+			"role": "base",
+			"shape": "box",
+			"material": "brassPolished",
+			"pos": [
+				0,
+				0.35,
+				0.03
+			],
+			"size": [
+				0.22,
+				0.08,
+				0.014
+			],
+			"castShadow": true
+		}
+	],
+	"subparts": [
+		{
+			"id": "jewel_lamp",
+			"label": "Cyan Status Jewel",
+			"type": "subpart",
+			"template": "indicator_bulb",
+			"pos": [
+				0,
+				0.35,
+				0.044
+			],
+			"signalBindingIn": "is_on",
+			"templateArgs": {
+				"radius": 0.026,
+				"bezelMaterial": "steelBrushed",
+				"bezelColor": "#94a3b8",
+				"domeColor": "#22d3ee",
+				"onColor": "#22d3ee",
+				"offColor": "#0e3a46",
+				"domeOpacity": 0.58,
+				"emissiveIntensity": 2.4
+			}
+		},
+		{
+			"id": "master_rocker",
+			"label": "Brass Master Rocker",
+			"type": "subpart",
+			"template": "rocker_switch",
+			"pos": [
+				0,
+				0.16,
+				0.04
+			],
+			"signalBindingOut": "is_on",
+			"templateArgs": {
+				"paddleColor": "#f59e0b",
+				"paddleMaterial": "brassPolished",
+				"bezelColor": "#1e293b",
+				"bezelMaterial": "ironRustic",
+				"size": [
+					0.078,
+					0.105,
+					0.03
+				],
+				"rockerIndex": 0
+			}
+		}
+	]
+}

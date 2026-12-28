@@ -314,3 +314,103 @@ test("Nested subpart signal paths (@self.door.handle.lamp) and cross-routine sub
 	assert.ok(hints.some((m) => m === "Lamp=ON"));
 });
 
+test("Expanded RoutineSystem instructions execute lerp, string_op, scale_object, light/material, events, timers, switch_case, while_loop, and complete_task", async () => {
+	const scaled: Array<{ id: string; scale: [number, number, number]; mode: string }> = [];
+	const lights: Array<{ id: string; on: boolean; intensity?: number; color?: string }> = [];
+	const mats: Array<{ id: string; prop: string; value: unknown }> = [];
+	const events: Array<{ name: string; payload: unknown }> = [];
+	const completedTasks: string[] = [];
+	const debugLogs: Array<{ ch: string; msg: string }> = [];
+
+	const rs = new RoutineSystem({
+		querySolver: (q, tid) => {
+			if (q === "player_pos_x") return 1.5;
+			if (q === "distance_to_self") return tid === "lamp_1" ? 2.25 : 9;
+			if (q === "signal_exists") return tid === "phase_label";
+			return 0;
+		},
+		scaleObject: (targetId, scale, mode) => scaled.push({ id: targetId, scale, mode }),
+		setLightState: (targetId, enabled, colorHex, intensity) =>
+			lights.push({ id: targetId, on: enabled, intensity, color: colorHex }),
+		setMaterialProp: (targetId, property, value) => mats.push({ id: targetId, prop: property, value }),
+		emitEvent: (eventName, payload) => events.push({ name: eventName, payload }),
+		completeTask: (taskId) => completedTasks.push(taskId),
+		onDebugLog: (ch, msg) => debugLogs.push({ ch, msg }),
+	});
+
+	rs.registerInlineRoutine({
+		id: "test_full_step_palette",
+		name: "Full Step Palette Test",
+		steps: [
+			{ type: "lerp_value", signal: "fade", from: 0, to: 100, t: 0.25 },
+			{ type: "math_op", signal: "fade", op: "sqrt" },
+			{ type: "set_signal", signal: "phase_label", value: "alpha" },
+			{ type: "string_op", signal: "phase_label", op: "concat", argA: "_01", storeSignal: "phase_label" },
+			{ type: "string_op", signal: "phase_label", op: "upper" },
+			{ type: "read_solver", query: "player_pos_x", storeSignal: "px" },
+			{ type: "read_solver", query: "distance_to_self", targetId: "lamp_1", storeSignal: "dist" },
+			{ type: "scale_object", targetId: "lamp_1", scale: [1.5, 1.5, 1.5], mode: "set" },
+			{ type: "set_light_state", targetId: "lamp_1", enabled: true, intensity: 2.5, colorHex: "#ffeeaa" },
+			{ type: "set_material_prop", targetId: "lamp_1", property: "emissiveIntensity", value: 1.8 },
+			{
+				type: "switch_case",
+				signal: "phase_label",
+				cases: [
+					{
+						value: "ALPHA_01",
+						steps: [
+							{ type: "emit_event", eventName: "lamp_ready", payload: "{{fade}}" },
+							{ type: "complete_task", taskId: "task_verify_lamp" },
+						],
+					},
+				],
+			},
+			{ type: "set_signal", signal: "loop_i", value: 0 },
+			{
+				type: "while_loop",
+				signal: "loop_i",
+				operator: "<",
+				operand: 3,
+				maxIterations: 10,
+				steps: [{ type: "math_op", signal: "loop_i", op: "add", value: 1 }],
+			},
+			{ type: "log_debug", channel: "info", message: "dist={{dist}} loop={{loop_i}}" },
+		],
+	});
+
+	const res = rs.executeRoutine("test_full_step_palette");
+	assert.equal(res.ok, true);
+	assert.equal(rs.getSignal("fade"), 5); // sqrt(25)
+	assert.equal(rs.getSignal("phase_label"), "ALPHA_01");
+	assert.equal(rs.getSignal("px"), 1.5);
+	assert.equal(rs.getSignal("dist"), 2.25);
+	assert.equal(rs.getSignal("loop_i"), 3);
+	assert.equal(scaled[0]?.id, "lamp_1");
+	assert.deepEqual(lights[0], { id: "lamp_1", on: true, intensity: 2.5, color: "#ffeeaa" });
+	assert.deepEqual(mats[0], { id: "lamp_1", prop: "emissiveIntensity", value: 1.8 });
+	assert.deepEqual(events[0], { name: "lamp_ready", payload: "5" });
+	assert.deepEqual(completedTasks, ["task_verify_lamp"]);
+	assert.deepEqual(debugLogs[0], { ch: "info", msg: "dist=2.25 loop=3" });
+
+	// Test set_timer & cancel_timer cleanup
+	rs.registerInlineRoutine({
+		id: "timer_target",
+		name: "Timer Target",
+		steps: [{ type: "set_signal", signal: "timer_fired", value: true }],
+	});
+	rs.registerInlineRoutine({
+		id: "timer_driver",
+		name: "Timer Driver",
+		steps: [
+			{ type: "set_timer", timerId: "t1", intervalSec: 0.05, routineId: "timer_target", repeat: true },
+			{ type: "cancel_timer", timerId: "t1" },
+		],
+	});
+	const timerRes = rs.executeRoutine("timer_driver");
+	assert.equal(timerRes.ok, true);
+	await new Promise((resolve) => setTimeout(resolve, 90));
+	assert.equal(rs.getSignal("timer_fired"), undefined);
+	rs.disposePendingWaits();
+});
+
+

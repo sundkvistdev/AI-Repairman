@@ -1,64 +1,43 @@
-import { HouseLoaderTypes } from "./HouseLoaderTypes";
-import { JsonAssetDiscovery } from "./JsonAssetDiscovery";
+import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
+import { PackageIdResolver } from "../../ghr/content/PackageIdResolver";
 import { DeveloperContentStore } from "./DeveloperContentStore";
-
-interface HouseListManifest {
-	houses: string[];
-	defaultHouse: string;
-}
+import { HouseLoaderTypes } from "./HouseLoaderTypes";
 
 export const HouseLoader = {
 	getDefaultHouseId(): string {
-		const manifest = JsonAssetDiscovery.readJson<HouseListManifest>("houses/houselist.json");
-		return manifest?.defaultHouse ?? "house0";
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
+		return snapshot.defaultMapId || "house0";
 	},
 
 	listHouseIds(): string[] {
-		const manifest = JsonAssetDiscovery.readJson<HouseListManifest>("houses/houselist.json");
-		const ids = new Set<string>();
-		for (const houseFile of manifest?.houses ?? []) {
-			if (!houseFile.endsWith(".house.json")) continue;
-			const meta = JsonAssetDiscovery.readJson<HouseLoaderTypes.HouseMetaDefinition>(
-				`houses/${houseFile}`,
-			);
-			if (meta) {
-				ids.add(meta.id);
-			}
-		}
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
+		const ids = new Set<string>(Object.keys(snapshot.maps));
 		const custom = DeveloperContentStore.loadBundle();
 		for (const id of Object.keys(custom.houses)) {
-			ids.add(id);
+			ids.add(PackageIdResolver.getLocalId(snapshot.defaultPackageId, id));
 		}
 		return Array.from(ids);
 	},
 
 	loadHouse(houseId?: string): HouseLoaderTypes.LoadedHouseBundle {
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
 		const targetId = houseId ?? HouseLoader.getDefaultHouseId();
 		const custom = DeveloperContentStore.loadBundle();
-		if (custom.houses[targetId]) {
-			return structuredClone(custom.houses[targetId]);
+		const customMatch = PackageIdResolver.lookup(custom.houses, targetId, snapshot.defaultPackageId);
+		if (customMatch) {
+			return structuredClone(customMatch);
 		}
 
-		const manifest = JsonAssetDiscovery.readJson<HouseListManifest>("houses/houselist.json");
-		for (const houseFile of manifest?.houses ?? []) {
-			if (!houseFile.endsWith(".house.json")) continue;
-			const meta = JsonAssetDiscovery.readJson<HouseLoaderTypes.HouseMetaDefinition>(
-				`houses/${houseFile}`,
-			);
-			if (!meta) continue;
-			if (meta.id === targetId) {
-				const geometry = JsonAssetDiscovery.readJson<HouseLoaderTypes.HouseGeometryDefinition>(
-					`houses/${meta.geometryFile}`,
-				);
-				if (!geometry) {
-					throw new Error(`Missing geometry file ${meta.geometryFile} for house ${targetId}`);
-				}
-				return {
-					meta: structuredClone(meta),
-					geometry: structuredClone(geometry),
-				};
-			}
+		const repoMatch = PackageIdResolver.lookup(
+			snapshot.maps,
+			targetId,
+			snapshot.defaultPackageId,
+			snapshot.mapAliases,
+		);
+		if (repoMatch) {
+			return structuredClone(repoMatch);
 		}
-		throw new Error(`House "${targetId}" not listed in houselist.json or custom houses`);
+
+		throw new Error(`Map/House "${targetId}" not found in loaded content repository or custom maps`);
 	},
 };

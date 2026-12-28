@@ -244,6 +244,9 @@ export const GameApp: React.FC = () => {
 			setObjectVisible: (targetId, visible, context) => {
 				viewportRef.current?.setTargetObjectVisible(targetId, visible, context);
 			},
+			scaleObject: (targetId, scale, mode, context) => {
+				viewportRef.current?.scaleTargetObject(targetId, scale, mode, context);
+			},
 			querySolver: (query, targetId) => {
 				const s = stateRef.current;
 				const brk = s.fixtures.find((f) => f.kind === "breaker");
@@ -269,6 +272,24 @@ export const GameApp: React.FC = () => {
 					).filter((t) => t.completed).length;
 				}
 				if (query === "time_of_day") return s.timeOfDay;
+				if (query === "player_pos_x") return Number((viewportRef.current?.getPlayerPose().position.x ?? 0).toFixed(2));
+				if (query === "player_pos_y") return Number((viewportRef.current?.getPlayerPose().position.y ?? 0).toFixed(2));
+				if (query === "player_pos_z") return Number((viewportRef.current?.getPlayerPose().position.z ?? 0).toFixed(2));
+				if (query === "distance_to_self") {
+					const pose = viewportRef.current?.getPlayerPose().position;
+					const fx = targetId ? s.fixtures.find((f) => f.id === targetId) : null;
+					if (!pose || !fx) return 0;
+					return Number(
+						Math.hypot(
+							pose.x - fx.position.x,
+							pose.y - fx.position.y,
+							pose.z - fx.position.z,
+						).toFixed(2),
+					);
+				}
+				if (query === "grandma_passed") return s.grandmaPassed;
+				if (query === "grandma_active") return s.cutsceneActive;
+				if (query === "elapsed_sec") return Number(s.elapsedSec.toFixed(1));
 				if (targetId) {
 					const fx = s.fixtures.find((f) => f.id === targetId);
 					if (query === "fixture_voltage") {
@@ -315,7 +336,16 @@ export const GameApp: React.FC = () => {
 			setComponentProp: (targetId, component, property, value, context) => {
 				viewportRef.current?.setTargetComponentProp(targetId, component, property, value, context);
 			},
+			setLightState: (targetId, enabled, colorHex, intensity, context) => {
+				viewportRef.current?.setTargetLightState(targetId, enabled, colorHex, intensity, context);
+			},
+			setMaterialProp: (targetId, property, value, context) => {
+				viewportRef.current?.setTargetMaterialProp(targetId, property, value, context);
+			},
 			playSound: (soundId) => {
+				soundRef.current?.playSoundById(soundId);
+			},
+			stopSound: (soundId) => {
 				soundRef.current?.playSoundById(soundId);
 			},
 			spawnFx: (fxKind, targetId, pos) => {
@@ -327,6 +357,9 @@ export const GameApp: React.FC = () => {
 					if (fxKind === "sparks") viewportRef.current?.triggerShockFx(fxPos);
 					else viewportRef.current?.triggerExplosionFx(fxPos);
 				}
+			},
+			cameraFx: (fxKind, intensity, durationSec) => {
+				viewportRef.current?.applyCameraEffect(fxKind, intensity, durationSec);
 			},
 			setTimeOfDay: (mode) => {
 				setTimeOfDay((prev) => (mode === "toggle" ? (prev === "night" ? "day" : "night") : mode));

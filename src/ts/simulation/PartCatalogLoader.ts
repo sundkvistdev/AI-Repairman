@@ -1,17 +1,8 @@
+import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
+import { PackageIdResolver } from "../../ghr/content/PackageIdResolver";
+import { DeveloperContentStore } from "./DeveloperContentStore";
 import { ElectricalCatalogTypes } from "./ElectricalCatalogTypes";
 import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
-import { JsonAssetDiscovery } from "./JsonAssetDiscovery";
-import { DeveloperContentStore } from "./DeveloperContentStore";
-
-interface PartListManifest {
-	parts: string[];
-}
-
-function resolveRelativePartFile(partPath: string, relativeFile: string): string {
-	const slashIdx = partPath.lastIndexOf("/");
-	const dir = slashIdx >= 0 ? partPath.slice(0, slashIdx) : "";
-	return dir ? `${dir}/${relativeFile}` : relativeFile;
-}
 
 function registerPartIntoRegistry(
 	registry: PartCatalogLoaderTypes.LoadedPartRegistry,
@@ -21,103 +12,107 @@ function registerPartIntoRegistry(
 	if (!registry.partMetas) {
 		registry.partMetas = {};
 	}
-	registry.partMetas[meta.id] = meta;
-	if (meta.kind === "breaker") {
-		registry.breakerMeta = meta;
+	const canonicalMeta: PartCatalogLoaderTypes.PartMetadataFile = {
+		...meta,
+		geometryFilePath: meta.geometryFilePath ?? meta.geometryFile,
+	};
+	registry.partMetas[canonicalMeta.id] = canonicalMeta;
+	if (canonicalMeta.kind === "breaker") {
+		registry.breakerMeta = canonicalMeta;
 		registry.breakerGeometry = (rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition) ?? null;
-	} else if (meta.kind === "switch") {
-		registry.switches[meta.id] = {
-			id: meta.id as ElectricalCatalogTypes.SwitchTypeId,
-			name: meta.name,
-			codeName: meta.codeName ?? meta.name,
-			description: meta.description,
-			price: meta.price,
-			lidName: meta.lidName ?? "Switch Lid",
-			terminals: meta.terminals ?? [],
-			hasRightRocker: Boolean(meta.hasRightRocker),
+	} else if (canonicalMeta.kind === "switch") {
+		registry.switches[canonicalMeta.id] = {
+			id: canonicalMeta.id as ElectricalCatalogTypes.SwitchTypeId,
+			name: canonicalMeta.name,
+			codeName: canonicalMeta.codeName ?? canonicalMeta.name,
+			description: canonicalMeta.description,
+			price: canonicalMeta.price,
+			lidName: canonicalMeta.lidName ?? "Switch Lid",
+			terminals: canonicalMeta.terminals ?? [],
+			hasRightRocker: Boolean(canonicalMeta.hasRightRocker),
 		};
 		if (rawGeo) {
-			registry.switchGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
+			registry.switchGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
 		}
-	} else if (meta.kind === "lamp_base") {
-		registry.lampBases[meta.id] = {
-			id: meta.id as ElectricalCatalogTypes.LampBaseTypeId,
-			name: meta.name,
-			description: meta.description,
-			price: meta.price,
-			lidName: meta.lidName ?? "Lamp Cover",
-			isConductiveChassis: Boolean(meta.isConductiveChassis),
-			terminals: meta.terminals ?? [],
-			mountSurface: meta.mountSurface ?? "wall_or_ceiling",
+	} else if (canonicalMeta.kind === "lamp_base") {
+		registry.lampBases[canonicalMeta.id] = {
+			id: canonicalMeta.id as ElectricalCatalogTypes.LampBaseTypeId,
+			name: canonicalMeta.name,
+			description: canonicalMeta.description,
+			price: canonicalMeta.price,
+			lidName: canonicalMeta.lidName ?? "Lamp Cover",
+			isConductiveChassis: Boolean(canonicalMeta.isConductiveChassis),
+			terminals: canonicalMeta.terminals ?? [],
+			mountSurface: canonicalMeta.mountSurface ?? "wall_or_ceiling",
 		};
 		if (rawGeo) {
-			registry.lampBaseGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
+			registry.lampBaseGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
 		}
-	} else if (meta.kind === "outlet") {
-		registry.outlets[meta.id] = {
-			id: meta.id as ElectricalCatalogTypes.OutletTypeId,
-			name: meta.name,
-			codeName: meta.codeName ?? meta.name,
-			description: meta.description,
-			price: meta.price,
-			lidName: meta.lidName ?? "Outlet Faceplate",
-			ratedAmps: meta.ratedAmps ?? 16,
-			isConductiveChassis: Boolean(meta.isConductiveChassis),
-			terminals: meta.terminals ?? [],
+	} else if (canonicalMeta.kind === "outlet") {
+		registry.outlets[canonicalMeta.id] = {
+			id: canonicalMeta.id as ElectricalCatalogTypes.OutletTypeId,
+			name: canonicalMeta.name,
+			codeName: canonicalMeta.codeName ?? canonicalMeta.name,
+			description: canonicalMeta.description,
+			price: canonicalMeta.price,
+			lidName: canonicalMeta.lidName ?? "Outlet Faceplate",
+			ratedAmps: canonicalMeta.ratedAmps ?? 16,
+			isConductiveChassis: Boolean(canonicalMeta.isConductiveChassis),
+			terminals: canonicalMeta.terminals ?? [],
 		};
 		if (rawGeo) {
-			registry.outletGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
+			registry.outletGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
 		}
-	} else if (meta.kind === "appliance") {
-		registry.appliances[meta.id] = {
-			id: meta.id as ElectricalCatalogTypes.ApplianceTypeId,
-			name: meta.name,
-			codeName: meta.codeName ?? meta.name,
-			description: meta.description,
-			price: meta.price,
-			lidName: meta.lidName ?? "Terminal Cover",
-			watts: meta.watts ?? 2000,
-			ratedAmps: meta.ratedAmps ?? 16,
-			isConductiveChassis: meta.isConductiveChassis ?? true,
-			hasRockerSwitch: meta.hasRockerSwitch ?? true,
-			terminals: meta.terminals ?? [],
+	} else if (canonicalMeta.kind === "appliance") {
+		registry.appliances[canonicalMeta.id] = {
+			id: canonicalMeta.id as ElectricalCatalogTypes.ApplianceTypeId,
+			name: canonicalMeta.name,
+			codeName: canonicalMeta.codeName ?? canonicalMeta.name,
+			description: canonicalMeta.description,
+			price: canonicalMeta.price,
+			lidName: canonicalMeta.lidName ?? "Terminal Cover",
+			watts: canonicalMeta.watts ?? 2000,
+			ratedAmps: canonicalMeta.ratedAmps ?? 16,
+			isConductiveChassis: canonicalMeta.isConductiveChassis ?? true,
+			hasRockerSwitch: canonicalMeta.hasRockerSwitch ?? true,
+			terminals: canonicalMeta.terminals ?? [],
 		};
 		if (rawGeo) {
-			registry.applianceGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
+			registry.applianceGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
 		}
-	} else if (meta.kind === "bulb") {
-		registry.bulbs[meta.id] = {
-			id: meta.id as ElectricalCatalogTypes.BulbTypeId,
-			name: meta.name,
-			category: (meta.category as "fragile" | "durable" | "hazardous") ?? "fragile",
-			description: meta.description,
-			watts: meta.watts ?? 60,
-			price: meta.price,
-			colorHex: meta.colorHex ?? "#ffbe6b",
-			warmupSeconds: meta.warmupSeconds ?? 0.2,
-			maxOvervoltageRatio: meta.maxOvervoltageRatio ?? 1.25,
+	} else if (canonicalMeta.kind === "bulb") {
+		registry.bulbs[canonicalMeta.id] = {
+			id: canonicalMeta.id as ElectricalCatalogTypes.BulbTypeId,
+			name: canonicalMeta.name,
+			category: (canonicalMeta.category as "fragile" | "durable" | "hazardous") ?? "fragile",
+			description: canonicalMeta.description,
+			watts: canonicalMeta.watts ?? 60,
+			price: canonicalMeta.price,
+			colorHex: canonicalMeta.colorHex ?? "#ffbe6b",
+			warmupSeconds: canonicalMeta.warmupSeconds ?? 0.2,
+			maxOvervoltageRatio: canonicalMeta.maxOvervoltageRatio ?? 1.25,
 		};
 		if (rawGeo) {
-			registry.bulbGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.BulbGeometryDefinition;
+			registry.bulbGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.BulbGeometryDefinition;
 		}
-	} else if (meta.kind === "prop") {
-		registry.props[meta.id] = {
-			id: meta.id,
-			name: meta.name,
-			codeName: meta.codeName ?? meta.name,
-			description: meta.description,
-			price: meta.price,
+	} else if (canonicalMeta.kind === "prop") {
+		registry.props[canonicalMeta.id] = {
+			id: canonicalMeta.id,
+			name: canonicalMeta.name,
+			codeName: canonicalMeta.codeName ?? canonicalMeta.name,
+			description: canonicalMeta.description,
+			price: canonicalMeta.price,
 			category:
-				meta.category === "exterior" ||
-				meta.category === "interior" ||
-				meta.category === "utility" ||
-				meta.category === "foliage"
-					? meta.category
+				canonicalMeta.category === "exterior" ||
+				canonicalMeta.category === "interior" ||
+				canonicalMeta.category === "utility" ||
+				canonicalMeta.category === "foliage"
+					? canonicalMeta.category
 					: "exterior",
-			interactable: meta.interactable,
+			interactable: canonicalMeta.interactable,
 		};
 		if (rawGeo) {
-			registry.propGeometries[meta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
+			registry.propGeometries[canonicalMeta.id] = rawGeo as PartCatalogLoaderTypes.FixtureGeometryDefinition;
 		}
 	}
 }
@@ -127,9 +122,7 @@ export const PartCatalogLoader = {
 		partPaths?: string[],
 		includeCustom = true,
 	): PartCatalogLoaderTypes.LoadedPartRegistry {
-		const manifest = JsonAssetDiscovery.readJson<PartListManifest>("parts/partlist.json");
-		const scanList = partPaths ?? manifest?.parts ?? [];
-
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
 		const registry: PartCatalogLoaderTypes.LoadedPartRegistry = {
 			partPathsScanned: [],
 			partMetas: {},
@@ -149,26 +142,24 @@ export const PartCatalogLoader = {
 			propGeometries: {},
 		};
 
-		for (const partRelPath of scanList) {
-			if (!partRelPath.endsWith(".part.json")) {
+		const filterSet = partPaths ? new Set(partPaths) : null;
+		for (const entry of Object.values(snapshot.parts)) {
+			if (filterSet && !filterSet.has(entry.relativePath)) {
 				continue;
 			}
-			const meta = JsonAssetDiscovery.readJson<PartCatalogLoaderTypes.PartMetadataFile>(
-				`parts/${partRelPath}`,
-			);
-			if (!meta) {
-				continue;
-			}
-			registry.partPathsScanned.push(partRelPath);
-			const geoPath = resolveRelativePartFile(partRelPath, meta.geometryFile);
-			const rawGeo = JsonAssetDiscovery.readJson(`parts/${geoPath}`);
-			registerPartIntoRegistry(registry, meta, rawGeo);
+			registry.partPathsScanned.push(entry.relativePath);
+			registerPartIntoRegistry(registry, entry.meta, entry.geometry);
 		}
 
 		if (includeCustom && !partPaths) {
 			const customBundle = DeveloperContentStore.loadBundle();
 			for (const custom of Object.values(customBundle.parts)) {
-				registerPartIntoRegistry(registry, custom.meta, custom.geometry);
+				const localId = PackageIdResolver.getLocalId(snapshot.defaultPackageId, custom.meta.id);
+				registerPartIntoRegistry(
+					registry,
+					{ ...custom.meta, id: localId },
+					custom.geometry,
+				);
 			}
 		}
 

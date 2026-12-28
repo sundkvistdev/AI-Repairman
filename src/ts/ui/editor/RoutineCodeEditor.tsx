@@ -22,10 +22,20 @@ const OPCODE_SNIPPETS: Array<{ label: string; snippet: string }> = [
 	{ label: "jmp_if_false", snippet: "jmp_if_false @else_branch" },
 	{ label: "call_routine", snippet: "call_routine helper_fn" },
 	{ label: "rotate_object", snippet: 'rotate_object "@self" 0 90 0 set' },
+	{ label: "scale_object", snippet: 'scale_object "@self" 1.2 1.2 1.2 set' },
+	{ label: "set_light_state", snippet: 'set_light_state "@self" true "#ffdd88" 2.5' },
+	{ label: "set_material_prop", snippet: 'set_material_prop "@self" "color" "#ff8844"' },
+	{ label: "str_op", snippet: 'str_op "upper" @self.label' },
+	{ label: "lerp", snippet: "load_value 0\nload_value 10\nload_value 0.5\nlerp" },
 	{ label: "play_sound", snippet: 'play_sound "switch_on"' },
+	{ label: "stop_sound", snippet: 'stop_sound ""' },
+	{ label: "emit_event", snippet: 'emit_event "door_opened" true' },
+	{ label: "set_timer", snippet: 'set_timer "pulse" 1.0 "on_pulse" false' },
+	{ label: "camera_fx", snippet: 'camera_fx "shake" 0.4 0.35' },
 	{ label: "read_solver", snippet: 'read_solver "total_watts" ""' },
+	{ label: "complete_task", snippet: 'complete_task "task_vestibule"' },
 	{ label: "hint", snippet: 'hint "Action complete" 3' },
-	{ label: "print", snippet: "print" },
+	{ label: "log_debug", snippet: 'log_debug "Checkpoint reached" "info"' },
 	{ label: "return_value", snippet: "return_value" },
 ];
 
@@ -89,7 +99,7 @@ export const RoutineCodeEditor: React.FC<RoutineCodeEditorProps> = ({
 						className="inline-flex items-center gap-1 bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-400"
 					>
 						<Cpu className="h-3 w-3" />
-						<span>Compile GHBC</span>
+						<span>Compile .rb Binary</span>
 					</button>
 					{onRunBytecode && (
 						<button
@@ -159,16 +169,26 @@ export const RoutineCodeEditor: React.FC<RoutineCodeEditorProps> = ({
 						+{item.label}
 					</button>
 				))}
-				{signalSuggestions.slice(0, 8).map((sig) => (
-					<button
-						key={sig}
-						type="button"
-						onClick={() => appendSnippet(`load_value @self.${sig}`)}
-						className="border border-emerald-800/70 bg-emerald-950/40 px-1 py-0 font-mono text-[9px] text-emerald-200 hover:border-emerald-500"
-					>
-						@self.{sig}
-					</button>
-				))}
+				{signalSuggestions.slice(0, 8).map((sig) => {
+					const expr =
+						sig.startsWith("@self.") ||
+						sig.startsWith("@part.") ||
+						sig.startsWith("@fixture.") ||
+						sig.startsWith("local.") ||
+						sig.startsWith("global.")
+							? sig
+							: `@self.${sig}`;
+					return (
+						<button
+							key={sig}
+							type="button"
+							onClick={() => appendSnippet(`load_value ${expr}`)}
+							className="border border-emerald-800/70 bg-emerald-950/40 px-1 py-0 font-mono text-[9px] text-emerald-200 hover:border-emerald-500"
+						>
+							{expr}
+						</button>
+					);
+				})}
 			</div>
 
 			{/* Diagnostics Banner */}
@@ -225,7 +245,7 @@ export const RoutineCodeEditor: React.FC<RoutineCodeEditorProps> = ({
 				{showDisassembly && (
 					<div className="flex min-h-0 flex-col border border-stone-700 bg-[#090c11]">
 						<div className="flex items-center justify-between border-b border-stone-800 bg-stone-950 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-cyan-300">
-							<span>GHBC Disassembly</span>
+							<span>GHRB v2 Disassembly</span>
 							<span className="text-[8px] font-normal text-stone-400">
 								entry: {compileRes.program?.entryName ?? "none"}
 							</span>

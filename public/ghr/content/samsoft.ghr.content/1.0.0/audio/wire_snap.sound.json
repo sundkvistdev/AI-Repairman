@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "wire_snap",
+	"name": "Wire Snap Connect",
+	"source": "builtin",
+	"category": "Electrical",
+	"mimeType": "audio/wav"
+}

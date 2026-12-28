@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_foliage_pine",
+	"name": "Distant Pine Tree Card",
+	"category": "foliage",
+	"proceduralPreset": "foliage_pine",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "stretch",
+	"repeat": [
+		1,
+		1
+	]
+}

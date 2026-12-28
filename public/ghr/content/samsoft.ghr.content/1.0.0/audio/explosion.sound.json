@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "explosion",
+	"name": "Breaker Arc / Explosion",
+	"source": "builtin",
+	"category": "Hazard",
+	"mimeType": "audio/wav"
+}

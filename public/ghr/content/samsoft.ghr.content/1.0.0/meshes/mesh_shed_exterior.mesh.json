@@ -1,0 +1,9 @@
+{
+	"type": "samsoft.ghr.Mesh",
+	"id": "mesh_shed_exterior",
+	"name": "Utility Shed Exterior Shell",
+	"meshClass": "exterior",
+	"defaultMaterialId": "mat_brick_exterior",
+	"gapPadding": 0.14,
+	"objFilePath": "mesh_shed_exterior.obj"
+}

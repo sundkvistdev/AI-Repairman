@@ -128,7 +128,9 @@ export namespace HouseLoaderTypes {
 		recommendedSlots: RecommendedMountSlotDef[];
 		grandmaWaypoints: GrandmaWaypointDef[];
 		navMesh?: HouseNavMeshDef;
-		geometryFile: string;
+		geometryFilePath?: string;
+		/** @deprecated Use geometryFilePath */
+		geometryFile?: string;
 		isCustom?: boolean;
 	}
 

@@ -169,7 +169,7 @@ export const ZipArchiveCodec = {
 			}
 
 			for (const [id, meta] of partMetas) {
-				const geoKey = meta.geometryFile?.replace(/_geometry\.json$/, "");
+				const geoKey = (meta.geometryFilePath ?? meta.geometryFile)?.replace(/_geometry\.json$/, "");
 				const geo =
 					partGeos.get(id) ??
 					(geoKey ? partGeos.get(geoKey) : undefined) ?? {
@@ -185,7 +185,7 @@ export const ZipArchiveCodec = {
 			}
 
 			for (const [id, meta] of houseMetas) {
-				const geoKey = meta.geometryFile?.replace(/_geometry\.json$/, "");
+				const geoKey = (meta.geometryFilePath ?? meta.geometryFile)?.replace(/_geometry\.json$/, "");
 				const geo = houseGeos.get(id) ?? (geoKey ? houseGeos.get(geoKey) : undefined);
 				if (!geo) {
 					warnings.push(`House "${id}" missing matching geometry JSON.`);

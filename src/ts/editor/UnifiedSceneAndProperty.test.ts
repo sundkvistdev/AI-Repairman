@@ -46,7 +46,7 @@ function makeSampleMap(): HouseLoaderTypes.LoadedHouseBundle {
 			basementFloorZones: [],
 			recommendedSlots: [],
 			grandmaWaypoints: [],
-			geometryFile: "house_test_geometry.json",
+			geometryFilePath: "house_test_geometry.json",
 		},
 		geometry: {
 			walls: [
@@ -145,7 +145,7 @@ test("UnifiedSceneModel extracts and roundtrips Part subparts and light componen
 		description: "Unit test lamp fixture",
 		kind: "lamp_base",
 		price: 25,
-		geometryFile: "test_lamp_geometry.json",
+		geometryFilePath: "test_lamp_geometry.json",
 	};
 	const geo: PartCatalogLoaderTypes.FixtureGeometryDefinition = {
 		hitboxSize: [0.3, 0.3, 0.3],

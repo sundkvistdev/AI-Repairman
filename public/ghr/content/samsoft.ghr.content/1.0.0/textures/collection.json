@@ -1,0 +1,24 @@
+{
+	"type": "samsoft.ghr.TextureCollection",
+	"id": "textures",
+	"textureFilePaths": [
+		"tex_brick.texture.json",
+		"tex_cable_sheath.texture.json",
+		"tex_checker_uv.texture.json",
+		"tex_circuit_pcb.texture.json",
+		"tex_diamond_plate.texture.json",
+		"tex_dirt.texture.json",
+		"tex_foliage_leaf.texture.json",
+		"tex_foliage_pine.texture.json",
+		"tex_grass.texture.json",
+		"tex_gravel.texture.json",
+		"tex_hazard_stripes.texture.json",
+		"tex_metal_panel.texture.json",
+		"tex_plaster.texture.json",
+		"tex_roof_shingle.texture.json",
+		"tex_sky_gradient.texture.json",
+		"tex_stone.texture.json",
+		"tex_wood_bark.texture.json",
+		"tex_wood_planks.texture.json"
+	]
+}

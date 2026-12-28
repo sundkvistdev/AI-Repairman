@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_cable_melted",
+	"name": "Cable Sheath — Melted / Charred",
+	"color": "#1a1515",
+	"roughness": 0.92,
+	"metalness": 0.04,
+	"albedoTextureId": "tex_cable_sheath",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		6,
+		1
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

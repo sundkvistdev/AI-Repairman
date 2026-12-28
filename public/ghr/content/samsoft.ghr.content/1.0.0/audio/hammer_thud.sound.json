@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "hammer_thud",
+	"name": "Chisel / Hammer Thud",
+	"source": "builtin",
+	"category": "Tools",
+	"mimeType": "audio/wav"
+}

@@ -22,6 +22,9 @@ export namespace RoutineBytecodeTypes {
 		LT = 0x1a,
 		GTE = 0x1b,
 		LTE = 0x1c,
+		MOD = 0x1d,
+		POW = 0x1e,
+		SQRT = 0x1f,
 
 		JMP = 0x20,
 		JMP_IF_FALSE = 0x21,
@@ -29,8 +32,19 @@ export namespace RoutineBytecodeTypes {
 		CALL_EXT = 0x23,
 		RET = 0x24,
 		HALT = 0x25,
+		ABS = 0x26,
+		ROUND = 0x27,
+		FLOOR = 0x28,
+		CEIL = 0x29,
+		MIN = 0x2a,
+		MAX = 0x2b,
+		SIN = 0x2c,
+		COS = 0x2d,
+		CLAMP = 0x2e,
+		LERP = 0x2f,
 
 		PRINT = 0x30,
+		STR_OP = 0x31,
 
 		ROTATE_OBJ = 0x40,
 		MOVE_OBJ = 0x41,
@@ -42,6 +56,25 @@ export namespace RoutineBytecodeTypes {
 		CONTEXT_MSG = 0x47,
 		READ_SOLVER = 0x48,
 		SET_COMP_PROP = 0x49,
+		SCALE_OBJ = 0x4a,
+		SET_LIGHT_STATE = 0x4b,
+		SET_MAT_PROP = 0x4c,
+		EMIT_EVENT = 0x4d,
+		STOP_SOUND = 0x4e,
+		SET_TIMER = 0x4f,
+		CANCEL_TIMER = 0x50,
+		CAMERA_FX = 0x51,
+		COMPLETE_TASK = 0x52,
+		LOG_DEBUG = 0x53,
+	}
+
+	export interface CompiledMetadata {
+		id?: string;
+		name?: string;
+		description?: string;
+		contextMode?: "global" | "part_local";
+		contextPartId?: string;
+		defaultSignals?: Record<string, ConstValue>;
 	}
 
 	export interface CompiledExport {
@@ -57,6 +90,7 @@ export namespace RoutineBytecodeTypes {
 		code: Uint8Array;
 		labels: Record<string, number>;
 		exports: CompiledExport[];
+		metadata?: CompiledMetadata;
 	}
 
 	export interface CompileDiagnostic {
@@ -78,6 +112,7 @@ export namespace RoutineBytecodeTypes {
 		loadVar: (key: string) => ConstValue | undefined;
 		saveVar: (key: string, value: ConstValue) => void;
 		print?: (text: string) => void;
+		logDebug?: (channel: string, message: string) => void;
 		callExternalRoutine?: (routineId: string) => { ok: boolean; returnValue?: ConstValue };
 		rotateObject?: (
 			targetId: string,
@@ -89,8 +124,21 @@ export namespace RoutineBytecodeTypes {
 			pos: [number, number, number],
 			mode: "set" | "add",
 		) => void;
+		scaleObject?: (
+			targetId: string,
+			scale: [number, number, number],
+			mode: "set" | "add",
+		) => void;
 		setObjectVisible?: (targetId: string, visible: boolean) => void;
+		setLightState?: (
+			targetId: string,
+			enabled: boolean,
+			colorHex?: string,
+			intensity?: number,
+		) => void;
+		setMaterialProp?: (targetId: string, property: string, value: ConstValue) => void;
 		playSound?: (soundId: string) => void;
+		stopSound?: (soundId: string) => void;
 		setBreaker?: (on: boolean) => void;
 		toggleFixtureSwitch?: (
 			fixtureId: string,
@@ -106,6 +154,15 @@ export namespace RoutineBytecodeTypes {
 			property: string,
 			value: ConstValue,
 		) => void;
+		emitEvent?: (eventName: string, payload?: ConstValue) => void;
+		setTimer?: (timerId: string, intervalMs: number, routineId: string, repeat: boolean) => void;
+		cancelTimer?: (timerId: string) => void;
+		cameraFx?: (
+			fxKind: "shake" | "flash" | "fov_pulse",
+			intensity: number,
+			durationSec: number,
+		) => void;
+		completeTask?: (taskId: string) => void;
 	}
 
 	export interface VmExecutionResult {

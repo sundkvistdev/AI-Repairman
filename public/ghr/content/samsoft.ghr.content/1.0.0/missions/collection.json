@@ -1,0 +1,9 @@
+{
+	"type": "samsoft.ghr.MissionCollection",
+	"id": "missions",
+	"defaultMissionId": "mission0",
+	"missionFilePaths": [
+		"mission0.mission.json",
+		"mission1.mission.json"
+	]
+}

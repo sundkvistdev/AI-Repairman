@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_foliage_card",
+	"name": "Crossed-Plane Foliage",
+	"color": "#4f843c",
+	"roughness": 0.85,
+	"metalness": 0.02,
+	"albedoTextureId": "tex_foliage_leaf",
+	"wrapMode": "stretch",
+	"tileScale": [
+		1,
+		1
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0.42,
+	"transparent": false,
+	"doubleSided": true
+}

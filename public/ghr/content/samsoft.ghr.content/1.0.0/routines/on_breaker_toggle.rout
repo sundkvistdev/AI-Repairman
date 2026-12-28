@@ -1,0 +1,17 @@
+#meta id "on_breaker_toggle"
+#meta name "Main Breaker State Sync"
+#meta description "Synchronizes exterior utility meter LED and notifies player when the main breaker is switched."
+
+#routine on_breaker_toggle
+read_solver "mains_on" ""
+save_value mains_on
+load_value mains_on
+load_value true
+eq
+jmp_if_false @else_1
+hint "Main Breaker ON — 230V AC supply bus live." 2.4
+jmp @endif_1
+else_1:
+hint "Main Breaker OFF — house circuits isolated." 2.4
+endif_1:
+return_value

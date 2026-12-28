@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.MapCollection",
+	"id": "maps",
+	"defaultMapId": "house0",
+	"mapFilePaths": [
+		"house0.map.json"
+	]
+}

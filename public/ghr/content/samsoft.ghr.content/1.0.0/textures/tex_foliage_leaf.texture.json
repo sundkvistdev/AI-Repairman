@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_foliage_leaf",
+	"name": "Fern & Shrub Foliage Card",
+	"category": "foliage",
+	"proceduralPreset": "foliage_leaf",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "stretch",
+	"repeat": [
+		1,
+		1
+	]
+}

@@ -1,5 +1,5 @@
 {
-	"type": "ghr.GameConfiguration",
-	"gameDirectory": "ghr/",
-	"gameManifest": "ghr/index.json"
+	"type": "samsoft.ghr.GameConfiguration",
+	"gameDirectoryPath": "ghr/",
+	"gameManifestFilePath": "ghr/index.json"
 }

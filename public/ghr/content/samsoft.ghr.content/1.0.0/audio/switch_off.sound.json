@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "switch_off",
+	"name": "Switch Click Off",
+	"source": "builtin",
+	"category": "Electrical",
+	"mimeType": "audio/wav"
+}

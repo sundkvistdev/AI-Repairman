@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "success_chime",
+	"name": "Mission Complete Chime",
+	"source": "builtin",
+	"category": "UI",
+	"mimeType": "audio/wav"
+}

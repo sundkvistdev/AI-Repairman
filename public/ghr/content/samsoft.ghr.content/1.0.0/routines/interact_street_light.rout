@@ -1,0 +1,25 @@
+#meta id "interact_street_light"
+#meta name "Street Lamp Service Switch"
+#meta description "Toggles the exterior cast-iron street lamp mantle and point illumination."
+#meta contextMode part_local
+#meta contextPartId "street_light"
+
+#routine interact_street_light
+load_value @self.street_light_on
+not
+save_value @self.street_light_on
+play_sound "switch_on"
+load_value @self.street_light_on
+load_value true
+eq
+jmp_if_false @else_1
+load_value true
+save_value local.street_light_on
+hint "Street Lamp energized (120W sodium mantle lit)." 2.5
+jmp @endif_1
+else_1:
+load_value false
+save_value local.street_light_on
+hint "Street Lamp isolated OFF at pole cutout." 2.5
+endif_1:
+return_value

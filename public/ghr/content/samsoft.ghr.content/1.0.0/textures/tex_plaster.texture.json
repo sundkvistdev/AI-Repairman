@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_plaster",
+	"name": "Interior Plaster Wall",
+	"category": "surface",
+	"proceduralPreset": "plaster",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "stretch",
+	"repeat": [
+		1,
+		1
+	]
+}

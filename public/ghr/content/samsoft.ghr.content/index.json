@@ -1,0 +1,7 @@
+{
+	"type": "samsoft.ghr.VersionedContent",
+	"contentVersionDirectoryPaths": [
+		"1.0.0/"
+	],
+	"contentManifestFilePath": "index.json"
+}

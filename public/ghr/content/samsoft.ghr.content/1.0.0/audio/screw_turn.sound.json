@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "screw_turn",
+	"name": "Terminal Screw Turn",
+	"source": "builtin",
+	"category": "Tools",
+	"mimeType": "audio/wav"
+}

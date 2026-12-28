@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "cable_tag",
+	"name": "Cable Label / Tag",
+	"source": "builtin",
+	"category": "Tools",
+	"mimeType": "audio/wav"
+}

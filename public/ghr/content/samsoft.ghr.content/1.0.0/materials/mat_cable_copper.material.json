@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_cable_copper",
+	"name": "Cable Sheath — Copper Core",
+	"color": "#3b424d",
+	"roughness": 0.56,
+	"metalness": 0.16,
+	"albedoTextureId": "tex_cable_sheath",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		6,
+		1
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

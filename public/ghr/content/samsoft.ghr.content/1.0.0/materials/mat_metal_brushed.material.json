@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_metal_brushed",
+	"name": "Brushed Enclosure Steel",
+	"color": "#7f8a96",
+	"roughness": 0.34,
+	"metalness": 0.78,
+	"albedoTextureId": "tex_metal_panel",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		1,
+		1
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

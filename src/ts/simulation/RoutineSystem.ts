@@ -1,5 +1,6 @@
+import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
+import { PackageIdResolver } from "../../ghr/content/PackageIdResolver";
 import { DeveloperContentStore } from "./DeveloperContentStore";
-import { JsonAssetDiscovery } from "./JsonAssetDiscovery";
 import { RoutineBytecode } from "./RoutineBytecode";
 import { RoutineBytecodeTypes } from "./RoutineBytecodeTypes";
 import { RoutineSystemTypes } from "./RoutineSystemTypes";
@@ -80,7 +81,12 @@ export class RoutineSystem {
 	private readonly signals = new Map<string, RoutineSystemTypes.RoutineSignalValue>();
 	private readonly scopedSignals = new Map<string, Map<string, RoutineSystemTypes.RoutineSignalValue>>();
 	private readonly loadedRoutines = new Map<string, RoutineSystemTypes.SubroutineDefinition>();
+	private readonly routineAliases = new Map<string, RoutineSystemTypes.SubroutineDefinition>();
 	private readonly pendingWaitTimers = new Set<ReturnType<typeof setTimeout>>();
+	private readonly namedTimers = new Map<
+		string,
+		{ timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>; repeat: boolean }
+	>();
 	private handlers: RoutineSystemTypes.RoutineExecutionHandlers;
 
 	constructor(handlers: RoutineSystemTypes.RoutineExecutionHandlers = {}) {
@@ -193,32 +199,65 @@ export class RoutineSystem {
 		this.handlers = handlers;
 	}
 
+	public setNamedTimer(
+		timerId: string,
+		intervalSec: number,
+		routineId: string,
+		repeat = false,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): void {
+		this.cancelNamedTimer(timerId);
+		if (!timerId || !routineId) return;
+		const ms = Math.max(25, Math.min(60_000, Math.round(intervalSec * 1000)));
+		if (repeat) {
+			const timer = setInterval(() => {
+				this.executeRoutine(routineId, undefined, 0, context);
+			}, ms);
+			this.namedTimers.set(timerId, { timer, repeat: true });
+		} else {
+			const timer = setTimeout(() => {
+				this.namedTimers.delete(timerId);
+				this.executeRoutine(routineId, undefined, 0, context);
+			}, ms);
+			this.namedTimers.set(timerId, { timer, repeat: false });
+		}
+	}
+
+	public cancelNamedTimer(timerId: string): void {
+		const entry = this.namedTimers.get(timerId);
+		if (!entry) return;
+		if (entry.repeat) {
+			clearInterval(entry.timer);
+		} else {
+			clearTimeout(entry.timer);
+		}
+		this.namedTimers.delete(timerId);
+	}
+
 	public disposePendingWaits(): void {
 		for (const t of this.pendingWaitTimers) {
 			clearTimeout(t);
 		}
 		this.pendingWaitTimers.clear();
+		for (const timerId of Array.from(this.namedTimers.keys())) {
+			this.cancelNamedTimer(timerId);
+		}
 	}
 
 	public reloadRoutines(): void {
 		this.loadedRoutines.clear();
-		const list = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineListFile>(
-			"subroutines/subroutinelist.json",
-		);
-		for (const file of list?.subroutines ?? []) {
-			const clean = file.replace(/^\/+/, "");
-			const def = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineDefinition>(
-				`subroutines/${clean}`,
-			);
+		this.routineAliases.clear();
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
+		for (const def of Object.values(snapshot.routines)) {
 			if (def && def.id) {
-				this.loadedRoutines.set(def.id, structuredClone(def));
+				this.registerInlineRoutine(def);
 			}
 		}
 
 		const customBundle = DeveloperContentStore.loadBundle();
 		for (const custom of Object.values(customBundle.routines ?? {})) {
 			if (custom && custom.id) {
-				this.loadedRoutines.set(custom.id, structuredClone(custom));
+				this.registerInlineRoutine(custom);
 			}
 		}
 	}
@@ -228,12 +267,24 @@ export class RoutineSystem {
 	}
 
 	public getRoutine(id: string): RoutineSystemTypes.SubroutineDefinition | null {
-		const found = this.loadedRoutines.get(id);
+		const pkgId = "samsoft.ghr.content";
+		const found =
+			this.loadedRoutines.get(id) ??
+			this.routineAliases.get(id) ??
+			this.loadedRoutines.get(PackageIdResolver.getLocalId(pkgId, id)) ??
+			this.routineAliases.get(PackageIdResolver.qualifyId(pkgId, id));
 		return found ? structuredClone(found) : null;
 	}
 
 	public registerInlineRoutine(def: RoutineSystemTypes.SubroutineDefinition): void {
-		this.loadedRoutines.set(def.id, structuredClone(def));
+		const copy = structuredClone(def);
+		const pkgId = copy.packageId ?? "samsoft.ghr.content";
+		const localId = PackageIdResolver.getLocalId(pkgId, copy.id);
+		const qualifiedId = PackageIdResolver.qualifyId(pkgId, localId);
+		this.loadedRoutines.set(localId, copy);
+		this.routineAliases.set(copy.id, copy);
+		this.routineAliases.set(localId, copy);
+		this.routineAliases.set(qualifiedId, copy);
 	}
 
 	public setSignal(signal: string, value: RoutineSystemTypes.RoutineSignalValue): void {
@@ -295,6 +346,36 @@ export class RoutineSystem {
 		return Array.from(this.scopedSignals.keys());
 	}
 
+	public emitEvent(
+		eventName: string,
+		payload?: RoutineSystemTypes.RoutineSignalValue,
+		depth = 0,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): void {
+		if (!eventName) return;
+		this.setSignal("last_event", eventName);
+		if (payload !== undefined) {
+			this.setSignal("last_event_payload", payload);
+		}
+		this.handlers.emitEvent?.(eventName, payload, context);
+		if (depth < 12) {
+			const listenerId =
+				this.loadedRoutines.has(`on_event:${eventName}`)
+					? `on_event:${eventName}`
+					: this.loadedRoutines.has(`on_event_${eventName}`)
+						? `on_event_${eventName}`
+						: null;
+			if (listenerId) {
+				this.executeRoutine(
+					listenerId,
+					payload !== undefined ? { event_payload: payload } : undefined,
+					depth + 1,
+					context,
+				);
+			}
+		}
+	}
+
 	private resolveSignalAddress(
 		rawSignal: string,
 		stepScope: RoutineSystemTypes.RoutineSignalScope | undefined,
@@ -303,24 +384,24 @@ export class RoutineSystem {
 		context?: RoutineSystemTypes.RoutineExecutionContext,
 	): { key: string; targetScopeId: string | undefined } {
 		if (rawSignal.startsWith("@self.")) {
-			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
+			return { key: rawSignal.slice(6), targetScopeId: scopeId };
 		}
 		if (rawSignal.startsWith("@part.")) {
 			const partScope = context?.partInstanceId ? `part:${context.partInstanceId}` : scopeId;
-			return { key: rawSignal.slice(6), targetScopeId: partScope ?? "local:__default__" };
+			return { key: rawSignal.slice(6), targetScopeId: partScope };
 		}
 		if (rawSignal.startsWith("@fixture.")) {
 			const fixScope = context?.fixtureId ? `fixture:${context.fixtureId}` : scopeId;
-			return { key: rawSignal.slice(9), targetScopeId: fixScope ?? "local:__default__" };
+			return { key: rawSignal.slice(9), targetScopeId: fixScope };
 		}
 		if (rawSignal.startsWith("local:")) {
-			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
+			return { key: rawSignal.slice(6), targetScopeId: scopeId };
 		}
 		if (rawSignal.startsWith("local.")) {
-			return { key: rawSignal.slice(6), targetScopeId: scopeId ?? "local:__default__" };
+			return { key: rawSignal.slice(6), targetScopeId: scopeId };
 		}
 		if (rawSignal.startsWith("self.")) {
-			return { key: rawSignal.slice(5), targetScopeId: scopeId ?? "local:__default__" };
+			return { key: rawSignal.slice(5), targetScopeId: scopeId };
 		}
 		if (rawSignal.startsWith("global:")) {
 			return { key: rawSignal.slice(7), targetScopeId: undefined };
@@ -329,12 +410,11 @@ export class RoutineSystem {
 			return { key: rawSignal.slice(7), targetScopeId: undefined };
 		}
 		if (stepScope === "local") {
-			return { key: rawSignal, targetScopeId: scopeId ?? "local:__default__" };
+			return { key: rawSignal, targetScopeId: scopeId };
 		}
 		if (stepScope === "global") {
 			return { key: rawSignal, targetScopeId: undefined };
 		}
-		// "auto" inherits the routine's contextMode when a context scope exists
 		if (defaultContextMode === "part_local" && scopeId) {
 			return { key: rawSignal, targetScopeId: scopeId };
 		}
@@ -383,6 +463,33 @@ export class RoutineSystem {
 		}
 	}
 
+	private lookupDefinitionAndEntry(routineId: string): {
+		def?: RoutineSystemTypes.SubroutineDefinition;
+		entrySubroutineName?: string;
+	} {
+		const pkgId = "samsoft.ghr.content";
+		const direct =
+			this.loadedRoutines.get(routineId) ??
+			this.routineAliases.get(routineId) ??
+			this.loadedRoutines.get(PackageIdResolver.getLocalId(pkgId, routineId));
+		if (direct) {
+			return { def: direct };
+		}
+		if (routineId.includes(".")) {
+			const lastDot = routineId.lastIndexOf(".");
+			const ownerId = routineId.slice(0, lastDot);
+			const subName = routineId.slice(lastDot + 1);
+			const candidate =
+				this.loadedRoutines.get(ownerId) ??
+				this.routineAliases.get(ownerId) ??
+				this.loadedRoutines.get(PackageIdResolver.getLocalId(pkgId, ownerId));
+			if (candidate && subName) {
+				return { def: candidate, entrySubroutineName: subName };
+			}
+		}
+		return {};
+	}
+
 	public executeRoutine(
 		routineId: string,
 		overrideSignals?: Record<string, RoutineSystemTypes.RoutineSignalValue>,
@@ -392,18 +499,7 @@ export class RoutineSystem {
 		if (depth > 16) {
 			return { ok: false, stepsExecuted: 0, error: "Subroutine recursion limit exceeded (16)." };
 		}
-		let def = this.loadedRoutines.get(routineId);
-		let entrySubroutineName: string | undefined;
-		if (!def && routineId.includes(".")) {
-			const dotIdx = routineId.indexOf(".");
-			const ownerId = routineId.slice(0, dotIdx);
-			const subName = routineId.slice(dotIdx + 1);
-			const candidate = this.loadedRoutines.get(ownerId);
-			if (candidate && subName) {
-				def = candidate;
-				entrySubroutineName = subName;
-			}
-		}
+		const { def, entrySubroutineName } = this.lookupDefinitionAndEntry(routineId);
 		if (!def) {
 			return { ok: false, stepsExecuted: 0, error: `Routine "${routineId}" not found.` };
 		}
@@ -447,6 +543,8 @@ export class RoutineSystem {
 		if (
 			entrySubroutineName ||
 			def.routineMode === "bytecode" ||
+			def.storageMode === "bytecode" ||
+			def.storageMode === "source" ||
 			(def.steps.length === 0 && (def.bytecodeB64 || def.sourceCode))
 		) {
 			return this.executeBytecodeRoutine(def, depth, context, contextMode, scopeId, entrySubroutineName);
@@ -465,34 +563,41 @@ export class RoutineSystem {
 		if (rawKey.startsWith("@self.")) {
 			return {
 				signalKey: rawKey.slice(6),
-				stepScope: "local",
-				resolvedScopeId: scopeId ?? "local:__default__",
+				stepScope: scopeId ? "local" : "auto",
+				resolvedScopeId: scopeId,
 			};
 		}
 		if (rawKey.startsWith("@part.")) {
 			const partScope = context?.partInstanceId ? `part:${context.partInstanceId}` : scopeId;
 			return {
 				signalKey: rawKey.slice(6),
-				stepScope: "local",
-				resolvedScopeId: partScope ?? "local:__default__",
+				stepScope: partScope ? "local" : "auto",
+				resolvedScopeId: partScope,
 			};
 		}
 		if (rawKey.startsWith("@fixture.")) {
 			const fixScope = context?.fixtureId ? `fixture:${context.fixtureId}` : scopeId;
 			return {
 				signalKey: rawKey.slice(9),
-				stepScope: "local",
-				resolvedScopeId: fixScope ?? "local:__default__",
+				stepScope: fixScope ? "local" : "auto",
+				resolvedScopeId: fixScope,
 			};
 		}
-		if (rawKey.startsWith("local.")) {
+		if (rawKey.startsWith("local.") || rawKey.startsWith("local:")) {
 			return {
 				signalKey: rawKey.slice(6),
-				stepScope: "local",
-				resolvedScopeId: scopeId ?? "local:__default__",
+				stepScope: scopeId ? "local" : "auto",
+				resolvedScopeId: scopeId,
 			};
 		}
-		if (rawKey.startsWith("global.")) {
+		if (rawKey.startsWith("self.")) {
+			return {
+				signalKey: rawKey.slice(5),
+				stepScope: scopeId ? "local" : "auto",
+				resolvedScopeId: scopeId,
+			};
+		}
+		if (rawKey.startsWith("global.") || rawKey.startsWith("global:")) {
 			return {
 				signalKey: rawKey.slice(7),
 				stepScope: "global",
@@ -537,7 +642,7 @@ export class RoutineSystem {
 			}
 		}
 		if (!program) {
-			return { ok: false, stepsExecuted: 0, error: `Routine "${def.id}" has no valid bytecode.` };
+			return { ok: false, stepsExecuted: 0, error: `Routine "${def.id}" has no valid source or bytecode.` };
 		}
 		if (entrySubroutineName && program.labels[entrySubroutineName] === undefined) {
 			return {
@@ -571,14 +676,26 @@ export class RoutineSystem {
 						addr.resolvedScopeId,
 						context,
 					);
-					if (addr.stepScope === "local" && key.startsWith("@self.")) {
-						const parsed = RoutineSystem.splitSubpartSignalPath(key);
+					if (
+						key.startsWith("@self.") ||
+						key.startsWith("local.") ||
+						key.startsWith("local:") ||
+						key.startsWith("self.")
+					) {
+						const normalizedKey = key.startsWith("local.")
+							? `@self.${key.slice(6)}`
+							: key.startsWith("local:")
+								? `@self.${key.slice(6)}`
+								: key.startsWith("self.")
+									? `@self.${key.slice(5)}`
+									: key;
+						const parsed = RoutineSystem.splitSubpartSignalPath(normalizedKey);
 						const targetId = context?.partInstanceId ?? context?.fixtureId ?? "@self";
 						const stepCtx = parsed.subpartPath
 							? { ...(context ?? {}), subpartPath: parsed.subpartPath, subpartId: parsed.subpartPath }
 							: context;
 						this.handlers.setSubpartSignal?.(targetId, parsed.cleanKey, val, stepCtx);
-						const compParsed = RoutineSystem.parseComponentSignalPath(key);
+						const compParsed = RoutineSystem.parseComponentSignalPath(normalizedKey);
 						if (compParsed) {
 							this.handlers.setComponentProp?.(
 								targetId,
@@ -598,6 +715,9 @@ export class RoutineSystem {
 						expiresAtMs: Date.now() + 3000,
 					});
 				},
+				logDebug: (channel, message) => {
+					this.handlers.onDebugLog?.(channel, message);
+				},
 				callExternalRoutine: (extId) => {
 					const r = this.executeRoutine(extId, undefined, depth + 1, context);
 					return { ok: r.ok, returnValue: r.returnValue };
@@ -610,41 +730,61 @@ export class RoutineSystem {
 							: context;
 					this.handlers.rotateObject?.(resolved.targetId, rotDeg, mode, stepCtx);
 				},
-			moveObject: (rawTarget, pos, mode) => {
-				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
-				const stepCtx =
-					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
-				this.handlers.moveObject?.(resolved.targetId, pos, mode, stepCtx);
-			},
-			setObjectVisible: (rawTarget, visible) => {
-				const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
-				const stepCtx =
-					resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
-				this.handlers.setObjectVisible?.(resolved.targetId, visible, stepCtx);
-			},
-			playSound: (soundId) => this.handlers.playSound?.(soundId),
-			setBreaker: (on) => this.handlers.setBreaker?.(on),
-			toggleFixtureSwitch: (rawFix, rocker, state) => {
-				const resolved = RoutineSystem.resolveTargetToken(rawFix, context);
-				this.handlers.toggleFixtureSwitch?.(resolved.targetId, rocker, state, context);
-			},
-			hint: (message, timeoutSec) => {
-				this.handlers.onHint?.({
-					id: `hint_${++routineSeq}`,
-					message: formatMessageTemplate(message, localMap, this.signals, context),
-					timeoutSec,
-					expiresAtMs: Date.now() + timeoutSec * 1000,
-				});
-			},
-			contextMessage: (title, message, buttonLabel) => {
-				this.handlers.onContextMessage?.({
-					id: `ctx_msg_${++routineSeq}`,
-					title: formatMessageTemplate(title, localMap, this.signals, context),
-					message: formatMessageTemplate(message, localMap, this.signals, context),
-					buttonLabel,
-				});
-			},
+				moveObject: (rawTarget, pos, mode) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					const stepCtx =
+						resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+					this.handlers.moveObject?.(resolved.targetId, pos, mode, stepCtx);
+				},
+				scaleObject: (rawTarget, scale, mode) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					const stepCtx =
+						resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+					this.handlers.scaleObject?.(resolved.targetId, scale, mode, stepCtx);
+				},
+				setObjectVisible: (rawTarget, visible) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					const stepCtx =
+						resolved.subpartId && context ? { ...context, subpartId: resolved.subpartId } : context;
+					this.handlers.setObjectVisible?.(resolved.targetId, visible, stepCtx);
+				},
+				setLightState: (rawTarget, enabled, colorHex, intensity) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					this.handlers.setLightState?.(resolved.targetId, enabled, colorHex, intensity, context);
+				},
+				setMaterialProp: (rawTarget, property, value) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawTarget, context);
+					this.handlers.setMaterialProp?.(resolved.targetId, property, value, context);
+				},
+				playSound: (soundId) => this.handlers.playSound?.(soundId),
+				stopSound: (soundId) => this.handlers.stopSound?.(soundId),
+				setBreaker: (on) => this.handlers.setBreaker?.(on),
+				toggleFixtureSwitch: (rawFix, rocker, state) => {
+					const resolved = RoutineSystem.resolveTargetToken(rawFix, context);
+					this.handlers.toggleFixtureSwitch?.(resolved.targetId, rocker, state, context);
+				},
+				hint: (message, timeoutSec) => {
+					this.handlers.onHint?.({
+						id: `hint_${++routineSeq}`,
+						message: formatMessageTemplate(message, localMap, this.signals, context),
+						timeoutSec,
+						expiresAtMs: Date.now() + timeoutSec * 1000,
+					});
+				},
+				contextMessage: (title, message, buttonLabel) => {
+					this.handlers.onContextMessage?.({
+						id: `ctx_msg_${++routineSeq}`,
+						title: formatMessageTemplate(title, localMap, this.signals, context),
+						message: formatMessageTemplate(message, localMap, this.signals, context),
+						buttonLabel,
+					});
+				},
 				readSolver: (query, targetId) => {
+					if (query === "signal_exists" && targetId) {
+						return (
+							this.readScopedOrGlobalSignal(targetId, "auto", contextMode, scopeId, context) !== undefined
+						);
+					}
 					const resolved = targetId ? RoutineSystem.resolveTargetToken(targetId, context) : undefined;
 					return this.handlers.querySolver
 						? this.handlers.querySolver(
@@ -665,6 +805,21 @@ export class RoutineSystem {
 						context,
 					);
 					this.handlers.setComponentProp?.(resolved.targetId, component, property, value, context);
+				},
+				emitEvent: (eventName, payload) => {
+					this.emitEvent(eventName, payload, depth + 1, context);
+				},
+				setTimer: (timerId, intervalMs, routineId, repeat) => {
+					this.setNamedTimer(timerId, intervalMs / 1000, routineId, repeat, context);
+				},
+				cancelTimer: (timerId) => {
+					this.cancelNamedTimer(timerId);
+				},
+				cameraFx: (fxKind, intensity, durationSec) => {
+					this.handlers.cameraFx?.(fxKind, intensity, durationSec);
+				},
+				completeTask: (taskId) => {
+					this.handlers.completeTask?.(taskId);
 				},
 			},
 			entrySubroutineName,
@@ -729,7 +884,15 @@ export class RoutineSystem {
 					else if (step.op === "div") next = Math.abs(arg) > 1e-9 ? cur / arg : cur;
 					else if (step.op === "mod") next = Math.abs(arg) > 1e-9 ? cur % arg : cur;
 					else if (step.op === "round") next = Math.round(cur);
+					else if (step.op === "floor") next = Math.floor(cur);
+					else if (step.op === "ceil") next = Math.ceil(cur);
 					else if (step.op === "abs") next = Math.abs(cur);
+					else if (step.op === "min") next = Math.min(cur, arg);
+					else if (step.op === "max") next = Math.max(cur, arg);
+					else if (step.op === "pow") next = Math.pow(cur, arg);
+					else if (step.op === "sqrt") next = Math.sqrt(Math.max(0, cur));
+					else if (step.op === "sin") next = Math.sin(cur);
+					else if (step.op === "cos") next = Math.cos(cur);
 					else if (step.op === "clamp") {
 						const lo = step.min ?? 0;
 						const hi = step.max ?? 100;
@@ -745,11 +908,51 @@ export class RoutineSystem {
 					);
 					break;
 				}
+				case "lerp_value": {
+					const a = Number(step.from ?? 0);
+					const b = Number(step.to ?? 1);
+					const t = Number(step.t ?? 0.5);
+					const next = Number((a + (b - a) * t).toFixed(4));
+					this.writeScopedOrGlobalSignal(
+						step.signal,
+						next,
+						step.scope,
+						defaultContextMode,
+						scopeId,
+						context,
+					);
+					break;
+				}
+				case "string_op": {
+					const raw = String(
+						this.readScopedOrGlobalSignal(step.signal, step.scope, defaultContextMode, scopeId, context) ??
+							"",
+					);
+					let result: RoutineSystemTypes.RoutineSignalValue = raw;
+					if (step.op === "upper") result = raw.toUpperCase();
+					else if (step.op === "lower") result = raw.toLowerCase();
+					else if (step.op === "trim") result = raw.trim();
+					else if (step.op === "len") result = raw.length;
+					else if (step.op === "concat") result = `${raw}${step.argA ?? ""}`;
+					else if (step.op === "replace") {
+						const search = step.argA ?? "";
+						result = search ? raw.split(search).join(step.argB ?? "") : raw;
+					}
+					this.writeScopedOrGlobalSignal(
+						step.storeSignal || step.signal,
+						result,
+						step.scope,
+						defaultContextMode,
+						scopeId,
+						context,
+					);
+					break;
+				}
 				case "random": {
 					const lo = Number(step.min ?? 0);
 					const hi = Number(step.max ?? 1);
 					const raw = lo + Math.random() * (hi - lo);
-					const val = step.integer ? Math.floor(raw + (raw < hi ? 0 : 0)) : Number(raw.toFixed(3));
+					const val = step.integer ? Math.floor(raw) : Number(raw.toFixed(3));
 					this.writeScopedOrGlobalSignal(
 						step.signal,
 						val,
@@ -761,6 +964,25 @@ export class RoutineSystem {
 					break;
 				}
 				case "read_solver": {
+					if (step.query === "signal_exists" && step.targetId) {
+						const exists =
+							this.readScopedOrGlobalSignal(
+								step.targetId,
+								step.scope,
+								defaultContextMode,
+								scopeId,
+								context,
+							) !== undefined;
+						this.writeScopedOrGlobalSignal(
+							step.storeSignal,
+							exists,
+							step.scope,
+							defaultContextMode,
+							scopeId,
+							context,
+						);
+						break;
+					}
 					const resolved = step.targetId
 						? RoutineSystem.resolveTargetToken(step.targetId, context)
 						: undefined;
@@ -805,6 +1027,20 @@ export class RoutineSystem {
 					this.handlers.moveObject?.(resolved.targetId, pos, step.mode ?? "set", stepCtx);
 					break;
 				}
+				case "scale_object": {
+					const scale: [number, number, number] = [
+						Number(step.scale?.[0] ?? 1),
+						Number(step.scale?.[1] ?? 1),
+						Number(step.scale?.[2] ?? 1),
+					];
+					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
+					const stepCtx =
+						resolved.subpartId && context
+							? { ...context, subpartId: resolved.subpartId }
+							: context;
+					this.handlers.scaleObject?.(resolved.targetId, scale, step.mode ?? "set", stepCtx);
+					break;
+				}
 				case "set_object_visible": {
 					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
 					const stepCtx =
@@ -812,6 +1048,22 @@ export class RoutineSystem {
 							? { ...context, subpartId: resolved.subpartId }
 							: context;
 					this.handlers.setObjectVisible?.(resolved.targetId, Boolean(step.visible), stepCtx);
+					break;
+				}
+				case "set_light_state": {
+					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
+					this.handlers.setLightState?.(
+						resolved.targetId,
+						Boolean(step.enabled),
+						step.colorHex,
+						step.intensity,
+						context,
+					);
+					break;
+				}
+				case "set_material_prop": {
+					const resolved = RoutineSystem.resolveTargetToken(step.targetId, context);
+					this.handlers.setMaterialProp?.(resolved.targetId, step.property, step.value, context);
 					break;
 				}
 				case "toggle_fixture_switch": {
@@ -899,6 +1151,10 @@ export class RoutineSystem {
 					this.handlers.playSound?.(step.soundId);
 					break;
 				}
+				case "stop_sound": {
+					this.handlers.stopSound?.(step.soundId);
+					break;
+				}
 				case "spawn_fx": {
 					const resolved = step.targetId
 						? RoutineSystem.resolveTargetToken(step.targetId, context)
@@ -906,8 +1162,25 @@ export class RoutineSystem {
 					this.handlers.spawnFx?.(step.fxKind, resolved?.targetId, step.pos, context);
 					break;
 				}
+				case "camera_fx": {
+					this.handlers.cameraFx?.(
+						step.fxKind,
+						Number(step.intensity ?? 0.5),
+						Number(step.durationSec ?? 0.4),
+					);
+					break;
+				}
 				case "set_time_of_day": {
 					this.handlers.setTimeOfDay?.(step.mode);
+					break;
+				}
+				case "emit_event": {
+					const localMap = scopeId ? this.scopedSignals.get(scopeId) : undefined;
+					const payloadVal =
+						typeof step.payload === "string"
+							? formatMessageTemplate(step.payload, localMap, this.signals, context)
+							: step.payload;
+					this.emitEvent(step.eventName, payloadVal, depth + 1, context);
 					break;
 				}
 				case "give_cash": {
@@ -920,6 +1193,10 @@ export class RoutineSystem {
 						step.itemId,
 						Math.max(1, Math.round(step.quantity ?? 1)),
 					);
+					break;
+				}
+				case "complete_task": {
+					this.handlers.completeTask?.(step.taskId);
 					break;
 				}
 				case "open_ui": {
@@ -959,6 +1236,64 @@ export class RoutineSystem {
 					}
 					break;
 				}
+				case "while_loop": {
+					const maxIter = Math.max(1, Math.min(256, Math.round(step.maxIterations ?? 64)));
+					let iter = 0;
+					while (iter < maxIter) {
+						const currentVal = this.readScopedOrGlobalSignal(
+							step.signal,
+							step.scope,
+							defaultContextMode,
+							scopeId,
+							context,
+						);
+						if (!evaluateComparison(currentVal, step.operator, step.operand)) {
+							break;
+						}
+						iter++;
+						if (step.steps && step.steps.length > 0) {
+							executed += this.executeSteps(step.steps, depth + 1, context, defaultContextMode);
+						}
+						if (step.routineId) {
+							executed += this.executeRoutine(step.routineId, undefined, depth + 1, context)
+								.stepsExecuted;
+						}
+					}
+					break;
+				}
+				case "switch_case": {
+					const currentVal = this.readScopedOrGlobalSignal(
+						step.signal,
+						step.scope,
+						defaultContextMode,
+						scopeId,
+						context,
+					);
+					const matched = step.cases.find((c) => c.value === currentVal);
+					if (matched) {
+						if (matched.steps && matched.steps.length > 0) {
+							executed += this.executeSteps(matched.steps, depth + 1, context, defaultContextMode);
+						}
+						if (matched.routineId) {
+							executed += this.executeRoutine(matched.routineId, undefined, depth + 1, context)
+								.stepsExecuted;
+						}
+					} else {
+						if (step.defaultSteps && step.defaultSteps.length > 0) {
+							executed += this.executeSteps(
+								step.defaultSteps,
+								depth + 1,
+								context,
+								defaultContextMode,
+							);
+						}
+						if (step.defaultRoutine) {
+							executed += this.executeRoutine(step.defaultRoutine, undefined, depth + 1, context)
+								.stepsExecuted;
+						}
+					}
+					break;
+				}
 				case "wait": {
 					const ms = Math.max(10, Math.min(30_000, Math.round((step.durationSec ?? 0.5) * 1000)));
 					const timer = setTimeout(() => {
@@ -973,6 +1308,20 @@ export class RoutineSystem {
 					this.pendingWaitTimers.add(timer);
 					break;
 				}
+				case "set_timer": {
+					this.setNamedTimer(
+						step.timerId,
+						step.intervalSec,
+						step.routineId,
+						Boolean(step.repeat),
+						context,
+					);
+					break;
+				}
+				case "cancel_timer": {
+					this.cancelNamedTimer(step.timerId);
+					break;
+				}
 				case "call_subroutine": {
 					const res = this.executeRoutine(step.routineId, undefined, depth + 1, context);
 					executed += res.stepsExecuted;
@@ -984,6 +1333,7 @@ export class RoutineSystem {
 						step.scope,
 						defaultContextMode,
 						scopeId,
+						context,
 					);
 					const branchTrue = evaluateComparison(currentVal, step.operator, step.operand);
 					if (branchTrue) {
@@ -1026,6 +1376,12 @@ export class RoutineSystem {
 						timeoutSec,
 						expiresAtMs: now + timeoutSec * 1000,
 					});
+					break;
+				}
+				case "log_debug": {
+					const localMap = scopeId ? this.scopedSignals.get(scopeId) : undefined;
+					const msg = formatMessageTemplate(step.message, localMap, this.signals, context);
+					this.handlers.onDebugLog?.(step.channel ?? "debug", msg);
 					break;
 				}
 			}

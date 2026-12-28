@@ -1,0 +1,15 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_metal_panel",
+	"name": "Brushed Steel Panel",
+	"category": "surface",
+	"proceduralPreset": "metal_panel",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "tile_uniform",
+	"repeat": [
+		2,
+		2
+	]
+}

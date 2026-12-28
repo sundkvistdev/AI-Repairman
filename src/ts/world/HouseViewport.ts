@@ -1123,6 +1123,133 @@ export class HouseViewport {
 		return matches.length > 0;
 	}
 
+	public scaleTargetObject(
+		targetId: string,
+		scale: [number, number, number],
+		mode: "set" | "add" = "set",
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): boolean {
+		const matches = this.findScopedTargetObjects(targetId, context);
+		for (const obj of matches) {
+			if (mode === "add") {
+				obj.scale.x = Math.max(0.01, obj.scale.x + scale[0]);
+				obj.scale.y = Math.max(0.01, obj.scale.y + scale[1]);
+				obj.scale.z = Math.max(0.01, obj.scale.z + scale[2]);
+			} else {
+				obj.scale.set(
+					Math.max(0.01, scale[0]),
+					Math.max(0.01, scale[1]),
+					Math.max(0.01, scale[2]),
+				);
+			}
+		}
+		return matches.length > 0;
+	}
+
+	public setTargetLightState(
+		targetId: string,
+		enabled: boolean,
+		colorHex?: string,
+		intensity?: number,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): boolean {
+		const matches = this.findScopedTargetObjects(targetId, context);
+		let updated = false;
+		for (const obj of matches) {
+			obj.traverse((child) => {
+				const light = child as THREE.Light;
+				if (light.isLight) {
+					light.visible = enabled;
+					if (colorHex) light.color.set(colorHex);
+					if (intensity !== undefined && Number.isFinite(intensity)) {
+						light.intensity = intensity;
+					}
+					updated = true;
+				}
+			});
+		}
+		return updated;
+	}
+
+	public setTargetMaterialProp(
+		targetId: string,
+		property: string,
+		value: number | boolean | string,
+		context?: RoutineSystemTypes.RoutineExecutionContext,
+	): boolean {
+		const matches = this.findScopedTargetObjects(targetId, context);
+		let updated = false;
+		for (const obj of matches) {
+			obj.traverse((child) => {
+				const mesh = child as THREE.Mesh;
+				if (!mesh.isMesh || !mesh.material) return;
+				const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+				for (const mat of mats) {
+					const std = mat as THREE.MeshStandardMaterial;
+					if (property === "color" && std.color) {
+						std.color.set(String(value));
+						updated = true;
+					} else if (property === "emissive" && std.emissive) {
+						std.emissive.set(String(value));
+						updated = true;
+					} else if (property === "emissiveIntensity") {
+						const n = Number(value);
+						if (Number.isFinite(n)) {
+							std.emissiveIntensity = n;
+							updated = true;
+						}
+					} else if (property === "roughness") {
+						const n = Number(value);
+						if (Number.isFinite(n)) {
+							std.roughness = Math.max(0, Math.min(1, n));
+							updated = true;
+						}
+					} else if (property === "metalness") {
+						const n = Number(value);
+						if (Number.isFinite(n)) {
+							std.metalness = Math.max(0, Math.min(1, n));
+							updated = true;
+						}
+					} else if (property === "opacity") {
+						const n = Number(value);
+						if (Number.isFinite(n)) {
+							std.opacity = Math.max(0, Math.min(1, n));
+							std.transparent = n < 0.99;
+							std.needsUpdate = true;
+							updated = true;
+						}
+					} else if (property === "visible") {
+						std.visible = Boolean(value);
+						updated = true;
+					}
+				}
+			});
+		}
+		return updated;
+	}
+
+	public applyCameraEffect(
+		fxKind: "shake" | "flash" | "fov_pulse",
+		intensity = 0.5,
+		_durationSec = 0.4,
+	): void {
+		if (fxKind === "fov_pulse") {
+			const baseFov = 72;
+			this.camera.fov = Math.max(45, Math.min(95, baseFov + intensity * 12));
+			this.camera.updateProjectionMatrix();
+			window.setTimeout(() => {
+				if (!this.disposed) {
+					this.camera.fov = baseFov;
+					this.camera.updateProjectionMatrix();
+				}
+			}, Math.max(120, Math.round(_durationSec * 1000)));
+		} else if (fxKind === "shake") {
+			this.triggerShockFx(this.camera.position);
+		} else {
+			this.triggerExplosionFx(this.camera.position);
+		}
+	}
+
 	public setPropSubpartSignal(
 		targetId: string,
 		signal: string,

@@ -1,0 +1,115 @@
+{
+	"type": "samsoft.ghr.PartGeometry",
+	"hitboxSize": [
+		0.24,
+		0.24,
+		0.34
+	],
+	"terminalPostMode": "linear",
+	"socketZ": 0.075,
+	"bulbOffsetZ": 0.11,
+	"lightOffsetZ": 0.255,
+	"elements": [
+		{
+			"role": "base",
+			"shape": "lathe",
+			"points": [
+				[
+					0,
+					0
+				],
+				[
+					0.13,
+					0
+				],
+				[
+					0.12,
+					0.032
+				],
+				[
+					0.065,
+					0.048
+				],
+				[
+					0.04,
+					0.06
+				]
+			],
+			"segments": 24,
+			"pos": [
+				0,
+				0,
+				0.002
+			],
+			"rot": [
+				1.5708,
+				0,
+				0
+			],
+			"material": "plasticCheap"
+		},
+		{
+			"role": "base",
+			"shape": "cylinder",
+			"radiusTop": 0.036,
+			"radiusBottom": 0.042,
+			"height": 0.065,
+			"segments": 18,
+			"pos": [
+				0,
+				0,
+				0.075
+			],
+			"rot": [
+				1.5708,
+				0,
+				0
+			],
+			"material": "plasticCheap"
+		},
+		{
+			"role": "cover",
+			"shape": "cylinder",
+			"radiusTop": 0.056,
+			"radiusBottom": 0.046,
+			"height": 0.025,
+			"segments": 18,
+			"pos": [
+				0,
+				0,
+				0.05
+			],
+			"rot": [
+				1.5708,
+				0,
+				0
+			],
+			"material": "plasticCheap"
+		}
+	],
+	"subparts": [
+		{
+			"id": "main_emitter",
+			"type": "subpart",
+			"template": "light_source",
+			"pos": [
+				0,
+				0,
+				0.255
+			],
+			"signalBindingIn": "voltage",
+			"templateArgs": {
+				"lightType": "point",
+				"useInstalledBulb": true,
+				"ratedVoltage": 230,
+				"dimThresholdV": 110,
+				"intensity": 14.5,
+				"distance": 14,
+				"decay": 2,
+				"castShadow": true,
+				"flareEnabled": true,
+				"flareSize": 0.44
+			}
+		}
+	]
+}

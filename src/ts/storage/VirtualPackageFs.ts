@@ -36,6 +36,8 @@ function inferMimeType(path: string): string {
 	if (lower.endsWith(".ogg")) return "audio/ogg";
 	if (lower.endsWith(".mp3")) return "audio/mpeg";
 	if (lower.endsWith(".obj")) return "model/obj";
+	if (lower.endsWith(".rout")) return "text/x-samsoft-routine";
+	if (lower.endsWith(".rb") || lower.endsWith(".ghbc")) return "application/x-samsoft-routine-binary";
 	return "application/octet-stream";
 }
 
@@ -46,6 +48,7 @@ function isTextFilePath(path: string): boolean {
 		lower.endsWith(".obj") ||
 		lower.endsWith(".mtl") ||
 		lower.endsWith(".txt") ||
+		lower.endsWith(".rout") ||
 		lower.endsWith(".ghr")
 	);
 }
@@ -53,7 +56,7 @@ function isTextFilePath(path: string): boolean {
 export const VirtualPackageFs = {
 	createEmpty(): VirtualPackageFsTypes.SerializedVirtualPackageStore {
 		return {
-			format: "ghr_vfs_v1",
+			format: "samsoft.ghr.vfs.v2",
 			centralDirectory: {},
 			virtualFiles: {},
 		};

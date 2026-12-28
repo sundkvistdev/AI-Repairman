@@ -1,0 +1,16 @@
+{
+	"type": "samsoft.ghr.Texture",
+	"id": "tex_circuit_pcb",
+	"name": "Circuit Board PCB",
+	"category": "surface",
+	"channelKind": "albedo",
+	"proceduralPreset": "circuit_pcb",
+	"mimeType": "image/png",
+	"width": 256,
+	"height": 256,
+	"wrapMode": "stretch",
+	"repeat": [
+		1,
+		1
+	]
+}

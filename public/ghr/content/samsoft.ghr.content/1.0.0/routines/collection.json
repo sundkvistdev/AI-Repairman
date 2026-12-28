@@ -1,0 +1,20 @@
+{
+	"type": "samsoft.ghr.RoutineCollection",
+	"id": "routines",
+	"sourceFilePaths": [
+		"interact_front_door.rout",
+		"interact_garden_bench.rout",
+		"interact_mailbox.rout",
+		"interact_pine_tree.rout",
+		"interact_street_light.rout",
+		"interact_utility_meter.rout",
+		"on_breaker_toggle.rout",
+		"on_short_circuit.rout",
+		"on_task_completed.rout",
+		"sample_door_toggle.rout"
+	],
+	"compiledFilePaths": [
+		"on_shift_start.rb",
+		"safety_notice.rb"
+	]
+}

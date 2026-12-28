@@ -68,7 +68,7 @@ test("RuntimeZipPackage round-trips manifest addon/replace packages with CRC32 v
 	assert.equal(Object.keys(reimported.bundle.assets?.textures ?? {}).length, 2);
 });
 
-test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc binary + bytecodeB64", () => {
+test("RuntimeZipPackage compiles routines flagged compileForExport to exclusive .rb binary vs .rout source", () => {
 	const bundle = {
 		version: 1 as const,
 		parts: {},
@@ -81,6 +81,7 @@ test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc bina
 				name: "Compiled Visual",
 				contextMode: "part_local" as const,
 				compileForExport: true,
+				storageMode: "bytecode" as const,
 				steps: [
 					{ type: "set_signal" as const, signal: "@self.door.handle.lamp", value: true },
 				],
@@ -90,6 +91,7 @@ test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc bina
 				name: "Source Only Visual",
 				contextMode: "global" as const,
 				compileForExport: false,
+				storageMode: "source" as const,
 				steps: [
 					{ type: "set_signal" as const, signal: "plain_flag", value: true },
 				],
@@ -98,12 +100,29 @@ test("RuntimeZipPackage compiles routines flagged compileForExport to .ghbc bina
 	};
 	const zipBytes = RuntimeZipPackage.exportManifestPackageZip(bundle, {}, { packageType: "addon" });
 	const raw = unzipSync(zipBytes);
-	assert.ok(raw["routines/compiled_visual.ghbc"], "Expected .ghbc binary for compileForExport routine");
-	assert.equal(raw["routines/uncompiled_visual.ghbc"], undefined);
+	assert.ok(raw["routines/compiled_visual.rb"], "Expected .rb binary for bytecode routine");
+	assert.equal(raw["routines/compiled_visual.rout"], undefined, "Bytecode routine must not also emit .rout");
+	assert.equal(raw["routines/compiled_visual.ghbc"], undefined, "Deprecated .ghbc must not be emitted");
+	assert.ok(raw["routines/uncompiled_visual.rout"], "Expected .rout source for source routine");
+	assert.equal(raw["routines/uncompiled_visual.rb"], undefined, "Source routine must not also emit .rb");
+	assert.ok(raw["routines/collection.json"], "Expected samsoft.ghr.RoutineCollection");
+
+	const col = JSON.parse(new TextDecoder().decode(raw["routines/collection.json"])) as {
+		type: string;
+		sourceFilePaths: string[];
+		compiledFilePaths: string[];
+	};
+	assert.equal(col.type, "samsoft.ghr.RoutineCollection");
+	assert.deepEqual(col.sourceFilePaths, ["uncompiled_visual.rout"]);
+	assert.deepEqual(col.compiledFilePaths, ["compiled_visual.rb"]);
 
 	const reimported = RuntimeZipPackage.importManifestPackageFromZip(zipBytes);
 	assert.equal(reimported.ok, true);
+	assert.equal(reimported.bundle.routines?.compiled_visual?.storageMode, "bytecode");
 	assert.ok(reimported.bundle.routines?.compiled_visual?.bytecodeB64);
+	assert.equal(reimported.bundle.routines?.compiled_visual?.sourceCode, undefined);
+	assert.equal(reimported.bundle.routines?.uncompiled_visual?.storageMode, "source");
+	assert.ok(reimported.bundle.routines?.uncompiled_visual?.sourceCode);
 	assert.equal(reimported.bundle.routines?.uncompiled_visual?.bytecodeB64, undefined);
 });
 

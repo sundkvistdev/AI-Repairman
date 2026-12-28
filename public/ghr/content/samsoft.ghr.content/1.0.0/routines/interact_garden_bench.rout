@@ -1,0 +1,11 @@
+#meta id "interact_garden_bench"
+#meta name "Porch Bench Work Log"
+#meta description "Reads progress and budget status when inspecting the front porch bench."
+
+#routine interact_garden_bench
+read_solver "tasks_completed" ""
+save_value completed_tasks
+read_solver "player_cash" ""
+save_value cash_balance
+hint "Field Log: {{completed_tasks}} task(s) verified · Petty cash: ${{cash_balance}}." 4
+return_value

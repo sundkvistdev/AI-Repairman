@@ -14,10 +14,38 @@ export namespace ContentManifestTypes {
 		| "Routines"
 		| "Other";
 
+	export type BuiltinSchemaType =
+		| "samsoft.ghr.GameConfiguration"
+		| "samsoft.ghr.Game"
+		| "samsoft.ghr.GameContent"
+		| "samsoft.ghr.VersionedContent"
+		| "samsoft.ghr.Content"
+		| "samsoft.ghr.ChecksumCollection"
+		| "samsoft.ghr.Texture"
+		| "samsoft.ghr.TextureCollection"
+		| "samsoft.ghr.Material"
+		| "samsoft.ghr.MaterialCollection"
+		| "samsoft.ghr.Mesh"
+		| "samsoft.ghr.MeshCollection"
+		| "samsoft.ghr.Sound"
+		| "samsoft.ghr.AudioCollection"
+		| "samsoft.ghr.Part"
+		| "samsoft.ghr.PartGeometry"
+		| "samsoft.ghr.PartCollection"
+		| "samsoft.ghr.Map"
+		| "samsoft.ghr.MapGeometry"
+		| "samsoft.ghr.MapCollection"
+		| "samsoft.ghr.Mission"
+		| "samsoft.ghr.MissionCollection"
+		| "samsoft.ghr.Routine"
+		| "samsoft.ghr.RoutineCollection";
+
 	export interface GameConfigurationJson {
-		type: "ghr.GameConfiguration";
-		gameDirectory: string;
-		gameManifest: string;
+		type: "samsoft.ghr.GameConfiguration" | "ghr.GameConfiguration";
+		gameDirectoryPath: string;
+		gameManifestFilePath: string;
+		gameDirectory?: string;
+		gameManifest?: string;
 	}
 
 	export interface GameManifestJson {
@@ -26,18 +54,24 @@ export namespace ContentManifestTypes {
 		name: string;
 		description: string;
 		author: string;
-		contentDirectory: string;
-		contentManifest: string;
+		contentDirectoryPath: string;
+		contentManifestFilePath: string;
+		contentDirectory?: string;
+		contentManifest?: string;
 	}
 
 	export interface GameContentManifestJson {
-		type: "ghr.GameContent";
-		contentDirectories: string[];
-		contentDirectoryVersionedContentFile: string;
+		type: "samsoft.ghr.GameContent" | "ghr.GameContent";
+		contentDirectoryPaths: string[];
+		versionedContentFilePath: string;
+		contentDirectories?: string[];
+		contentDirectoryVersionedContentFile?: string;
 	}
 
 	export interface VersionedContentManifestJson {
 		type: "samsoft.ghr.VersionedContent" | "ghr.VersionedContent";
+		contentVersionDirectoryPaths: string[];
+		contentManifestFilePath: string;
 		contentVersionDirectories?: string[];
 		contentDirectories?: string[];
 		contentDirectoryManifest?: string;
@@ -51,7 +85,19 @@ export namespace ContentManifestTypes {
 		author?: string;
 		version: string;
 		kind?: PackageKind;
-		contentFiles: string[];
+		checksumsFilePath?: string;
+		textureCollectionFilePaths?: string[];
+		materialCollectionFilePaths?: string[];
+		meshCollectionFilePaths?: string[];
+		audioCollectionFilePaths?: string[];
+		partCollectionFilePaths?: string[];
+		mapCollectionFilePaths?: string[];
+		missionCollectionFilePaths?: string[];
+		routineCollectionFilePaths?: string[];
+		baseGameOverridesFilePath?: string;
+		contentFilePaths?: string[];
+		// Legacy alias support for backward-compatible community mod loading
+		contentFiles?: string[];
 		textureList?: string;
 		materialList?: string;
 		meshList?: string;
@@ -66,6 +112,54 @@ export namespace ContentManifestTypes {
 	export interface ChecksumCollectionJson {
 		type: "samsoft.ghr.ChecksumCollection";
 		checksums: Record<string, string>;
+	}
+
+	export interface BaseCollectionJson {
+		type: BuiltinSchemaType;
+		id: string;
+	}
+
+	export interface TextureCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.TextureCollection";
+		textureFilePaths: string[];
+	}
+
+	export interface MaterialCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.MaterialCollection";
+		materialFilePaths: string[];
+	}
+
+	export interface MeshCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.MeshCollection";
+		meshFilePaths: string[];
+	}
+
+	export interface AudioCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.AudioCollection";
+		soundFilePaths: string[];
+	}
+
+	export interface PartCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.PartCollection";
+		partFilePaths: string[];
+	}
+
+	export interface MapCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.MapCollection";
+		defaultMapId?: string;
+		mapFilePaths: string[];
+	}
+
+	export interface MissionCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.MissionCollection";
+		defaultMissionId?: string;
+		missionFilePaths: string[];
+	}
+
+	export interface RoutineCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.RoutineCollection";
+		sourceFilePaths?: string[];
+		compiledFilePaths?: string[];
 	}
 
 	export interface ParsedSemver {

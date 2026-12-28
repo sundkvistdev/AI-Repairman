@@ -1,0 +1,22 @@
+{
+	"type": "samsoft.ghr.Material",
+	"id": "mat_cable_cloth",
+	"name": "Cable Sheath — Braided Cloth",
+	"color": "#7a6e56",
+	"roughness": 0.84,
+	"metalness": 0.04,
+	"albedoTextureId": "tex_cable_sheath",
+	"wrapMode": "tile_uniform",
+	"tileScale": [
+		8,
+		1
+	],
+	"uvOffset": [
+		0,
+		0
+	],
+	"uvRotationDeg": 0,
+	"alphaTest": 0,
+	"transparent": false,
+	"doubleSided": false
+}

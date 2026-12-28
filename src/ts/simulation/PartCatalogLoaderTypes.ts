@@ -220,7 +220,9 @@ export namespace PartCatalogLoaderTypes {
 		warmupSeconds?: number;
 		maxOvervoltageRatio?: number;
 		interactable?: PartInteractableConfig;
-		geometryFile: string;
+		geometryFilePath?: string;
+		/** @deprecated Use geometryFilePath */
+		geometryFile?: string;
 		isCustom?: boolean;
 	}
 

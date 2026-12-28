@@ -1,8 +1,8 @@
+import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { DeveloperContentStore } from "../simulation/DeveloperContentStore";
 import { HouseLoader } from "../simulation/HouseLoader";
 import { HouseLoaderTypes } from "../simulation/HouseLoaderTypes";
-import { JsonAssetDiscovery } from "../simulation/JsonAssetDiscovery";
 import { PartCatalogLoader } from "../simulation/PartCatalogLoader";
 import { PartCatalogLoaderTypes } from "../simulation/PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
@@ -23,6 +23,14 @@ const SOLVER_METRIC_OPTIONS: EditorCatalogOptionsTypes.AutocompleteOption[] = [
 	{ value: "player_cash", label: "Player Cash ($)", group: "Player", detail: "number" },
 	{ value: "tasks_completed", label: "Tasks Completed", group: "Mission", detail: "number" },
 	{ value: "time_of_day", label: "Time Of Day", group: "World", detail: "day | night" },
+	{ value: "player_pos_x", label: "Player Position X", group: "Player", detail: "number (m)" },
+	{ value: "player_pos_y", label: "Player Position Y", group: "Player", detail: "number (m)" },
+	{ value: "player_pos_z", label: "Player Position Z", group: "Player", detail: "number (m)" },
+	{ value: "distance_to_self", label: "Distance to @self / Target", group: "World", detail: "number (m)" },
+	{ value: "grandma_passed", label: "Grandma Inspection Passed", group: "Mission", detail: "boolean" },
+	{ value: "grandma_active", label: "Grandma Inspection Active", group: "Mission", detail: "boolean" },
+	{ value: "elapsed_sec", label: "Elapsed Shift Time (s)", group: "Mission", detail: "number (s)" },
+	{ value: "signal_exists", label: "Signal Exists", group: "Signal", detail: "boolean" },
 ];
 
 const FX_OPTIONS: EditorCatalogOptionsTypes.AutocompleteOption[] = [
@@ -239,13 +247,8 @@ export const EditorCatalogOptions = {
 			seenIds.add(r.id);
 			pushRoutineAndSubs(r);
 		}
-		const manifest = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineListFile>(
-			"subroutines/subroutinelist.json",
-		);
-		for (const file of manifest?.subroutines ?? []) {
-			const def = JsonAssetDiscovery.readJson<RoutineSystemTypes.SubroutineDefinition>(
-				`subroutines/${file}`,
-			);
+		const snapshot = ContentRepositoryLoader.getStoreSnapshot();
+		for (const def of Object.values(snapshot.routines)) {
 			if (def?.id && !seenIds.has(def.id)) {
 				pushRoutineAndSubs(def);
 			}
