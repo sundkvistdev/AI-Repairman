@@ -17,7 +17,7 @@ export interface WireColorConventionPreset {
 const CONVENTIONS: Record<ElectricalCatalogTypes.WireColorConventionId, WireColorConventionPreset> = {
 	eu_iec: {
 		id: "eu_iec",
-		name: "IEC Harmonized (Brown · Black · Gray · Blue · Green-Yellow)",
+		name: "IEC Harmonized (Brown, Black, Gray, Blue, Green-Yellow)",
 		summary: "BROWN / BLACK / GRAY / BLUE / GREEN-YELLOW",
 		slots: {
 			L1: { role: "L1", label: "Brown", primaryHex: "#8c4a1e" },
@@ -29,7 +29,7 @@ const CONVENTIONS: Record<ElectricalCatalogTypes.WireColorConventionId, WireColo
 	},
 	us_industrial: {
 		id: "us_industrial",
-		name: "Classic 3-Phase (Black · Brown · White · Light Blue · Green/Green-Yellow)",
+		name: "Classic 3-Phase (Black, Brown, White, Light Blue, Green/Green-Yellow)",
 		summary: "BLACK / BROWN / WHITE / LIGHTBLUE / GREEN-YELLOW",
 		slots: {
 			L1: { role: "L1", label: "Black", primaryHex: "#1f2329" },
@@ -41,7 +41,7 @@ const CONVENTIONS: Record<ElectricalCatalogTypes.WireColorConventionId, WireColo
 	},
 	alt_purple: {
 		id: "alt_purple",
-		name: "Three-Phase Boy/Alt (Yellow · Green · Purple · Gray · Black)",
+		name: "Three-Phase Boy/Alt (Yellow, Green, Purple, Gray, Black)",
 		summary: "YELLOW / GREEN / PURPLE / GRAY / BLACK",
 		slots: {
 			L1: { role: "L1", label: "Yellow", primaryHex: "#eab308" },
@@ -53,7 +53,7 @@ const CONVENTIONS: Record<ElectricalCatalogTypes.WireColorConventionId, WireColo
 	},
 	dark_orange: {
 		id: "dark_orange",
-		name: "Industrial Control (Black · Orange · Purple · Gray · Red)",
+		name: "Industrial Control (Black, Orange, Purple, Gray, Red)",
 		summary: "BLACK / ORANGE / PURPLE / GRAY / RED",
 		slots: {
 			L1: { role: "L1", label: "Black", primaryHex: "#1f2329" },
@@ -88,7 +88,7 @@ export const WireColorConventions = {
 				return val;
 			}
 		} catch {
-			// ignore storage failure
+			console.info("No previous Wire color convention stored");
 		}
 		return "eu_iec";
 	},
@@ -100,7 +100,7 @@ export const WireColorConventions = {
 		try {
 			window.localStorage.setItem(STORAGE_KEY, id);
 		} catch {
-			// ignore storage failure
+			console.warn("Could not save Wire color convention");
 		}
 	},
 

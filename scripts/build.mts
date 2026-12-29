@@ -4,7 +4,6 @@ import { ContentManifestTypes } from "../src/ghr/content/ContentManifestTypes";
 import { ContentPackageSystem } from "../src/ghr/content/ContentPackageSystem";
 import { PackageIdResolver } from "../src/ghr/content/PackageIdResolver";
 import { AssetLibrary } from "../src/ts/assets/AssetLibrary";
-import { AssetLibraryTypes } from "../src/ts/assets/AssetLibraryTypes";
 import { ObjCodec } from "../src/ts/modeling/ObjCodec";
 import { RoutineBytecode } from "../src/ts/simulation/RoutineBytecode";
 import { RoutineSourceCodec } from "../src/ts/simulation/RoutineSourceCodec";

@@ -31,9 +31,8 @@
 					"children": [
 						{
 							"type": "samsoft.ghr.UIButton",
-							"id": "menuAppleBtn",
+							"id": "menuRepairmanBtn",
 							"label": "Repairman",
-							"icon": "apple",
 							"variant": "menuBarItem",
 							"activeSignal": "title_menu_open",
 							"activeValue": "app",
@@ -142,8 +141,8 @@
 					"type": "samsoft.ghr.UIContainer",
 					"id": "titleFinderWindow",
 					"chrome": "aquaWindow",
-					"windowTitle": "Repairman — Electrical Diagnostics & Contracting",
-					"showTrafficLights": true,
+					"windowTitle": "Repairman",
+					"showTrafficLights": false,
 					"size": ["760px", "auto"],
 					"layoutMode": "flow",
 					"flowDirection": "down",
@@ -156,8 +155,8 @@
 							"flowDirection": "right",
 							"alignItems": "center",
 							"justifyContent": "between",
-							"padding": "6px 10px",
-							"gap": "8px",
+							"padding": "0.35rem 0.4rem",
+							"gap": "0.4rem",
 							"children": [
 								{
 									"type": "samsoft.ghr.UIContainer",
@@ -169,7 +168,7 @@
 										{
 											"type": "samsoft.ghr.UIButton",
 											"testId": "title-saves-btn",
-											"label": "Save Slots",
+											"label": "Saved games",
 											"icon": "save",
 											"variant": "silver",
 											"clickSubroutine": "titleScreenRoutine.openSavesClick"
@@ -185,7 +184,7 @@
 										{
 											"type": "samsoft.ghr.UIButton",
 											"testId": "title-dev-btn",
-											"label": "Developer Studio",
+											"label": "Developer studio",
 											"icon": "wrench",
 											"shortcut": "F10",
 											"variant": "silver",
@@ -196,7 +195,7 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "caption",
-									"text": "240V AC Home Simulation"
+									"text": ""
 								}
 							]
 						},
@@ -220,7 +219,7 @@
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "sectionHeader",
-											"text": "MISSIONS & JOBS"
+											"text": "Missions"
 										},
 										{
 											"type": "samsoft.ghr.UIList",
@@ -230,7 +229,7 @@
 											"itemsSignal": "missions_json",
 											"selectedValueSignal": "selected_mission_id",
 											"selectSubroutine": "titleScreenRoutine.selectMission",
-											"emptyText": "Loading missions...",
+											"emptyText": "No missions available",
 											"iconFallback": "folder"
 										},
 										{
@@ -239,7 +238,7 @@
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "sectionHeader",
-											"text": "WIRING STANDARD"
+											"text": "Wiring colors"
 										},
 										{
 											"type": "samsoft.ghr.UIText",
@@ -257,8 +256,8 @@
 									"layoutMode": "flow",
 									"flowDirection": "down",
 									"justifyContent": "between",
-									"padding": "18px 20px",
-									"gap": "14px",
+									"padding": "1rem 1rem",
+									"gap": "0.8rem",
 									"children": [
 										{
 											"type": "samsoft.ghr.UIContainer",
@@ -282,8 +281,8 @@
 														},
 														{
 															"type": "samsoft.ghr.UIText",
-															"variant": "badge",
-															"text": "Cash {{selected_mission_cash:currency}}"
+															"variant": "caption",
+															"text": "Budget: {{selected_mission_cash:currency}}"
 														}
 													]
 												},
@@ -298,23 +297,23 @@
 													"chrome": "aquaInset",
 													"layoutMode": "flow",
 													"flowDirection": "down",
-													"padding": "10px 12px",
-													"gap": "6px",
+													"padding": "0.5rem 0.75rem",
+													"gap": "0.25rem",
 													"children": [
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "sectionHeader",
-															"text": "WORK ORDER BRIEF"
+															"text": "Details"
 														},
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "caption",
-															"text": "• Map: {{selected_mission_house}} · Tasks: {{selected_mission_task_count}}"
+															"text": "Map: {{selected_mission_house}}"
 														},
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "caption",
-															"text": "• Controls: WASD Move · E / Click Interact · LMB Wire · C / 1-5 Tools · B Shop"
+															"text": "Tasks: {{selected_mission_task_count}}"
 														}
 													]
 												}
@@ -331,7 +330,7 @@
 												{
 													"type": "samsoft.ghr.UIText",
 													"variant": "caption",
-													"text": "Ready for 240V AC diagnostic shift."
+													"text": ""
 												},
 												{
 													"type": "samsoft.ghr.UIButton",
@@ -363,12 +362,12 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "status",
-									"text": "{{missions_count}} work orders available"
+									"text": "{{missions_count}} missions available"
 								},
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "status",
-									"text": "Samsoft GHR Engine 2.0.0"
+									"text": "Samsoft Repairman Engine"
 								}
 							]
 						}

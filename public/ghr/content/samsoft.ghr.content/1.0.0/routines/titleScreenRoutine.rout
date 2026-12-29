@@ -1,6 +1,6 @@
 #meta id "titleScreenRoutine"
 #meta name "Title Screen Controller"
-#meta description "Handles Title Screen Aqua Finder menu actions, mission selection, and shift launch."
+#meta description "Controls the title screen."
 
 #routine titleScreenRoutine
 return_value
