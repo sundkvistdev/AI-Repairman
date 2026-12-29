@@ -4,7 +4,7 @@ export const PackageIdResolver = {
 	stripExtension(filePath: string): string {
 		const base = (filePath.split("/").pop() ?? filePath).trim();
 		return base
-			.replace(/\.(texture|material|mesh|sound|part|map|house|mission|routine)\.json$/i, "")
+			.replace(/\.(texture|material|mesh|sound|part|map|house|mission|routine|ui)\.json$/i, "")
 			.replace(/\.(rout|rb|ghbc|obj|png|jpg|jpeg|webp|wav|ogg|mp3)$/i, "")
 			.replace(/\.[^.]+$/i, "");
 	},

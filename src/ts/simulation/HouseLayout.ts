@@ -27,7 +27,18 @@ export namespace HouseLayoutTypes {
 	export type GrandmaWaypoint = HouseLoaderTypes.GrandmaWaypointDef;
 }
 
-let ACTIVE_HOUSE = HouseLoader.loadHouse();
+let ACTIVE_HOUSE: HouseLoaderTypes.LoadedHouseBundle | null = null;
+
+function getActiveHouseState(): HouseLoaderTypes.LoadedHouseBundle {
+	if (!ACTIVE_HOUSE) {
+		ACTIVE_HOUSE = HouseLoader.loadHouse();
+		HouseLayout.ACTIVE_HOUSE = ACTIVE_HOUSE;
+		HouseLayout.FLOOR_HEIGHT = ACTIVE_HOUSE.meta.floorHeight;
+		HouseLayout.PLAYER_EYE_HEIGHT = ACTIVE_HOUSE.meta.playerEyeHeight;
+		HouseLayout.PLAYER_RADIUS = ACTIVE_HOUSE.meta.playerRadius;
+	}
+	return ACTIVE_HOUSE;
+}
 
 function resolveColliderPush2D(
 	px: number,
@@ -121,17 +132,17 @@ function buildElementComponentCollider(
 }
 
 export const HouseLayout = {
-	ACTIVE_HOUSE,
-	FLOOR_HEIGHT: ACTIVE_HOUSE.meta.floorHeight,
-	PLAYER_EYE_HEIGHT: ACTIVE_HOUSE.meta.playerEyeHeight,
-	PLAYER_RADIUS: ACTIVE_HOUSE.meta.playerRadius,
+	ACTIVE_HOUSE: null as unknown as HouseLoaderTypes.LoadedHouseBundle,
+	FLOOR_HEIGHT: 2.8,
+	PLAYER_EYE_HEIGHT: 1.62,
+	PLAYER_RADIUS: 0.34,
 
 	getHouseBundle(): HouseLoaderTypes.LoadedHouseBundle {
-		return ACTIVE_HOUSE;
+		return getActiveHouseState();
 	},
 
 	getActiveHouseId(): string {
-		return ACTIVE_HOUSE.meta.id;
+		return getActiveHouseState().meta.id;
 	},
 
 	setActiveHouse(
@@ -149,7 +160,7 @@ export const HouseLayout = {
 	},
 
 	getRoomAt(pos: ElectricalCatalogTypes.Vec3): ElectricalCatalogTypes.RoomId {
-		for (const room of ACTIVE_HOUSE.meta.rooms) {
+		for (const room of getActiveHouseState().meta.rooms) {
 			const rotY = RotationDegreesUtils.resolveEulerRadians(room.rotDeg, undefined, room.rotY)[1];
 			if (Math.abs(rotY) < 1e-4) {
 				if (
@@ -187,7 +198,8 @@ export const HouseLayout = {
 	},
 
 	getFloorElevationAt(x: number, z: number, currentY: number): number {
-		for (const ramp of ACTIVE_HOUSE.meta.stairRamps) {
+		const activeHouse = getActiveHouseState();
+		for (const ramp of activeHouse.meta.stairRamps) {
 			if (
 				x >= ramp.minX &&
 				x <= ramp.maxX &&
@@ -201,7 +213,7 @@ export const HouseLayout = {
 			}
 		}
 
-		for (const zone of ACTIVE_HOUSE.meta.upperFloorZones) {
+		for (const zone of activeHouse.meta.upperFloorZones) {
 			if (
 				currentY >= (zone.minCurrentY ?? 1.8) &&
 				x >= zone.minX &&
@@ -213,7 +225,7 @@ export const HouseLayout = {
 			}
 		}
 
-		for (const zone of ACTIVE_HOUSE.meta.basementFloorZones) {
+		for (const zone of activeHouse.meta.basementFloorZones) {
 			if (
 				currentY <= (zone.maxCurrentY ?? -1.3) &&
 				x >= zone.minX &&
@@ -226,7 +238,7 @@ export const HouseLayout = {
 		}
 
 		const terrainH = TerrainCore.getHighestTerrainHeightAtWorld(
-			ACTIVE_HOUSE.geometry.terrains,
+			activeHouse.geometry.terrains,
 			x,
 			z,
 		);
@@ -242,16 +254,17 @@ export const HouseLayout = {
 	},
 
 	getWallColliders(includeFrontDoor = true): HouseLayoutTypes.BoxCollider[] {
-		const baseColliders = ACTIVE_HOUSE.geometry.colliders.filter(
+		const activeHouse = getActiveHouseState();
+		const baseColliders = activeHouse.geometry.colliders.filter(
 			(c) => c.enabled !== false && (includeFrontDoor || !c.isFrontDoorCollider),
 		);
 		const coveredSourceIds = new Set<string>();
-		for (const c of ACTIVE_HOUSE.geometry.colliders) {
+		for (const c of activeHouse.geometry.colliders) {
 			if (c.sourceElementId) coveredSourceIds.add(c.sourceElementId);
 		}
 
 		const extra: HouseLayoutTypes.BoxCollider[] = [];
-		const geo = ACTIVE_HOUSE.geometry;
+		const geo = activeHouse.geometry;
 		const collectFromList = (list: HouseLoaderTypes.HouseBoxElement[], prefix: string) => {
 			list.forEach((item, idx) => {
 				const sid = item.id ?? `${prefix}_${idx}`;
@@ -265,7 +278,7 @@ export const HouseLayout = {
 		collectFromList(geo.upperRailing, "rail");
 		collectFromList(geo.furnishings, "furn");
 
-		const hasStandaloneFrontDoor = ACTIVE_HOUSE.geometry.colliders.some((c) => c.isFrontDoorCollider);
+		const hasStandaloneFrontDoor = activeHouse.geometry.colliders.some((c) => c.isFrontDoorCollider);
 		const fd = geo.frontDoor;
 		if (
 			includeFrontDoor &&
@@ -526,10 +539,10 @@ export const HouseLayout = {
 	},
 
 	getRecommendedMountSlots(): HouseLayoutTypes.RecommendedMountSlot[] {
-		return ACTIVE_HOUSE.meta.recommendedSlots;
+		return getActiveHouseState().meta.recommendedSlots;
 	},
 
 	getGrandmaTourWaypoints(): HouseLayoutTypes.GrandmaWaypoint[] {
-		return ACTIVE_HOUSE.meta.grandmaWaypoints;
+		return getActiveHouseState().meta.grandmaWaypoints;
 	},
 };

@@ -121,6 +121,9 @@ function getInstructionByteLength(op: Opcode): number {
 		case Op.COMPLETE_TASK:
 		case Op.STR_OP:
 		case Op.LOG_DEBUG:
+		case Op.OPEN_UI:
+		case Op.CLOSE_UI:
+		case Op.SET_TIME_OF_DAY:
 			return 3; // u8 + u16
 		case Op.SET_BREAKER:
 			return 2; // u8 + u8
@@ -144,6 +147,7 @@ function getInstructionByteLength(op: Opcode): number {
 		case Op.SCALE_OBJ:
 			return 10; // u8 + 4*u16 + u8
 		case Op.SET_COMP_PROP:
+		case Op.SET_UI_PROP:
 			return 9; // u8 + 4*u16
 		default:
 			return 1; // zero-operand stack instructions
@@ -914,6 +918,38 @@ export class RoutineBytecode {
 					emit(st.line, Op.COMPLETE_TASK, [internConst(taskId)]);
 					break;
 				}
+				case "open_ui": {
+					const screen = String(parseLiteralToken(args[0] ?? '"none"').value);
+					emit(st.line, Op.OPEN_UI, [internConst(screen)]);
+					break;
+				}
+				case "set_ui_prop": {
+					const uiId = String(parseLiteralToken(args[0] ?? '""').value);
+					const elementId = String(parseLiteralToken(args[1] ?? '""').value);
+					const prop = String(parseLiteralToken(args[2] ?? '"text"').value);
+					const val = parseLiteralToken(args[3] ?? '""').value;
+					emit(st.line, Op.SET_UI_PROP, [
+						internConst(uiId),
+						internConst(elementId),
+						internConst(prop),
+						internConst(val),
+					]);
+					break;
+				}
+				case "close_ui": {
+					const uiId = String(parseLiteralToken(args[0] ?? '""').value);
+					emit(st.line, Op.CLOSE_UI, [internConst(uiId)]);
+					break;
+				}
+				case "set_time_of_day": {
+					const mode = String(parseLiteralToken(args[0] ?? '"toggle"').value);
+					emit(st.line, Op.SET_TIME_OF_DAY, [internConst(mode)]);
+					break;
+				}
+				case "start_grandma_inspection": {
+					emit(st.line, Op.START_GRANDMA);
+					break;
+				}
 				default:
 					errors.push({
 						line: st.line,
@@ -1286,6 +1322,26 @@ export class RoutineBytecode {
 				}
 				case Op.COMPLETE_TASK:
 					lines.push(`  ${addrStr}: COMPLETE_TASK  ${fmtConst(readU16())}`);
+					break;
+				case Op.OPEN_UI:
+					lines.push(`  ${addrStr}: OPEN_UI        ${fmtConst(readU16())}`);
+					break;
+				case Op.SET_UI_PROP: {
+					const u = fmtConst(readU16());
+					const e = fmtConst(readU16());
+					const p = fmtConst(readU16());
+					const v = fmtConst(readU16());
+					lines.push(`  ${addrStr}: SET_UI_PROP    ${u}.${e}.${p} = ${v}`);
+					break;
+				}
+				case Op.CLOSE_UI:
+					lines.push(`  ${addrStr}: CLOSE_UI       ${fmtConst(readU16())}`);
+					break;
+				case Op.SET_TIME_OF_DAY:
+					lines.push(`  ${addrStr}: SET_TIME       ${fmtConst(readU16())}`);
+					break;
+				case Op.START_GRANDMA:
+					lines.push(`  ${addrStr}: START_GRANDMA`);
 					break;
 				default:
 					lines.push(`  ${addrStr}: UNKNOWN(0x${(op as number).toString(16)})`);
@@ -1738,6 +1794,34 @@ export class RoutineBytecode {
 						host.completeTask?.(taskId);
 						break;
 					}
+					case Op.OPEN_UI: {
+						const screen = String(readConst(readU16()));
+						host.openUi?.(screen);
+						break;
+					}
+					case Op.SET_UI_PROP: {
+						const uiId = String(readConst(readU16()));
+						const elementId = String(readConst(readU16()));
+						const prop = String(readConst(readU16()));
+						const val = readConst(readU16());
+						host.setUiProp?.(uiId, elementId, prop, val);
+						break;
+					}
+					case Op.CLOSE_UI: {
+						const uiId = String(readConst(readU16()));
+						host.closeUi?.(uiId);
+						break;
+					}
+					case Op.SET_TIME_OF_DAY: {
+						const raw = String(readConst(readU16()));
+						const mode = raw === "day" || raw === "night" ? raw : "toggle";
+						host.setTimeOfDay?.(mode);
+						break;
+					}
+					case Op.START_GRANDMA: {
+						host.startGrandmaInspection?.();
+						break;
+					}
 					default:
 						return {
 							ok: false,
@@ -1946,6 +2030,23 @@ export class RoutineBytecode {
 						break;
 					case "complete_task":
 						lines.push(`complete_task ${JSON.stringify(s.taskId)}`);
+						break;
+					case "open_ui":
+						lines.push(`open_ui ${JSON.stringify(s.screen)}`);
+						break;
+					case "set_ui_prop":
+						lines.push(
+							`set_ui_prop ${JSON.stringify(s.uiId)} ${JSON.stringify(s.elementId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+						);
+						break;
+					case "close_ui":
+						lines.push(`close_ui ${JSON.stringify(s.uiId)}`);
+						break;
+					case "set_time_of_day":
+						lines.push(`set_time_of_day ${JSON.stringify(s.mode)}`);
+						break;
+					case "start_grandma_inspection":
+						lines.push("start_grandma_inspection");
 						break;
 					case "log_debug":
 						lines.push(`log_debug ${JSON.stringify(s.message)} ${JSON.stringify(s.channel ?? "debug")}`);

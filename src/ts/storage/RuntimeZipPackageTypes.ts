@@ -19,6 +19,7 @@ export namespace RuntimeZipPackageTypes {
 		houseList?: string;
 		routineList?: string;
 		subroutineList?: string;
+		uiList?: string;
 		baseGameOverrides?: string;
 		checksums?: string;
 	}

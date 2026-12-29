@@ -66,6 +66,11 @@ export namespace RoutineBytecodeTypes {
 		CAMERA_FX = 0x51,
 		COMPLETE_TASK = 0x52,
 		LOG_DEBUG = 0x53,
+		OPEN_UI = 0x54,
+		SET_UI_PROP = 0x55,
+		CLOSE_UI = 0x56,
+		SET_TIME_OF_DAY = 0x57,
+		START_GRANDMA = 0x58,
 	}
 
 	export interface CompiledMetadata {
@@ -163,6 +168,11 @@ export namespace RoutineBytecodeTypes {
 			durationSec: number,
 		) => void;
 		completeTask?: (taskId: string) => void;
+		openUi?: (screen: string) => void;
+		setUiProp?: (uiId: string, elementId: string, property: string, value: ConstValue) => void;
+		closeUi?: (uiId: string) => void;
+		setTimeOfDay?: (mode: "day" | "night" | "toggle") => void;
+		startGrandmaInspection?: () => void;
 	}
 
 	export interface VmExecutionResult {

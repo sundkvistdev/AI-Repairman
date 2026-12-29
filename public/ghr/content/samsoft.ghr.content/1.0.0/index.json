@@ -31,6 +31,9 @@
 	"routineCollectionFilePaths": [
 		"routines/collection.json"
 	],
+	"uiCollectionFilePaths": [
+		"uis/collection.json"
+	],
 	"contentFilePaths": [
 		"checksums.json",
 		"audio/cable_tag.sound.json",
@@ -142,6 +145,7 @@
 		"parts/utility_meter_box/utility_meter_box.part.json",
 		"parts/utility_meter_box/utility_meter_box_geometry.json",
 		"routines/collection.json",
+		"routines/hudRoutine.rout",
 		"routines/interact_front_door.rout",
 		"routines/interact_garden_bench.rout",
 		"routines/interact_mailbox.rout",
@@ -154,6 +158,7 @@
 		"routines/on_task_completed.rout",
 		"routines/safety_notice.rb",
 		"routines/sample_door_toggle.rout",
+		"routines/titleScreenRoutine.rout",
 		"textures/collection.json",
 		"textures/tex_brick.texture.json",
 		"textures/tex_cable_sheath.texture.json",
@@ -172,6 +177,9 @@
 		"textures/tex_sky_gradient.texture.json",
 		"textures/tex_stone.texture.json",
 		"textures/tex_wood_bark.texture.json",
-		"textures/tex_wood_planks.texture.json"
+		"textures/tex_wood_planks.texture.json",
+		"uis/collection.json",
+		"uis/game_hud.ui.json",
+		"uis/title_screen.ui.json"
 	]
 }

@@ -87,6 +87,13 @@ export class RoutineSystem {
 		string,
 		{ timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>; repeat: boolean }
 	>();
+	private readonly signalSubscribers = new Map<
+		string,
+		Set<(value: RoutineSystemTypes.RoutineSignalValue | undefined) => void>
+	>();
+	private readonly allSignalSubscribers = new Set<
+		(signal: string, value: RoutineSystemTypes.RoutineSignalValue | undefined) => void
+	>();
 	private handlers: RoutineSystemTypes.RoutineExecutionHandlers;
 
 	constructor(handlers: RoutineSystemTypes.RoutineExecutionHandlers = {}) {
@@ -287,9 +294,50 @@ export class RoutineSystem {
 		this.routineAliases.set(qualifiedId, copy);
 	}
 
+	public subscribeSignal(
+		signal: string,
+		cb: (value: RoutineSystemTypes.RoutineSignalValue | undefined) => void,
+	): () => void {
+		let set = this.signalSubscribers.get(signal);
+		if (!set) {
+			set = new Set();
+			this.signalSubscribers.set(signal, set);
+		}
+		set.add(cb);
+		return () => {
+			set?.delete(cb);
+			if (set && set.size === 0) {
+				this.signalSubscribers.delete(signal);
+			}
+		};
+	}
+
+	public subscribeAllSignals(
+		cb: (signal: string, value: RoutineSystemTypes.RoutineSignalValue | undefined) => void,
+	): () => void {
+		this.allSignalSubscribers.add(cb);
+		return () => {
+			this.allSignalSubscribers.delete(cb);
+		};
+	}
+
 	public setSignal(signal: string, value: RoutineSystemTypes.RoutineSignalValue): void {
+		if (this.signals.has(signal) && this.signals.get(signal) === value) {
+			return;
+		}
 		this.signals.set(signal, value);
 		this.handlers.onSignalChange?.(signal, value, undefined, undefined);
+		const subs = this.signalSubscribers.get(signal);
+		if (subs) {
+			for (const cb of subs) cb(value);
+		}
+		for (const cb of this.allSignalSubscribers) cb(signal, value);
+	}
+
+	public batchSetSignals(updates: Record<string, RoutineSystemTypes.RoutineSignalValue>): void {
+		for (const [k, v] of Object.entries(updates)) {
+			this.setSignal(k, v);
+		}
 	}
 
 	public getSignal(signal: string): RoutineSystemTypes.RoutineSignalValue | undefined {
@@ -319,7 +367,11 @@ export class RoutineSystem {
 		value: RoutineSystemTypes.RoutineSignalValue,
 		context?: RoutineSystemTypes.RoutineExecutionContext,
 	): void {
-		this.getOrCreateScopeMap(scopeId).set(signal, value);
+		const map = this.getOrCreateScopeMap(scopeId);
+		if (map.has(signal) && map.get(signal) === value) {
+			return;
+		}
+		map.set(signal, value);
 		this.handlers.onSignalChange?.(signal, value, scopeId, context);
 	}
 
@@ -821,6 +873,21 @@ export class RoutineSystem {
 				completeTask: (taskId) => {
 					this.handlers.completeTask?.(taskId);
 				},
+				openUi: (screen) => {
+					this.handlers.openUi?.(screen);
+				},
+				setUiProp: (uiId, elementId, prop, val) => {
+					this.handlers.setUiProp?.(uiId, elementId, prop, val);
+				},
+				closeUi: (uiId) => {
+					this.handlers.closeUi?.(uiId);
+				},
+				setTimeOfDay: (mode) => {
+					this.handlers.setTimeOfDay?.(mode);
+				},
+				startGrandmaInspection: () => {
+					this.handlers.startGrandmaInspection?.();
+				},
 			},
 			entrySubroutineName,
 		);
@@ -1201,6 +1268,14 @@ export class RoutineSystem {
 				}
 				case "open_ui": {
 					this.handlers.openUi?.(step.screen);
+					break;
+				}
+				case "set_ui_prop": {
+					this.handlers.setUiProp?.(step.uiId, step.elementId, step.property, step.value);
+					break;
+				}
+				case "close_ui": {
+					this.handlers.closeUi?.(step.uiId);
 					break;
 				}
 				case "start_grandma_inspection": {

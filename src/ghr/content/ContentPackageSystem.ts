@@ -12,6 +12,7 @@ const LEGAL_CATEGORIES: readonly ContentManifestTypes.PackageCategory[] = [
 	"Audio",
 	"Missions",
 	"Routines",
+	"UIs",
 	"Other",
 ];
 
@@ -127,6 +128,42 @@ export const ContentPackageSystem = {
 				type: "samsoft.ghr.GameConfiguration",
 				gameDirectoryPath,
 				gameManifestFilePath,
+			},
+			errors: [],
+			warnings,
+		};
+	},
+
+	validateUiCollection(
+		raw: unknown,
+	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.UiCollectionJson> {
+		const errors: string[] = [];
+		const warnings: string[] = [];
+		const obj = raw as Record<string, unknown> | null;
+		if (!obj || typeof obj !== "object") {
+			return { ok: false, errors: ["UI collection must be a JSON object."], warnings };
+		}
+		if (obj.type !== "samsoft.ghr.UICollection") {
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.UICollection".`);
+		}
+		if (typeof obj.id !== "string" || !obj.id.trim()) {
+			errors.push("UICollection requires a package-local string id.");
+		}
+		const uiFilePaths = Array.isArray(obj.uiFilePaths)
+			? obj.uiFilePaths.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+			: [];
+		if (!Array.isArray(obj.uiFilePaths)) {
+			errors.push("uiFilePaths must be an array of relative file paths.");
+		}
+		if (errors.length > 0) {
+			return { ok: false, errors, warnings };
+		}
+		return {
+			ok: true,
+			data: {
+				type: "samsoft.ghr.UICollection",
+				id: String(obj.id).trim(),
+				uiFilePaths,
 			},
 			errors: [],
 			warnings,

@@ -1,0 +1,380 @@
+{
+	"type": "samsoft.ghr.UI",
+	"id": "titleScreen",
+	"name": "Title Screen",
+	"description": "Mac OS X Aqua desktop and Finder mission selector for Repairman.",
+	"mode": "fullScreen",
+	"layoutMode": "flow",
+	"flowDirection": "down",
+	"alignItems": "stretch",
+	"justifyContent": "start",
+	"pointerEvents": "boxNone",
+	"layerOrder": 30,
+	"visibleSignal": "game_state==title",
+	"children": [
+		{
+			"type": "samsoft.ghr.UIContainer",
+			"id": "titleMenuBar",
+			"chrome": "aquaMenuBar",
+			"layoutMode": "flow",
+			"flowDirection": "right",
+			"alignItems": "center",
+			"justifyContent": "between",
+			"padding": "0 10px",
+			"children": [
+				{
+					"type": "samsoft.ghr.UIContainer",
+					"layoutMode": "flow",
+					"flowDirection": "right",
+					"alignItems": "center",
+					"gap": "2px",
+					"children": [
+						{
+							"type": "samsoft.ghr.UIButton",
+							"id": "menuAppleBtn",
+							"label": "Repairman",
+							"icon": "apple",
+							"variant": "menuBarItem",
+							"activeSignal": "title_menu_open",
+							"activeValue": "app",
+							"clickSubroutine": "titleScreenRoutine.toggleAppMenu"
+						},
+						{
+							"type": "samsoft.ghr.UIButton",
+							"id": "menuShiftBtn",
+							"label": "Shift",
+							"variant": "menuBarItem",
+							"clickSubroutine": "titleScreenRoutine.startBtnClick"
+						},
+						{
+							"type": "samsoft.ghr.UIButton",
+							"id": "menuSavesBtn",
+							"label": "Saves",
+							"variant": "menuBarItem",
+							"clickSubroutine": "titleScreenRoutine.openSavesClick"
+						},
+						{
+							"type": "samsoft.ghr.UIButton",
+							"id": "menuPrefsBtn",
+							"label": "Preferences",
+							"variant": "menuBarItem",
+							"clickSubroutine": "titleScreenRoutine.openSettingsClick"
+						},
+						{
+							"type": "samsoft.ghr.UIButton",
+							"id": "menuStudioBtn",
+							"label": "Studio",
+							"variant": "menuBarItem",
+							"clickSubroutine": "titleScreenRoutine.openDevEditorClick"
+						}
+					]
+				},
+				{
+					"type": "samsoft.ghr.UIText",
+					"id": "titleBarStatusText",
+					"variant": "mono",
+					"text": "{{wiring_convention_label}} · Engine v2.0.0"
+				}
+			]
+		},
+		{
+			"type": "samsoft.ghr.UIContainer",
+			"id": "titleAppDropdown",
+			"chrome": "aquaMenuDropdown",
+			"visibleSignal": "title_menu_open==app",
+			"layoutMode": "flow",
+			"flowDirection": "down",
+			"styleClass": "aqua-dropdown-anchored-left",
+			"children": [
+				{
+					"type": "samsoft.ghr.UIButton",
+					"label": "About Repairman",
+					"variant": "menuItem",
+					"clickSubroutine": "titleScreenRoutine.aboutClick"
+				},
+				{
+					"type": "samsoft.ghr.UIDivider"
+				},
+				{
+					"type": "samsoft.ghr.UIButton",
+					"label": "Preferences...",
+					"shortcut": "⌘,",
+					"variant": "menuItem",
+					"clickSubroutine": "titleScreenRoutine.openSettingsClick"
+				},
+				{
+					"type": "samsoft.ghr.UIButton",
+					"label": "Load Saved Shift...",
+					"shortcut": "⌘O",
+					"variant": "menuItem",
+					"clickSubroutine": "titleScreenRoutine.openSavesClick"
+				},
+				{
+					"type": "samsoft.ghr.UIButton",
+					"label": "Open Developer Studio",
+					"shortcut": "F10",
+					"variant": "menuItem",
+					"clickSubroutine": "titleScreenRoutine.openDevEditorClick"
+				},
+				{
+					"type": "samsoft.ghr.UIDivider"
+				},
+				{
+					"type": "samsoft.ghr.UIButton",
+					"label": "Hide Menu",
+					"variant": "menuItem",
+					"clickSubroutine": "titleScreenRoutine.closeMenus"
+				}
+			]
+		},
+		{
+			"type": "samsoft.ghr.UIContainer",
+			"id": "titleWorkspaceStage",
+			"layoutMode": "flow",
+			"flowDirection": "down",
+			"alignItems": "center",
+			"justifyContent": "center",
+			"flexGrow": 1,
+			"padding": "20px",
+			"styleClass": "pointer-events-none",
+			"children": [
+				{
+					"type": "samsoft.ghr.UIContainer",
+					"id": "titleFinderWindow",
+					"chrome": "aquaWindow",
+					"windowTitle": "Repairman — Electrical Diagnostics & Contracting",
+					"showTrafficLights": true,
+					"size": ["760px", "auto"],
+					"layoutMode": "flow",
+					"flowDirection": "down",
+					"styleClass": "pointer-events-auto aqua-title-finder",
+					"children": [
+						{
+							"type": "samsoft.ghr.UIContainer",
+							"chrome": "aquaToolbar",
+							"layoutMode": "flow",
+							"flowDirection": "right",
+							"alignItems": "center",
+							"justifyContent": "between",
+							"padding": "6px 10px",
+							"gap": "8px",
+							"children": [
+								{
+									"type": "samsoft.ghr.UIContainer",
+									"layoutMode": "flow",
+									"flowDirection": "right",
+									"alignItems": "center",
+									"gap": "6px",
+									"children": [
+										{
+											"type": "samsoft.ghr.UIButton",
+											"testId": "title-saves-btn",
+											"label": "Save Slots",
+											"icon": "save",
+											"variant": "silver",
+											"clickSubroutine": "titleScreenRoutine.openSavesClick"
+										},
+										{
+											"type": "samsoft.ghr.UIButton",
+											"testId": "title-settings-btn",
+											"label": "Settings",
+											"icon": "settings",
+											"variant": "silver",
+											"clickSubroutine": "titleScreenRoutine.openSettingsClick"
+										},
+										{
+											"type": "samsoft.ghr.UIButton",
+											"testId": "title-dev-btn",
+											"label": "Developer Studio",
+											"icon": "wrench",
+											"shortcut": "F10",
+											"variant": "silver",
+											"clickSubroutine": "titleScreenRoutine.openDevEditorClick"
+										}
+									]
+								},
+								{
+									"type": "samsoft.ghr.UIText",
+									"variant": "caption",
+									"text": "240V AC Home Simulation"
+								}
+							]
+						},
+						{
+							"type": "samsoft.ghr.UIContainer",
+							"layoutMode": "flow",
+							"flowDirection": "right",
+							"alignItems": "stretch",
+							"styleClass": "aqua-split-horizontal",
+							"children": [
+								{
+									"type": "samsoft.ghr.UIContainer",
+									"id": "titleSidebar",
+									"chrome": "aquaSourceList",
+									"size": ["235px", "auto"],
+									"layoutMode": "flow",
+									"flowDirection": "down",
+									"padding": "8px 0",
+									"gap": "4px",
+									"children": [
+										{
+											"type": "samsoft.ghr.UIText",
+											"variant": "sectionHeader",
+											"text": "MISSIONS & JOBS"
+										},
+										{
+											"type": "samsoft.ghr.UIList",
+											"id": "missionsList",
+											"testId": "title-missions-list",
+											"variant": "sourceList",
+											"itemsSignal": "missions_json",
+											"selectedValueSignal": "selected_mission_id",
+											"selectSubroutine": "titleScreenRoutine.selectMission",
+											"emptyText": "Loading missions...",
+											"iconFallback": "folder"
+										},
+										{
+											"type": "samsoft.ghr.UIDivider"
+										},
+										{
+											"type": "samsoft.ghr.UIText",
+											"variant": "sectionHeader",
+											"text": "WIRING STANDARD"
+										},
+										{
+											"type": "samsoft.ghr.UIText",
+											"variant": "caption",
+											"padding": "2px 12px",
+											"text": "{{wiring_convention_label}}"
+										}
+									]
+								},
+								{
+									"type": "samsoft.ghr.UIContainer",
+									"id": "titleDetailPane",
+									"chrome": "aquaPanel",
+									"flexGrow": 1,
+									"layoutMode": "flow",
+									"flowDirection": "down",
+									"justifyContent": "between",
+									"padding": "18px 20px",
+									"gap": "14px",
+									"children": [
+										{
+											"type": "samsoft.ghr.UIContainer",
+											"layoutMode": "flow",
+											"flowDirection": "down",
+											"gap": "8px",
+											"children": [
+												{
+													"type": "samsoft.ghr.UIContainer",
+													"layoutMode": "flow",
+													"flowDirection": "right",
+													"alignItems": "center",
+													"justifyContent": "between",
+													"gap": "8px",
+													"children": [
+														{
+															"type": "samsoft.ghr.UIText",
+															"id": "selectedMissionTitle",
+															"variant": "title",
+															"text": "{{selected_mission_title}}"
+														},
+														{
+															"type": "samsoft.ghr.UIText",
+															"variant": "badge",
+															"text": "Cash {{selected_mission_cash:currency}}"
+														}
+													]
+												},
+												{
+													"type": "samsoft.ghr.UIText",
+													"id": "selectedMissionSubtitle",
+													"variant": "body",
+													"text": "{{selected_mission_desc}}"
+												},
+												{
+													"type": "samsoft.ghr.UIContainer",
+													"chrome": "aquaInset",
+													"layoutMode": "flow",
+													"flowDirection": "down",
+													"padding": "10px 12px",
+													"gap": "6px",
+													"children": [
+														{
+															"type": "samsoft.ghr.UIText",
+															"variant": "sectionHeader",
+															"text": "WORK ORDER BRIEF"
+														},
+														{
+															"type": "samsoft.ghr.UIText",
+															"variant": "caption",
+															"text": "• Map: {{selected_mission_house}} · Tasks: {{selected_mission_task_count}}"
+														},
+														{
+															"type": "samsoft.ghr.UIText",
+															"variant": "caption",
+															"text": "• Controls: WASD Move · E / Click Interact · LMB Wire · C / 1-5 Tools · B Shop"
+														}
+													]
+												}
+											]
+										},
+										{
+											"type": "samsoft.ghr.UIContainer",
+											"layoutMode": "flow",
+											"flowDirection": "right",
+											"alignItems": "center",
+											"justifyContent": "between",
+											"gap": "10px",
+											"children": [
+												{
+													"type": "samsoft.ghr.UIText",
+													"variant": "caption",
+													"text": "Ready for 240V AC diagnostic shift."
+												},
+												{
+													"type": "samsoft.ghr.UIButton",
+													"id": "startBtn",
+													"testId": "title-start-btn",
+													"label": "Start Shift",
+													"icon": "play",
+													"variant": "primary",
+													"clickSubroutine": "titleScreenRoutine.startBtnClick",
+													"dataAttributes": {
+														"data-start": "true"
+													}
+												}
+											]
+										}
+									]
+								}
+							]
+						},
+						{
+							"type": "samsoft.ghr.UIContainer",
+							"chrome": "aquaStatusBar",
+							"layoutMode": "flow",
+							"flowDirection": "right",
+							"alignItems": "center",
+							"justifyContent": "between",
+							"padding": "4px 12px",
+							"children": [
+								{
+									"type": "samsoft.ghr.UIText",
+									"variant": "status",
+									"text": "{{missions_count}} work orders available"
+								},
+								{
+									"type": "samsoft.ghr.UIText",
+									"variant": "status",
+									"text": "Samsoft GHR Engine 2.0.0"
+								}
+							]
+						}
+					]
+				}
+			]
+		}
+	]
+}

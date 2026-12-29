@@ -3,6 +3,8 @@ import { ContentManifestTypes } from "../../ghr/content/ContentManifestTypes";
 import { ContentPackageSystem } from "../../ghr/content/ContentPackageSystem";
 import { ContentRepositoryLoader } from "../../ghr/content/ContentRepositoryLoader";
 import { PackageIdResolver } from "../../ghr/content/PackageIdResolver";
+import { UiDefinitionTypes } from "../../ghr/ui/UiDefinitionTypes";
+import { UiSchemaValidator } from "../../ghr/ui/UiSchemaValidator";
 import { AssetLibrary } from "../assets/AssetLibrary";
 import { AssetLibraryTypes } from "../assets/AssetLibraryTypes";
 import { ObjCodec } from "../modeling/ObjCodec";
@@ -163,12 +165,21 @@ export const RuntimeZipPackage = {
 			routines[id] = structuredClone(r);
 		}
 
+		const uis: Record<string, UiDefinitionTypes.UiDefinition> = {};
+		for (const [id, u] of Object.entries(repoSnap.uis)) {
+			uis[id] = structuredClone(u);
+		}
+		for (const [id, u] of Object.entries(customOverlay?.uis ?? {})) {
+			uis[id] = structuredClone(u);
+		}
+
 		return {
 			version: 1,
 			parts,
 			houses,
 			missions,
 			routines,
+			uis,
 			bakedObjs: {
 				...(customOverlay?.bakedObjs ?? {}),
 				...extraBakedObjs,
@@ -438,6 +449,27 @@ export const RuntimeZipPackage = {
 		};
 		writeJson("routines/collection.json", routineCol);
 
+		// 8b. UIs (samsoft.ghr.UICollection)
+		const uiFilePaths: string[] = [];
+		for (const [id, uiDef] of Object.entries(bundle.uis ?? {})) {
+			const cleanId = uiDef.id || id;
+			const fileName = `${cleanId}.ui.json`;
+			writeJson(`uis/${fileName}`, {
+				...uiDef,
+				type: "samsoft.ghr.UI",
+				id: cleanId,
+			});
+			uiFilePaths.push(fileName);
+		}
+		if (uiFilePaths.length > 0) {
+			const uiCol: ContentManifestTypes.UiCollectionJson = {
+				type: "samsoft.ghr.UICollection",
+				id: "uis",
+				uiFilePaths,
+			};
+			writeJson("uis/collection.json", uiCol);
+		}
+
 		// 9. Base game overrides (if any)
 		if (bundle.baseGameOverrides) {
 			writeJson("baseGameOverrides.json", bundle.baseGameOverrides);
@@ -467,6 +499,7 @@ export const RuntimeZipPackage = {
 			"missions/collection.json",
 			"maps/collection.json",
 			"routines/collection.json",
+			...(uiFilePaths.length > 0 ? ["uis/collection.json"] : []),
 			...(bundle.baseGameOverrides ? ["baseGameOverrides.json"] : []),
 		];
 
@@ -487,6 +520,7 @@ export const RuntimeZipPackage = {
 			missionCollectionFilePaths: ["missions/collection.json"],
 			mapCollectionFilePaths: ["maps/collection.json"],
 			routineCollectionFilePaths: ["routines/collection.json"],
+			...(uiFilePaths.length > 0 ? { uiCollectionFilePaths: ["uis/collection.json"] } : {}),
 			baseGameOverridesFilePath: bundle.baseGameOverrides ? "baseGameOverrides.json" : undefined,
 			contentFilePaths,
 		};
@@ -514,6 +548,7 @@ export const RuntimeZipPackage = {
 			maps: number;
 			missions: number;
 			routines: number;
+			uis: number;
 			bakedObjs: number;
 			textures: number;
 			materials: number;
@@ -527,6 +562,7 @@ export const RuntimeZipPackage = {
 			maps: 0,
 			missions: 0,
 			routines: 0,
+			uis: 0,
 			bakedObjs: 0,
 			textures: 0,
 			materials: 0,
@@ -540,6 +576,7 @@ export const RuntimeZipPackage = {
 			houses: {},
 			missions: {},
 			routines: {},
+			uis: {},
 			bakedObjs: {},
 			assets: AssetLibrary.createEmptyAssetSection(),
 		});
@@ -1112,6 +1149,35 @@ export const RuntimeZipPackage = {
 							}
 						}
 					}
+				}
+			} catch (err) {
+				warnings.push(err instanceof Error ? err.message : `Failed loading ${colRef}`);
+			}
+		}
+
+		// 8b. UIs (samsoft.ghr.UICollection)
+		for (const colRef of collectRefs(modernManifest.uiCollectionFilePaths, manifest.uiList)) {
+			try {
+				const listPath = VirtualPackageFs.resolvePackagePath(manifestAnchor, colRef);
+				const { entries } = readCollectionOrListEntries(safeEntries, listPath, ["uiFilePaths"], warnings);
+				for (const fp of entries) {
+					const b = safeEntries[fp];
+					if (!b) continue;
+					const uiVal = UiSchemaValidator.validateUiDefinition(JSON.parse(strFromU8(b)));
+					if (!uiVal.ok || !uiVal.data) {
+						warnings.push(...uiVal.errors);
+						continue;
+					}
+					warnings.push(...uiVal.warnings);
+					const localId = PackageIdResolver.getLocalId(packageId, uiVal.data.id);
+					if (!out.uis) out.uis = {};
+					out.uis[localId] = {
+						...uiVal.data,
+						id: localId,
+						packageId,
+						isCustom: true,
+					};
+					counts.uis++;
 				}
 			} catch (err) {
 				warnings.push(err instanceof Error ? err.message : `Failed loading ${colRef}`);

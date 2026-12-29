@@ -14,7 +14,7 @@
 		"audio/switch_off.sound.json": "3e172275",
 		"audio/switch_on.sound.json": "aa967403",
 		"audio/wire_snap.sound.json": "55d31d78",
-		"index.json": "9a5d8985",
+		"index.json": "f9624b88",
 		"maps/collection.json": "ada50782",
 		"maps/house0.map.json": "8f6c42c6",
 		"maps/house0_geometry.json": "b46df4d6",
@@ -110,7 +110,8 @@
 		"parts/type7/type7_geometry.json": "396dc20c",
 		"parts/utility_meter_box/utility_meter_box.part.json": "a1142d6d",
 		"parts/utility_meter_box/utility_meter_box_geometry.json": "bae9d108",
-		"routines/collection.json": "9cc474db",
+		"routines/collection.json": "69be1512",
+		"routines/hudRoutine.rout": "d92c7961",
 		"routines/interact_front_door.rout": "d3d41b64",
 		"routines/interact_garden_bench.rout": "2531085c",
 		"routines/interact_mailbox.rout": "17e7dcae",
@@ -123,6 +124,7 @@
 		"routines/on_task_completed.rout": "9cadd2c8",
 		"routines/safety_notice.rb": "09c46886",
 		"routines/sample_door_toggle.rout": "d57d45ed",
+		"routines/titleScreenRoutine.rout": "e6f9f6a0",
 		"textures/collection.json": "8d357293",
 		"textures/tex_brick.texture.json": "5709d0a1",
 		"textures/tex_cable_sheath.texture.json": "38171db9",
@@ -141,6 +143,9 @@
 		"textures/tex_sky_gradient.texture.json": "f6174742",
 		"textures/tex_stone.texture.json": "fa1738f7",
 		"textures/tex_wood_bark.texture.json": "17f60c21",
-		"textures/tex_wood_planks.texture.json": "e29a8357"
+		"textures/tex_wood_planks.texture.json": "e29a8357",
+		"uis/collection.json": "463e650b",
+		"uis/game_hud.ui.json": "85b8bbc7",
+		"uis/title_screen.ui.json": "446c9dcb"
 	}
 }

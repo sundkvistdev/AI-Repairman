@@ -1,0 +1,58 @@
+#meta id "titleScreenRoutine"
+#meta name "Title Screen Controller"
+#meta description "Handles Title Screen Aqua Finder menu actions, mission selection, and shift launch."
+
+#routine titleScreenRoutine
+return_value
+
+#subroutine toggleAppMenu
+load_value title_menu_open
+load_value "app"
+eq
+jmp_if_false @open_app
+load_value ""
+save_value title_menu_open
+return_value
+open_app:
+load_value "app"
+save_value title_menu_open
+return_value
+
+#subroutine closeMenus
+load_value ""
+save_value title_menu_open
+return_value
+
+#subroutine startBtnClick
+load_value ""
+save_value title_menu_open
+emit_event "ui_start_shift"
+return_value
+
+#subroutine openSavesClick
+load_value ""
+save_value title_menu_open
+open_ui "saves"
+return_value
+
+#subroutine openSettingsClick
+load_value ""
+save_value title_menu_open
+open_ui "settings"
+return_value
+
+#subroutine openDevEditorClick
+load_value ""
+save_value title_menu_open
+open_ui "developer"
+return_value
+
+#subroutine aboutClick
+load_value ""
+save_value title_menu_open
+context_message "About Repairman" "Repairman — Electrical Diagnostics & Contracting. Samsoft GHR Engine 2.0.0 with Aqua JSON UI & Subroutine VM." "OK"
+return_value
+
+#subroutine selectMission
+emit_event "ui_select_mission"
+return_value

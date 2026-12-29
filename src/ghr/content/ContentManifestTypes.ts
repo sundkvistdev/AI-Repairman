@@ -12,6 +12,7 @@ export namespace ContentManifestTypes {
 		| "Audio"
 		| "Missions"
 		| "Routines"
+		| "UIs"
 		| "Other";
 
 	export type BuiltinSchemaType =
@@ -38,7 +39,9 @@ export namespace ContentManifestTypes {
 		| "samsoft.ghr.Mission"
 		| "samsoft.ghr.MissionCollection"
 		| "samsoft.ghr.Routine"
-		| "samsoft.ghr.RoutineCollection";
+		| "samsoft.ghr.RoutineCollection"
+		| "samsoft.ghr.UI"
+		| "samsoft.ghr.UICollection";
 
 	export interface GameConfigurationJson {
 		type: "samsoft.ghr.GameConfiguration" | "ghr.GameConfiguration";
@@ -94,6 +97,7 @@ export namespace ContentManifestTypes {
 		mapCollectionFilePaths?: string[];
 		missionCollectionFilePaths?: string[];
 		routineCollectionFilePaths?: string[];
+		uiCollectionFilePaths?: string[];
 		baseGameOverridesFilePath?: string;
 		contentFilePaths?: string[];
 		// Legacy alias support for backward-compatible community mod loading
@@ -106,6 +110,7 @@ export namespace ContentManifestTypes {
 		missionList?: string;
 		mapList?: string;
 		routineList?: string;
+		uiList?: string;
 		baseGameOverrides?: string;
 	}
 
@@ -160,6 +165,11 @@ export namespace ContentManifestTypes {
 		type: "samsoft.ghr.RoutineCollection";
 		sourceFilePaths?: string[];
 		compiledFilePaths?: string[];
+	}
+
+	export interface UiCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.UICollection";
+		uiFilePaths: string[];
 	}
 
 	export interface ParsedSemver {

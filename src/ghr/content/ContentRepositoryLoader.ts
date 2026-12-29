@@ -9,6 +9,8 @@ import { RoutineBytecode } from "../../ts/simulation/RoutineBytecode";
 import { RoutineSourceCodec } from "../../ts/simulation/RoutineSourceCodec";
 import { RoutineSystemTypes } from "../../ts/simulation/RoutineSystemTypes";
 import { Crc32Utils } from "../../ts/storage/Crc32Utils";
+import { UiDefinitionTypes } from "../ui/UiDefinitionTypes";
+import { UiSchemaValidator } from "../ui/UiSchemaValidator";
 import { ContentManifestTypes } from "./ContentManifestTypes";
 import { ContentPackageSystem } from "./ContentPackageSystem";
 import { ContentRuntimeStore } from "./ContentRuntimeStore";
@@ -171,6 +173,8 @@ function loadFromSyncReader(
 				snapshot.missionAliases = {};
 				snapshot.routines = {};
 				snapshot.routineAliases = {};
+				snapshot.uis = {};
+				snapshot.uiAliases = {};
 			}
 
 			let expectedChecksums: Record<string, string> | null = null;
@@ -513,6 +517,45 @@ function loadFromSyncReader(
 				}
 			}
 
+			// UIs (samsoft.ghr.UICollection + samsoft.ghr.UI)
+			for (const colRel of registerCollectionFiles(
+				pkgManifest.uiCollectionFilePaths,
+				pkgManifest.uiList,
+			)) {
+				const colDir = dirOfRelPath(colRel);
+				const rawCol = verifyJson<unknown>(colRel);
+				if (!rawCol) continue;
+				const colVal = UiSchemaValidator.validateUiCollection(rawCol);
+				if (!colVal.ok || !colVal.data) {
+					snapshot.warnings.push(...colVal.errors);
+					continue;
+				}
+				for (const uiRel of colVal.data.uiFilePaths) {
+					const relPath = joinRelPath(colDir, uiRel);
+					const rawUi = verifyJson<unknown>(relPath);
+					if (!rawUi) continue;
+					const uiVal = UiSchemaValidator.validateUiDefinition(rawUi);
+					if (!uiVal.ok || !uiVal.data) {
+						snapshot.warnings.push(...uiVal.errors);
+						continue;
+					}
+					snapshot.warnings.push(...uiVal.warnings);
+					const localId = PackageIdResolver.getLocalId(packageId, uiVal.data.id);
+					const normalizedUi: UiDefinitionTypes.UiDefinition = {
+						...uiVal.data,
+						id: localId,
+						packageId,
+					};
+					PackageIdResolver.registerWithAliases(
+						snapshot.uis,
+						packageId,
+						uiVal.data.id,
+						normalizedUi,
+						snapshot.uiAliases,
+					);
+				}
+			}
+
 			// Optional base game overrides
 			const overridesRel = pkgManifest.baseGameOverridesFilePath ?? pkgManifest.baseGameOverrides;
 			if (overridesRel) {
@@ -598,6 +641,7 @@ async function preloadViaBrowserFetch(baseUrl: string): Promise<Record<string, U
 				pkg.mapCollectionFilePaths,
 				pkg.missionCollectionFilePaths,
 				pkg.routineCollectionFilePaths,
+				pkg.uiCollectionFilePaths,
 			]) {
 				for (const item of list ?? []) topFiles.add(item);
 			}
@@ -622,6 +666,7 @@ async function preloadViaBrowserFetch(baseUrl: string): Promise<Record<string, U
 							"missionFilePaths",
 							"sourceFilePaths",
 							"compiledFilePaths",
+							"uiFilePaths",
 						]) {
 							if (Array.isArray(col[field])) {
 								for (const p of col[field] as unknown[]) {

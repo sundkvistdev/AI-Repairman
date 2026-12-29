@@ -429,6 +429,7 @@ export async function main(args: string[] = []): Promise<void> {
 		mapCollectionFilePaths: ["maps/collection.json"],
 		missionCollectionFilePaths: ["missions/collection.json"],
 		routineCollectionFilePaths: ["routines/collection.json"],
+		uiCollectionFilePaths: ["uis/collection.json"],
 		contentFilePaths: ["checksums.json", ...existingFiles],
 	};
 	writeJsonFile(path.join(versionRoot, "index.json"), contentManifest);

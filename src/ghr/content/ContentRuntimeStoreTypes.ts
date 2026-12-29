@@ -4,6 +4,7 @@ import { MissionCatalogTypes } from "../../ts/simulation/MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "../../ts/simulation/PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "../../ts/simulation/RoutineSystemTypes";
 import { BaseGameOverridesTypes } from "../../ts/simulation/BaseGameOverridesTypes";
+import { UiDefinitionTypes } from "../ui/UiDefinitionTypes";
 
 export namespace ContentRuntimeStoreTypes {
 	export interface LoadedPartEntry {
@@ -41,6 +42,8 @@ export namespace ContentRuntimeStoreTypes {
 		missionAliases: Record<string, MissionCatalogTypes.MissionDefinition>;
 		routines: Record<string, RoutineSystemTypes.SubroutineDefinition>;
 		routineAliases: Record<string, RoutineSystemTypes.SubroutineDefinition>;
+		uis: Record<string, UiDefinitionTypes.UiDefinition>;
+		uiAliases: Record<string, UiDefinitionTypes.UiDefinition>;
 		baseGameOverrides?: BaseGameOverridesTypes.BaseGameOverrideConfig;
 		checksumVerifiedCount: number;
 		checksumFailures: string[];

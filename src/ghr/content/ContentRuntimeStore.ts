@@ -26,6 +26,8 @@ function createEmptySnapshot(): ContentRuntimeStoreTypes.ContentRepositorySnapsh
 		missionAliases: {},
 		routines: {},
 		routineAliases: {},
+		uis: {},
+		uiAliases: {},
 		checksumVerifiedCount: 0,
 		checksumFailures: [],
 		warnings: [],

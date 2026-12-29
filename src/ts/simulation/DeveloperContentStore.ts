@@ -5,6 +5,7 @@ import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { MissionCatalogTypes } from "./MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "./RoutineSystemTypes";
+import { UiDefinitionTypes } from "../../ghr/ui/UiDefinitionTypes";
 import { IndexedDbContentStore } from "../storage/IndexedDbContentStore";
 
 import { BaseGameOverrides } from "./BaseGameOverrides";
@@ -20,6 +21,7 @@ function createEmptyBundle(): DeveloperContentStoreTypes.StoredCustomBundle {
 		houses: {},
 		missions: {},
 		routines: {},
+		uis: {},
 		bakedObjs: {},
 		assets: AssetLibrary.createEmptyAssetSection(),
 		otherFiles: {},
@@ -35,6 +37,7 @@ function normalizeBundle(
 		houses: raw?.houses ?? {},
 		missions: raw?.missions ?? {},
 		routines: raw?.routines ?? {},
+		uis: raw?.uis ?? {},
 		bakedObjs: raw?.bakedObjs ?? {},
 		assets: AssetLibrary.normalizeAssetSection(raw?.assets),
 		otherFiles: raw?.otherFiles ?? {},
@@ -218,6 +221,23 @@ export const DeveloperContentStore = {
 		}
 	},
 
+	saveCustomUi(uiDef: UiDefinitionTypes.UiDefinition): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (!bundle.uis) {
+			bundle.uis = {};
+		}
+		bundle.uis[uiDef.id] = structuredClone({ ...uiDef, isCustom: true });
+		DeveloperContentStore.saveBundle(bundle);
+	},
+
+	deleteCustomUi(uiId: string): void {
+		const bundle = DeveloperContentStore.loadBundle();
+		if (bundle.uis?.[uiId]) {
+			delete bundle.uis[uiId];
+			DeveloperContentStore.saveBundle(bundle);
+		}
+	},
+
 	saveBakedObj(key: string, objData: string): void {
 		const bundle = DeveloperContentStore.loadBundle();
 		if (!bundle.bakedObjs) {
@@ -321,6 +341,7 @@ export const DeveloperContentStore = {
 			houseCount: Object.keys(b.houses).length,
 			missionCount: Object.keys(b.missions).length,
 			routineCount: Object.keys(b.routines ?? {}).length,
+			uiCount: Object.keys(b.uis ?? {}).length,
 			bakedObjCount: Object.keys(b.bakedObjs ?? {}).length,
 			textureAssetCount: Object.keys(assets.textures ?? {}).length,
 			materialAssetCount: Object.keys(assets.materials ?? {}).length,

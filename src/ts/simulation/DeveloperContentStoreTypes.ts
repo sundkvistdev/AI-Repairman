@@ -6,6 +6,7 @@ import { HouseLoaderTypes } from "./HouseLoaderTypes";
 import { MissionCatalogTypes } from "./MissionCatalogTypes";
 import { PartCatalogLoaderTypes } from "./PartCatalogLoaderTypes";
 import { RoutineSystemTypes } from "./RoutineSystemTypes";
+import { UiDefinitionTypes } from "../../ghr/ui/UiDefinitionTypes";
 
 export namespace DeveloperContentStoreTypes {
 	export interface StoredCustomPart {
@@ -21,6 +22,7 @@ export namespace DeveloperContentStoreTypes {
 		houses: Record<string, HouseLoaderTypes.LoadedHouseBundle>;
 		missions: Record<string, MissionCatalogTypes.MissionDefinition>;
 		routines?: Record<string, RoutineSystemTypes.SubroutineDefinition>;
+		uis?: Record<string, UiDefinitionTypes.UiDefinition>;
 		bakedObjs?: Record<string, string>;
 		assets?: AssetLibraryTypes.AssetBundleSection;
 		otherFiles?: Record<
@@ -37,6 +39,7 @@ export namespace DeveloperContentStoreTypes {
 		houseCount: number;
 		missionCount: number;
 		routineCount: number;
+		uiCount?: number;
 		bakedObjCount?: number;
 		textureAssetCount?: number;
 		materialAssetCount?: number;

@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.UICollection",
+	"id": "uis",
+	"uiFilePaths": [
+		"title_screen.ui.json",
+		"game_hud.ui.json"
+	]
+}

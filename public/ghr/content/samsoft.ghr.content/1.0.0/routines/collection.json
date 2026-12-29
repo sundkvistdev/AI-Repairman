@@ -2,6 +2,7 @@
 	"type": "samsoft.ghr.RoutineCollection",
 	"id": "routines",
 	"sourceFilePaths": [
+		"hudRoutine.rout",
 		"interact_front_door.rout",
 		"interact_garden_bench.rout",
 		"interact_mailbox.rout",
@@ -11,7 +12,8 @@
 		"on_breaker_toggle.rout",
 		"on_short_circuit.rout",
 		"on_task_completed.rout",
-		"sample_door_toggle.rout"
+		"sample_door_toggle.rout",
+		"titleScreenRoutine.rout"
 	],
 	"compiledFilePaths": [
 		"on_shift_start.rb",

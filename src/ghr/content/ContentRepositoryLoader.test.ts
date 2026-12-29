@@ -23,9 +23,12 @@ test("ContentRepositoryLoader hydrates public/gameConfig.json -> samsoft.ghr.con
 	assert.equal(Object.keys(snap.parts).length, 30);
 	assert.equal(Object.keys(snap.maps).length, 1);
 	assert.equal(Object.keys(snap.missions).length, 2);
-	assert.equal(Object.keys(snap.routines).length, 12);
+	assert.equal(Object.keys(snap.routines).length, 14);
+	assert.ok(Object.keys(snap.uis).length >= 2);
+	assert.ok(snap.uis.titleScreen);
+	assert.ok(snap.uis.gameHud);
 
-	// Verify exclusive routine storage modes across migrated stock routines (10 .rout + 2 .rb)
+	// Verify exclusive routine storage modes across migrated stock routines (12 .rout + 2 .rb)
 	let sourceCount = 0;
 	let bytecodeCount = 0;
 	for (const routine of Object.values(snap.routines)) {
@@ -41,7 +44,7 @@ test("ContentRepositoryLoader hydrates public/gameConfig.json -> samsoft.ghr.con
 			assert.fail(`Unexpected stock routine storageMode for ${routine.id}`);
 		}
 	}
-	assert.equal(sourceCount, 10);
+	assert.equal(sourceCount, 12);
 	assert.equal(bytecodeCount, 2);
 	assert.equal(snap.routines.on_shift_start?.storageMode, "bytecode");
 	assert.equal(snap.routines.safety_notice?.storageMode, "bytecode");

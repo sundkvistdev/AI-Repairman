@@ -40,6 +40,7 @@ export const ZipArchiveCodec = {
 				importedHouses: manifestRes.counts.maps,
 				importedMissions: manifestRes.counts.missions,
 				importedRoutines: manifestRes.counts.routines,
+				importedUis: manifestRes.counts.uis,
 				importedBakedObjs: manifestRes.counts.bakedObjs,
 				importedTextures: manifestRes.counts.textures,
 				importedMaterials: manifestRes.counts.materials,

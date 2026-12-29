@@ -9,6 +9,7 @@ export namespace ZipArchiveCodecTypes {
 		houses: number;
 		missions: number;
 		routines: number;
+		uis?: number;
 		bakedObjs: number;
 		textures?: number;
 		materials?: number;
@@ -23,6 +24,7 @@ export namespace ZipArchiveCodecTypes {
 		importedHouses: number;
 		importedMissions: number;
 		importedRoutines: number;
+		importedUis?: number;
 		importedBakedObjs: number;
 		importedTextures?: number;
 		importedMaterials?: number;

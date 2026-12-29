@@ -301,7 +301,20 @@ export namespace RoutineSystemTypes {
 
 	export interface OpenUiStep {
 		type: "open_ui";
-		screen: "shop" | "settings" | "missions" | "developer" | "none";
+		screen: "shop" | "settings" | "missions" | "developer" | "saves" | "cheats" | "none" | string;
+	}
+
+	export interface SetUiPropStep {
+		type: "set_ui_prop";
+		uiId: string;
+		elementId: string;
+		property: string;
+		value: RoutineSignalValue;
+	}
+
+	export interface CloseUiStep {
+		type: "close_ui";
+		uiId: string;
 	}
 
 	export interface StartGrandmaInspectionStep {
@@ -383,6 +396,8 @@ export namespace RoutineSystemTypes {
 		| GiveItemStep
 		| CompleteTaskStep
 		| OpenUiStep
+		| SetUiPropStep
+		| CloseUiStep
 		| StartGrandmaInspectionStep
 		| TeleportPlayerStep
 		| IfStep
@@ -515,7 +530,14 @@ export namespace RoutineSystemTypes {
 			quantity: number,
 		) => void;
 		completeTask?: (taskId: string) => void;
-		openUi?: (screen: "shop" | "settings" | "missions" | "developer" | "none") => void;
+		openUi?: (screen: string) => void;
+		setUiProp?: (
+			uiId: string,
+			elementId: string,
+			property: string,
+			value: RoutineSignalValue,
+		) => void;
+		closeUi?: (uiId: string) => void;
 		startGrandmaInspection?: () => void;
 		teleportPlayer?: (pos: [number, number, number]) => void;
 		onContextMessage?: (msg: ActiveContextMessage) => void;
