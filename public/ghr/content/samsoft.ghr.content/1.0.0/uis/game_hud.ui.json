@@ -224,23 +224,23 @@
 				{
 					"type": "samsoft.ghr.UIContainer",
 					"id": "hudReticleWrap",
-					"position": [0.5, 0.5],
-					"anchor": "center",
 					"visibleSignal": "game_state==playing",
-					"layoutMode": "flow",
-					"flowDirection": "down",
-					"alignItems": "center",
-					"gap": "8px",
+					"layoutMode": "global",
 					"children": [
 						{
 							"type": "samsoft.ghr.UIContainer",
 							"id": "hudCrosshairDot",
-							"chrome": "crosshair"
+							"chrome": "crosshair",
+							"position": [0.5, 0.5],
+							"anchor": "center"
 						},
 						{
 							"type": "samsoft.ghr.UIContainer",
 							"chrome": "aquaHudCard",
 							"visibleSignal": "has_crosshair_target==true",
+							"position": [0.5, 0.52],
+							"size": [250, 125],
+							"anchor": "topCenter",
 							"layoutMode": "flow",
 							"flowDirection": "down",
 							"alignItems": "center",
