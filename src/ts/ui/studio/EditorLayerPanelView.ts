@@ -67,7 +67,7 @@ export class EditorLayerPanelView {
 			className: "rounded border border-[#dc3e37] bg-[#fee2e2] px-1.5 py-0.5 text-[10px] text-[#991b1b]",
 		});
 
-		this.rowsHost = DomBuilder.el("div", { className: "max-h-44 space-y-0.5 overflow-y-auto" });
+		this.rowsHost = DomBuilder.el("div", { className: "min-h-0 flex-1 space-y-0.5 overflow-y-auto" });
 
 		this.newIdInput = DomBuilder.el("input", {
 			type: "text",
@@ -98,7 +98,7 @@ export class EditorLayerPanelView {
 
 		this.root = DomBuilder.el(
 			"div",
-			{ className: "flex flex-col gap-1 text-[10px]" },
+			{ className: "flex min-h-0 flex-1 flex-col gap-1 text-[10px]" },
 			DomBuilder.el(
 				"div",
 				{ className: "studio-card flex flex-wrap items-center justify-between gap-1" },

@@ -942,8 +942,8 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 			},
 		);
 
-		this.hierarchyHost = DomBuilder.el("div", { className: "min-h-0 flex-1 overflow-y-auto" }, this.hierarchyView.root);
-		this.layersHost = DomBuilder.el("div", { className: "min-h-0 flex-1 overflow-y-auto", hidden: true }, this.layerView.root);
+		this.hierarchyHost = DomBuilder.el("div", { className: "flex min-h-0 flex-1 flex-col overflow-hidden" }, this.hierarchyView.root);
+		this.layersHost = DomBuilder.el("div", { className: "flex min-h-0 flex-1 flex-col overflow-hidden", hidden: true }, this.layerView.root);
 
 		const leftTabsRow = DomBuilder.el("div", { className: "flex items-center gap-0.5 border-b border-[#cfd5df] pb-1" });
 		for (const [tKey, icon, tLabel] of [
@@ -1006,7 +1006,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 			{
 				testId: "part-left-hierarchy",
 				className:
-					"studio-card flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-y-auto",
+					"studio-card flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-hidden",
 			},
 			leftTabsRow,
 			quickAddBox,

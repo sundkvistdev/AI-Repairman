@@ -86,12 +86,12 @@ export class EditorHierarchyTreeView {
 		);
 
 		this.treeHost = DomBuilder.el("div", {
-			className: "max-h-52 space-y-0.5 overflow-y-auto rounded border border-[#c3c9d4] bg-[#f4f6fa] p-0.5",
+			className: "min-h-0 flex-1 space-y-0.5 overflow-y-auto rounded border border-[#c3c9d4] bg-[#f4f6fa] p-0.5",
 		});
 
 		this.root = DomBuilder.el(
 			"div",
-			{ className: "flex flex-col gap-1 text-[10px]" },
+			{ className: "flex min-h-0 flex-1 flex-col gap-1 text-[10px]" },
 			DomBuilder.el(
 				"div",
 				{ className: "flex flex-wrap items-center gap-0.5" },

@@ -673,7 +673,7 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 			{
 				testId: "house-left-hierarchy",
 				className:
-					"flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-y-auto rounded border border-[#b4bcc9] bg-[#eef1f6] p-1",
+					"flex h-full min-h-0 w-60 shrink-0 flex-col gap-1 overflow-hidden rounded border border-[#b4bcc9] bg-[#eef1f6] p-1",
 			},
 			this.houseLeftBody,
 			this.navLeftBody,
