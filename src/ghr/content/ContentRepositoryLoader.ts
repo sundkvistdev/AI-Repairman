@@ -175,6 +175,8 @@ function loadFromSyncReader(
 				snapshot.routineAliases = {};
 				snapshot.uis = {};
 				snapshot.uiAliases = {};
+				snapshot.languages = {};
+				snapshot.languageAliases = {};
 			}
 
 			let expectedChecksums: Record<string, string> | null = null;
@@ -556,6 +558,53 @@ function loadFromSyncReader(
 				}
 			}
 
+			// Languages (samsoft.ghr.LanguageCollection + samsoft.ghr.Language)
+			for (const colRel of registerCollectionFiles(
+				pkgManifest.languageCollectionFilePaths,
+				pkgManifest.languageList,
+			)) {
+				const colDir = dirOfRelPath(colRel);
+				const rawCol = verifyJson<unknown>(colRel);
+				if (!rawCol) continue;
+				const colVal = ContentPackageSystem.validateLanguageCollection(rawCol);
+				if (!colVal.ok || !colVal.data) {
+					snapshot.warnings.push(...colVal.errors);
+					continue;
+				}
+				if (colVal.data.defaultLocale) {
+					snapshot.activeLocale = colVal.data.defaultLocale;
+				}
+				for (const langRel of colVal.data.languageFilePaths) {
+					const relPath = joinRelPath(colDir, langRel);
+					const rawLang = verifyJson<unknown>(relPath);
+					if (!rawLang) continue;
+					const langVal = ContentPackageSystem.validateLanguageFile(rawLang);
+					if (!langVal.ok || !langVal.data) {
+						snapshot.warnings.push(...langVal.errors);
+						continue;
+					}
+					const localId = PackageIdResolver.getLocalId(packageId, langVal.data.id);
+					const existing = snapshot.languages[localId];
+					const mergedLang: ContentManifestTypes.LanguageFileJson = existing
+						? {
+								...langVal.data,
+								id: localId,
+								entries: { ...existing.entries, ...langVal.data.entries },
+							}
+						: {
+								...langVal.data,
+								id: localId,
+							};
+					PackageIdResolver.registerWithAliases(
+						snapshot.languages,
+						packageId,
+						langVal.data.id,
+						mergedLang,
+						snapshot.languageAliases,
+					);
+				}
+			}
+
 			// Optional base game overrides
 			const overridesRel = pkgManifest.baseGameOverridesFilePath ?? pkgManifest.baseGameOverrides;
 			if (overridesRel) {
@@ -642,6 +691,7 @@ async function preloadViaBrowserFetch(baseUrl: string): Promise<Record<string, U
 				pkg.missionCollectionFilePaths,
 				pkg.routineCollectionFilePaths,
 				pkg.uiCollectionFilePaths,
+				pkg.languageCollectionFilePaths,
 			]) {
 				for (const item of list ?? []) topFiles.add(item);
 			}
@@ -667,6 +717,7 @@ async function preloadViaBrowserFetch(baseUrl: string): Promise<Record<string, U
 							"sourceFilePaths",
 							"compiledFilePaths",
 							"uiFilePaths",
+							"languageFilePaths",
 						]) {
 							if (Array.isArray(col[field])) {
 								for (const p of col[field] as unknown[]) {

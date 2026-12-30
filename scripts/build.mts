@@ -411,6 +411,7 @@ export async function main(args: string[] = []): Promise<void> {
 		(f) => f !== "index.json" && f !== "checksums.json",
 	);
 
+	const langColExists = fs.existsSync(path.join(versionRoot, "lang", "collection.json"));
 	const contentManifest: ContentManifestTypes.ContentPackageManifestJson = {
 		type: "samsoft.ghr.Content",
 		id: config.targetPackageId,
@@ -429,6 +430,7 @@ export async function main(args: string[] = []): Promise<void> {
 		missionCollectionFilePaths: ["missions/collection.json"],
 		routineCollectionFilePaths: ["routines/collection.json"],
 		uiCollectionFilePaths: ["uis/collection.json"],
+		...(langColExists ? { languageCollectionFilePaths: ["lang/collection.json"] } : {}),
 		contentFilePaths: ["checksums.json", ...existingFiles],
 	};
 	writeJsonFile(path.join(versionRoot, "index.json"), contentManifest);

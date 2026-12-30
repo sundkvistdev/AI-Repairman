@@ -1,76 +1,77 @@
 export namespace RoutineBytecodeTypes {
 	export type ConstValue = number | boolean | string;
 
+	/**
+	 * GHRB v3 Core VM Opcodes.
+	 * Game-specific host interactions are externalized via CALL_EXT rather than baked into core opcodes.
+	 */
 	export enum Opcode {
 		NOP = 0x00,
 		LOAD_CONST = 0x01,
 		LOAD_VAR = 0x02,
 		SAVE_VAR = 0x03,
-		DUP = 0x04,
-		POP = 0x05,
+		HAS_VAR = 0x04,
+		DEL_VAR = 0x05,
+		LOAD_LOCAL = 0x06,
+		SAVE_LOCAL = 0x07,
+		DUP = 0x08,
+		POP = 0x09,
+		SWAP = 0x0a,
+		ROT = 0x0b,
+		OVER = 0x0c,
+		STACK_DEPTH = 0x0d,
 
 		NOT = 0x10,
 		AND = 0x11,
 		OR = 0x12,
-		ADD = 0x13,
-		SUB = 0x14,
-		MUL = 0x15,
-		DIV = 0x16,
-		EQ = 0x17,
-		NEQ = 0x18,
-		GT = 0x19,
-		LT = 0x1a,
-		GTE = 0x1b,
-		LTE = 0x1c,
-		MOD = 0x1d,
-		POW = 0x1e,
-		SQRT = 0x1f,
+		XOR = 0x13,
+		ADD = 0x14,
+		SUB = 0x15,
+		MUL = 0x16,
+		DIV = 0x17,
+		MOD = 0x18,
+		NEG = 0x19,
+		POW = 0x1a,
+		SQRT = 0x1b,
+		ABS = 0x1c,
+		ROUND = 0x1d,
+		FLOOR = 0x1e,
+		CEIL = 0x1f,
+		MIN = 0x20,
+		MAX = 0x21,
+		SIN = 0x22,
+		COS = 0x23,
+		ATAN2 = 0x24,
+		CLAMP = 0x25,
+		LERP = 0x26,
+		RAND_RANGE = 0x27,
 
-		JMP = 0x20,
-		JMP_IF_FALSE = 0x21,
-		CALL_LOCAL = 0x22,
-		CALL_EXT = 0x23,
-		RET = 0x24,
-		HALT = 0x25,
-		ABS = 0x26,
-		ROUND = 0x27,
-		FLOOR = 0x28,
-		CEIL = 0x29,
-		MIN = 0x2a,
-		MAX = 0x2b,
-		SIN = 0x2c,
-		COS = 0x2d,
-		CLAMP = 0x2e,
-		LERP = 0x2f,
+		BIT_AND = 0x28,
+		BIT_OR = 0x29,
+		BIT_XOR = 0x2a,
+		BIT_NOT = 0x2b,
+		SHL = 0x2c,
+		SHR = 0x2d,
 
-		PRINT = 0x30,
-		STR_OP = 0x31,
+		EQ = 0x30,
+		NEQ = 0x31,
+		GT = 0x32,
+		LT = 0x33,
+		GTE = 0x34,
+		LTE = 0x35,
+		STR_OP = 0x36,
+		TO_NUM = 0x37,
+		TO_STR = 0x38,
+		TO_BOOL = 0x39,
 
-		ROTATE_OBJ = 0x40,
-		MOVE_OBJ = 0x41,
-		SET_VISIBLE = 0x42,
-		PLAY_SOUND = 0x43,
-		SET_BREAKER = 0x44,
-		TOGGLE_FIXTURE = 0x45,
-		HINT = 0x46,
-		CONTEXT_MSG = 0x47,
-		READ_SOLVER = 0x48,
-		SET_COMP_PROP = 0x49,
-		SCALE_OBJ = 0x4a,
-		SET_LIGHT_STATE = 0x4b,
-		SET_MAT_PROP = 0x4c,
-		EMIT_EVENT = 0x4d,
-		STOP_SOUND = 0x4e,
-		SET_TIMER = 0x4f,
-		CANCEL_TIMER = 0x50,
-		CAMERA_FX = 0x51,
-		COMPLETE_TASK = 0x52,
-		LOG_DEBUG = 0x53,
-		OPEN_UI = 0x54,
-		SET_UI_PROP = 0x55,
-		CLOSE_UI = 0x56,
-		SET_TIME_OF_DAY = 0x57,
-		START_GRANDMA = 0x58,
+		JMP = 0x40,
+		JMP_IF_FALSE = 0x41,
+		JMP_IF_TRUE = 0x42,
+		CALL_SUB = 0x43,
+		CALL_EXT = 0x44,
+		RET = 0x45,
+		HALT = 0x46,
+		PRINT = 0x47,
 	}
 
 	export interface CompiledMetadata {
@@ -86,6 +87,7 @@ export namespace RoutineBytecodeTypes {
 		name: string;
 		kind: "routine" | "subroutine";
 		offset: number;
+		endOffset?: number;
 	}
 
 	export interface CompiledProgram {
@@ -113,10 +115,23 @@ export namespace RoutineBytecodeTypes {
 		disassembly: string;
 	}
 
+	export interface ExternalCallResult {
+		handled: boolean;
+		returnValue?: ConstValue;
+	}
+
 	export interface VmHostApi {
 		loadVar: (key: string) => ConstValue | undefined;
 		saveVar: (key: string, value: ConstValue) => void;
+		deleteVar?: (key: string) => void;
 		print?: (text: string) => void;
+		/**
+		 * Unified external extension dispatcher for GHRB v3 CALL_EXT opcode.
+		 */
+		callExternal?: (fnName: string, args: ConstValue[]) => ExternalCallResult;
+		/**
+		 * Optional typed extension hooks used as fallback when callExternal is not provided directly.
+		 */
 		logDebug?: (channel: string, message: string) => void;
 		callExternalRoutine?: (routineId: string) => { ok: boolean; returnValue?: ConstValue };
 		rotateObject?: (

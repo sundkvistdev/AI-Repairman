@@ -118,15 +118,15 @@ function createDefaultStep(
 		case "set_object_visible":
 			return { type: "set_object_visible", targetId: defaultTarget, visible: true };
 		case "set_signal":
-			return { type: "set_signal", signal: "is_on", value: true, scope: "auto" };
+			return { type: "set_signal", signal: "isOn", value: true, scope: "auto" };
 		case "toggle_signal":
-			return { type: "toggle_signal", signal: "is_on", scope: "auto" };
+			return { type: "toggle_signal", signal: "isOn", scope: "auto" };
 		case "math_op":
-			return { type: "math_op", signal: "use_count", op: "add", value: 1, scope: "auto" };
+			return { type: "math_op", signal: "useCount", op: "add", value: 1, scope: "auto" };
 		case "random":
 			return { type: "random", signal: "roll", min: 1, max: 10, integer: true, scope: "auto" };
 		case "read_solver":
-			return { type: "read_solver", query: "total_watts", storeSignal: "live_watts", scope: "auto" };
+			return { type: "read_solver", query: "totalWatts", storeSignal: "liveWatts", scope: "auto" };
 		case "repeat":
 			return { type: "repeat", count: 3, routineId: "" };
 		case "wait":
@@ -136,7 +136,7 @@ function createDefaultStep(
 		case "set_breaker":
 			return { type: "set_breaker", on: true };
 		case "set_subpart_signal":
-			return { type: "set_subpart_signal", targetId: defaultTarget, signal: "is_on", value: true, scope: "auto" };
+			return { type: "set_subpart_signal", targetId: defaultTarget, signal: "isOn", value: true, scope: "auto" };
 		case "set_component_prop":
 			return {
 				type: "set_component_prop",
@@ -159,7 +159,7 @@ function createDefaultStep(
 		case "open_ui":
 			return { type: "open_ui", screen: "shop" };
 		case "set_ui_prop":
-			return { type: "set_ui_prop", uiId: "gameHud", elementId: "status_bar", property: "text", value: "Ready" };
+			return { type: "set_ui_prop", uiId: "gameHud", elementId: "statusBar", property: "text", value: "Ready" };
 		case "close_ui":
 			return { type: "close_ui", uiId: "gameHud" };
 		case "start_grandma_inspection":
@@ -169,7 +169,7 @@ function createDefaultStep(
 		case "if":
 			return {
 				type: "if",
-				signal: "is_on",
+				signal: "isOn",
 				operator: "==",
 				operand: true,
 				scope: "auto",
@@ -182,7 +182,7 @@ function createDefaultStep(
 			return {
 				type: "context_message",
 				title: "Inspector Note",
-				message: "Power load is {{live_watts}}W.",
+				message: "Power load is {{liveWatts}}W.",
 				buttonLabel: "Understood",
 			};
 		case "hint":
@@ -190,15 +190,15 @@ function createDefaultStep(
 		case "scale_object":
 			return { type: "scale_object", targetId: defaultTarget, scale: [1, 1, 1], mode: "set" };
 		case "lerp_value":
-			return { type: "lerp_value", signal: "lerp_out", from: 0, to: 1, t: 0.5, scope: "auto" };
+			return { type: "lerp_value", signal: "lerpOut", from: 0, to: 1, t: 0.5, scope: "auto" };
 		case "string_op":
-			return { type: "string_op", signal: "label_text", op: "upper", scope: "auto" };
+			return { type: "string_op", signal: "labelText", op: "upper", scope: "auto" };
 		case "set_light_state":
 			return { type: "set_light_state", targetId: defaultTarget, enabled: true, colorHex: "#ffdd88", intensity: 2.5 };
 		case "set_material_prop":
 			return { type: "set_material_prop", targetId: defaultTarget, property: "color", value: "#ff8844" };
 		case "emit_event":
-			return { type: "emit_event", eventName: "custom_event", payload: true };
+			return { type: "emit_event", eventName: "customEvent", payload: true };
 		case "set_timer":
 			return { type: "set_timer", timerId: "timer_1", intervalSec: 1.0, routineId: "", repeat: false };
 		case "cancel_timer":
@@ -214,7 +214,7 @@ function createDefaultStep(
 		case "complete_task":
 			return { type: "complete_task", taskId: "task_vestibule" };
 		case "log_debug":
-			return { type: "log_debug", message: "Debug: {{is_on}}", channel: "info" };
+			return { type: "log_debug", message: "Debug: {{isOn}}", channel: "info" };
 	}
 }
 
@@ -232,7 +232,7 @@ export class SubroutineEditorWorkspace implements StudioUiTypes.StudioWorkspaceC
 	private jsonText = "";
 	private selectedStepIdx: number | null = null;
 	private statusMsg =
-		"Author part-local (@self) or global routines with Visual Steps, Code/Bytecode VM, and live sandbox runner.";
+		"Author part-local (@self) or global routines with Visual Steps, Bytecode VM, and live sandbox runner.";
 	private active = false;
 
 	private soundEngine: SoundEngine | null = null;
@@ -243,7 +243,7 @@ export class SubroutineEditorWorkspace implements StudioUiTypes.StudioWorkspaceC
 	private previewHint: RoutineSystemTypes.ActiveHintMessage | null = null;
 	private previewContextMsg: RoutineSystemTypes.ActiveContextMessage | null = null;
 	private newSigScope: "local" | "global" = "local";
-	private newSigName = "is_on";
+	private newSigName = "isOn";
 	private newSigVal = "true";
 
 	private readonly leftSplit: AquaSplitPane;
@@ -2806,28 +2806,28 @@ export class SubroutineEditorWorkspace implements StudioUiTypes.StudioWorkspaceC
 				logs.push(`set_material_prop -> "${targetId}".${property} = ${JSON.stringify(value)}`),
 			querySolver: (query, targetId) => {
 				const mockMap: Record<RoutineSystemTypes.SolverQueryKind, RoutineSystemTypes.RoutineSignalValue> = {
-					mains_on: true,
-					total_watts: 185,
-					total_amps: 0.8,
-					short_circuit: false,
-					hazard_count: 0,
-					fixture_voltage: 230,
-					fixture_current: 0.26,
-					fixture_lit: true,
-					fixture_switch_on: true,
-					fixture_cover_removed: false,
-					room_name: "Vestibule",
-					player_cash: 250,
-					tasks_completed: 2,
-					time_of_day: "night",
-					player_pos_x: 0,
-					player_pos_y: 0,
-					player_pos_z: 5.6,
-					distance_to_self: 1.8,
-					grandma_passed: false,
-					grandma_active: false,
-					elapsed_sec: 42.5,
-					signal_exists: true,
+					mainsOn: true,
+					totalWatts: 185,
+					totalAmps: 0.8,
+					shortCircuit: false,
+					hazardCount: 0,
+					fixtureVoltage: 230,
+					fixtureCurrent: 0.26,
+					fixtureLit: true,
+					fixtureSwitchOn: true,
+					fixtureCoverRemoved: false,
+					roomName: "Vestibule",
+					playerCash: 250,
+					tasksCompleted: 2,
+					timeOfDay: "night",
+					playerPosX: 0,
+					playerPosY: 0,
+					playerPosZ: 5.6,
+					distanceToSelf: 1.8,
+					grandmaPassed: false,
+					grandmaActive: false,
+					elapsedSec: 42.5,
+					signalExists: true,
 				};
 				const val = mockMap[query];
 				logs.push(`read_solver -> ${query}${targetId ? `(${targetId})` : ""} = ${JSON.stringify(val)}`);

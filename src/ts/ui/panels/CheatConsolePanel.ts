@@ -31,21 +31,22 @@ export class CheatConsolePanel {
 	private godBadge: HTMLElement;
 	private historyBox: HTMLElement;
 	private inputEl: HTMLInputElement;
+	private unbindBackdrop: () => void;
 
 	constructor(opts: CheatConsolePanelOptions) {
 		const win = DomBuilder.createAquaWindow({
-			title: "Apprentice Override Console",
+			title: "Command Console",
 			icon: "wrench",
 			testId: "cheat-modal-window",
 			onClose: opts.onClose,
 			closeTestId: "cheat-close-btn",
-			maxWidth: "660px",
+			width: "min(660px, calc(100vw - 32px))",
 			statusText: "Press [~] or [Esc] to close console",
 		});
 
 		this.godBadge = DomBuilder.el("span", {
-			className: "aqua-text-badge",
-			text: "GODMODE ACTIVE",
+			className: "aqua-text-badge is-active",
+			text: "INSULATED PPE",
 			hidden: !opts.godMode,
 		});
 		win.toolbarEl.classList.remove("hidden");
@@ -130,11 +131,12 @@ export class CheatConsolePanel {
 			{
 				className: "aqua-overlay-backdrop",
 				role: "dialog",
-				ariaLabel: "Cheat Code Entry",
+				ariaLabel: "Command Console",
 				attrs: { "aria-modal": "true" },
 			},
 			win.root,
 		);
+		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
 
 		this.update(opts.godMode, opts.history);
 		window.setTimeout(() => this.inputEl.focus(), 10);
@@ -158,6 +160,7 @@ export class CheatConsolePanel {
 	}
 
 	public dispose(): void {
+		this.unbindBackdrop();
 		this.root.remove();
 	}
 }

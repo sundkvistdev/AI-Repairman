@@ -71,20 +71,22 @@ test("RoutineSystem executes set_component_prop and @self.<Component>.<prop> rou
 	assert.equal(sys.getScopedSignal("part:fx_hall_01", "Collider.enabled"), false);
 });
 
-test("RoutineBytecode compiles, disassembles, and executes set_component_prop + @self scoping", () => {
+test("RoutineBytecode compiles, disassembles, and executes setComponentProp CALL_EXT + @self scoping", () => {
 	const compiled = RoutineBytecode.compile(
 		[
-			"#routine lamp_control",
-			"load_value 1",
-			"save_value @self.door.handle.lamp",
-			'set_component_prop "@self" "Light" "color" "#ffaa33"',
-			"load_value @self.door.handle.lamp",
-			"return_value",
+			"#entry lampControl",
+			"#subroutine lampControl",
+			"\tload_const 1",
+			"\tsave_var @self.door.handle.lamp",
+			'\tcall_ext "setComponentProp" "@self" "Light" "color" "#ffaa33"',
+			"\tload_var @self.door.handle.lamp",
+			"\tret",
+			"#end",
 		].join("\n"),
 	);
 	assert.equal(compiled.ok, true);
 	assert.ok(compiled.program);
-	assert.match(compiled.disassembly, /SET_COMP_PROP/);
+	assert.match(compiled.disassembly, /CALL_EXT\s+"setComponentProp"/);
 
 	const decoded = RoutineBytecode.deserializeProgram(compiled.bytecode);
 	const propCalls: Array<{ target: string; comp: string; prop: string; val: unknown }> = [];

@@ -54,7 +54,7 @@
 				0.12,
 				0.028
 			],
-			"signalBindingOut": "left_rocker",
+			"signalBindingOut": "leftRocker",
 			"templateArgs": {
 				"paddleColor": "#ef4444",
 				"paddleMaterial": "plasticCheap",
@@ -78,7 +78,7 @@
 				0.12,
 				0.028
 			],
-			"signalBindingOut": "right_rocker",
+			"signalBindingOut": "rightRocker",
 			"templateArgs": {
 				"paddleColor": "#10b981",
 				"paddleMaterial": "plasticCheap",
@@ -102,7 +102,7 @@
 				0.215,
 				0.026
 			],
-			"signalBindingIn": "left_rocker",
+			"signalBindingIn": "leftRocker",
 			"templateArgs": {
 				"radius": 0.02,
 				"bezelMaterial": "brassPolished",
@@ -124,7 +124,7 @@
 				0.215,
 				0.026
 			],
-			"signalBindingIn": "right_rocker",
+			"signalBindingIn": "rightRocker",
 			"templateArgs": {
 				"radius": 0.02,
 				"bezelMaterial": "brassPolished",

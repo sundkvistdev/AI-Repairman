@@ -28,6 +28,7 @@ export class SettingsPanel {
 	private contentEl: HTMLElement;
 	private unsubKeybinds: () => void;
 	private captureListener: ((e: KeyboardEvent) => void) | null = null;
+	private unbindBackdrop: () => void;
 	private readonly opts: SettingsPanelOptions;
 
 	constructor(opts: SettingsPanelOptions) {
@@ -36,13 +37,14 @@ export class SettingsPanel {
 		this.graphicsSettings = opts.graphicsSettings;
 
 		const win = DomBuilder.createAquaWindow({
-			title: "Workshop, Keybinds & Performance Settings",
+			title: "Preferences",
 			icon: "settings",
 			testId: "settings-modal-window",
 			onClose: opts.onClose,
 			closeTestId: "settings-close-btn",
-			maxWidth: "780px",
-			statusText: "Configure conductor color standards, lighting/shadows, and layered shortcuts",
+			width: "min(820px, calc(100vw - 32px))",
+			height: "min(600px, calc(100vh - 32px))",
+			statusText: "Configure wiring standards, rendering quality, and shortcuts",
 		});
 
 		const tabs: Array<{ id: SettingsTab; label: string; testId: string }> = [
@@ -69,8 +71,8 @@ export class SettingsPanel {
 		}
 		win.toolbarEl.replaceChildren(tbFrag);
 
-		this.contentEl = DomBuilder.el("div", { className: "aqua-panel p-4 space-y-4 aqua-scroll" });
-		win.bodyEl.style.maxHeight = "74vh";
+		this.contentEl = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4 space-y-4" });
+		win.bodyEl.className = "aqua-window-body aqua-scroll";
 		win.bodyEl.appendChild(this.contentEl);
 
 		this.root = DomBuilder.el(
@@ -78,11 +80,12 @@ export class SettingsPanel {
 			{
 				className: "aqua-overlay-backdrop",
 				role: "dialog",
-				ariaLabel: "Workshop and Graphics Settings",
+				ariaLabel: "Preferences",
 				attrs: { "aria-modal": "true" },
 			},
 			win.root,
 		);
+		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
 
 		this.unsubKeybinds = KeybindManager.subscribe(() => {
 			if (this.activeTab === "keybinds") {
@@ -200,7 +203,7 @@ export class SettingsPanel {
 				),
 				selected
 					? DomBuilder.el("span", {
-							className: "aqua-btn-primary aqua-btn-xs pointer-events-none",
+							className: "aqua-text-badge is-active",
 							text: "Active",
 						})
 					: null,
@@ -688,6 +691,7 @@ export class SettingsPanel {
 
 	public dispose(): void {
 		this.stopListening();
+		this.unbindBackdrop();
 		this.unsubKeybinds();
 		this.root.remove();
 	}

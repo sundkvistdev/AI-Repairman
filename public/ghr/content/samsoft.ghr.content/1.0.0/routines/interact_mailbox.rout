@@ -3,13 +3,16 @@
 #meta description "Reads notices left in the front mailbox and tracks check count."
 #meta contextMode part_local
 #meta contextPartId "mailbox_post"
-#default mailbox_checks 0
+#default mailboxChecks 0
 
-#routine interact_mailbox
-load_value @self.mailbox_checks
-load_value 1
-add
-save_value @self.mailbox_checks
-play_sound "door_open"
-context_message "Grandma's Post Box (Check #{{mailbox_checks}})" "Power Utility Notice: 230V service drop verified on east wall cabinet. Remember to test all switches, earth grounded outlets, and close every fixture cover before Grandma's 3 AM inspection." "Pocket Letter"
-return_value
+#entry interact_mailbox
+
+#subroutine interact_mailbox
+	load_var @self.mailboxChecks
+	load_const 1
+	add
+	save_var @self.mailboxChecks
+	call_ext "playSound" "door_open"
+	call_ext "contextMessage" "$lang:routine.mailbox.title" "$lang:routine.mailbox.body" "$lang:routine.mailbox.confirm"
+	ret
+#end

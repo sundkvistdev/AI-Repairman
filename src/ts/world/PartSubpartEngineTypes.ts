@@ -5,17 +5,17 @@ import { DisposableResource } from "./ThreeResourceDisposer";
 export namespace PartSubpartEngineTypes {
 	export interface FixtureSignalBus {
 		voltage: number;
-		normalized_voltage: number;
+		normalizedVoltage: number;
 		current: number;
-		is_energized: boolean;
-		heating_active: boolean;
-		left_rocker: boolean;
-		right_rocker: boolean;
-		is_on: boolean;
-		cover_closed: boolean;
-		bulb_brightness: number;
-		bulb_color: string;
-		bulb_watts: number;
+		isEnergized: boolean;
+		heatingActive: boolean;
+		leftRocker: boolean;
+		rightRocker: boolean;
+		isOn: boolean;
+		coverClosed: boolean;
+		bulbBrightness: number;
+		bulbColor: string;
+		bulbWatts: number;
 		[key: string]: number | boolean | string;
 	}
 

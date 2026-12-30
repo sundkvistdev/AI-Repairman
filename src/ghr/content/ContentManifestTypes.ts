@@ -13,6 +13,7 @@ export namespace ContentManifestTypes {
 		| "Missions"
 		| "Routines"
 		| "UIs"
+		| "Lang"
 		| "Other";
 
 	export type BuiltinSchemaType =
@@ -41,7 +42,9 @@ export namespace ContentManifestTypes {
 		| "samsoft.ghr.Routine"
 		| "samsoft.ghr.RoutineCollection"
 		| "samsoft.ghr.UI"
-		| "samsoft.ghr.UICollection";
+		| "samsoft.ghr.UICollection"
+		| "samsoft.ghr.Language"
+		| "samsoft.ghr.LanguageCollection";
 
 	export interface GameConfigurationJson {
 		type: "samsoft.ghr.GameConfiguration" | "ghr.GameConfiguration";
@@ -98,6 +101,7 @@ export namespace ContentManifestTypes {
 		missionCollectionFilePaths?: string[];
 		routineCollectionFilePaths?: string[];
 		uiCollectionFilePaths?: string[];
+		languageCollectionFilePaths?: string[];
 		baseGameOverridesFilePath?: string;
 		contentFilePaths?: string[];
 		// Legacy alias support for backward-compatible community mod loading
@@ -111,6 +115,7 @@ export namespace ContentManifestTypes {
 		mapList?: string;
 		routineList?: string;
 		uiList?: string;
+		languageList?: string;
 		baseGameOverrides?: string;
 	}
 
@@ -170,6 +175,20 @@ export namespace ContentManifestTypes {
 	export interface UiCollectionJson extends BaseCollectionJson {
 		type: "samsoft.ghr.UICollection";
 		uiFilePaths: string[];
+	}
+
+	export interface LanguageCollectionJson extends BaseCollectionJson {
+		type: "samsoft.ghr.LanguageCollection";
+		defaultLocale?: string;
+		languageFilePaths: string[];
+	}
+
+	export interface LanguageFileJson {
+		type: "samsoft.ghr.Language";
+		id: string;
+		locale: string;
+		name?: string;
+		entries: Record<string, string>;
 	}
 
 	export interface ParsedSemver {

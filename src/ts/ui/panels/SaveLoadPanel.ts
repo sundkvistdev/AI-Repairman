@@ -17,6 +17,7 @@ export class SaveLoadPanel {
 	private noticeBanner: HTMLElement;
 	private listWrap: HTMLElement;
 	private canSave: boolean;
+	private unbindBackdrop: () => void;
 	private readonly opts: SaveLoadPanelOptions;
 
 	constructor(opts: SaveLoadPanelOptions) {
@@ -24,12 +25,13 @@ export class SaveLoadPanel {
 		this.canSave = opts.canSave;
 
 		const win = DomBuilder.createAquaWindow({
-			title: "Savegames & Slot Manager",
+			title: "Save & Load Shift",
 			icon: "save",
 			testId: "saves-modal-window",
 			onClose: opts.onClose,
 			closeTestId: "saves-close-btn",
-			maxWidth: "660px",
+			width: "min(680px, calc(100vw - 32px))",
+			height: "min(540px, calc(100vh - 32px))",
 			statusText: "F5 Quick Save (Slot 1) · F9 Quick Load (Slot 1) · Autosave before 3 AM inspection",
 		});
 
@@ -40,8 +42,9 @@ export class SaveLoadPanel {
 			text: opts.statusNotice ?? "",
 		});
 
-		this.listWrap = DomBuilder.el("div", { className: "space-y-2 max-h-[55vh] overflow-y-auto aqua-scroll" });
-		const body = DomBuilder.el("div", { className: "aqua-panel p-4" }, this.noticeBanner, this.listWrap);
+		this.listWrap = DomBuilder.el("div", { className: "space-y-2" });
+		const body = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4" }, this.noticeBanner, this.listWrap);
+		win.bodyEl.className = "aqua-window-body aqua-scroll";
 		win.bodyEl.appendChild(body);
 
 		this.root = DomBuilder.el(
@@ -49,11 +52,12 @@ export class SaveLoadPanel {
 			{
 				className: "aqua-overlay-backdrop",
 				role: "dialog",
-				ariaLabel: "Savegames and Slot Manager",
+				ariaLabel: "Save and Load Shift",
 				attrs: { "aria-modal": "true" },
 			},
 			win.root,
 		);
+		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
 
 		this.renderSlots(opts.slots);
 	}
@@ -148,6 +152,7 @@ export class SaveLoadPanel {
 	}
 
 	public dispose(): void {
+		this.unbindBackdrop();
 		this.root.remove();
 	}
 }

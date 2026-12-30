@@ -2,9 +2,12 @@
 #meta name "Mission Task Verified Cue"
 #meta description "Celebrates a completed electrical circuit check with count telemetry."
 
-#routine on_task_completed
-read_solver "tasks_completed" ""
-save_value tasks_completed
-play_sound "cash"
-hint "Circuit Verified! ({{tasks_completed}} task milestone(s) complete)" 3.4
-return_value
+#entry on_task_completed
+
+#subroutine on_task_completed
+	call_ext "readSolver" "tasksCompleted" ""
+	save_var tasksCompleted
+	call_ext "playSound" "cash"
+	call_ext "hint" "$lang:routine.taskCompleted.hint" 3.4
+	ret
+#end

@@ -15,8 +15,8 @@ test("RoutineSystem executes math_op, read_solver, repeat, string interpolation,
 
 	const rs = new RoutineSystem({
 		querySolver: (query) => {
-			if (query === "total_watts") return 1840;
-			if (query === "tasks_completed") return 3;
+			if (query === "totalWatts") return 1840;
+			if (query === "tasksCompleted") return 3;
 			return 1;
 		},
 		moveObject: (targetId, pos, mode) => moved.push({ id: targetId, pos, mode }),
@@ -42,14 +42,14 @@ test("RoutineSystem executes math_op, read_solver, repeat, string interpolation,
 		name: "Expanded Test",
 		description: "Exercises all RoutineSystem instructions",
 		steps: [
-			{ type: "read_solver", query: "total_watts", storeSignal: "w" },
+			{ type: "read_solver", query: "totalWatts", storeSignal: "w" },
 			{ type: "math_op", signal: "w", op: "div", value: 10 },
 			{ type: "math_op", signal: "w", op: "add", value: 16 },
 			{ type: "math_op", signal: "w", op: "clamp", min: 0, max: 250 },
-			{ type: "set_signal", signal: "status_txt", value: "nominal_load" },
+			{ type: "set_signal", signal: "statusTxt", value: "nominal_load" },
 			{
 				type: "if",
-				signal: "status_txt",
+				signal: "statusTxt",
 				operator: "contains",
 				operand: "nominal",
 				thenSteps: [
@@ -68,16 +68,16 @@ test("RoutineSystem executes math_op, read_solver, repeat, string interpolation,
 			{
 				type: "repeat",
 				count: 3,
-				steps: [{ type: "toggle_signal", signal: "pulse_flag" }],
+				steps: [{ type: "toggle_signal", signal: "pulseFlag" }],
 			},
-			{ type: "hint", message: "Load metric={{w}} status={{status_txt}}", timeoutSec: 2 },
+			{ type: "hint", message: "Load metric={{w}} status={{statusTxt}}", timeoutSec: 2 },
 		],
 	});
 
 	const res = rs.executeRoutine("test_expanded_pipeline");
 	assert.equal(res.ok, true);
 	assert.equal(rs.getSignal("w"), 200);
-	assert.equal(rs.getSignal("pulse_flag"), true);
+	assert.equal(rs.getSignal("pulseFlag"), true);
 	assert.deepEqual(cashAwarded, [75]);
 	assert.ok(sounds.includes("switch_click"));
 	assert.ok(fxList.includes("sparks:brk_1"));
@@ -97,11 +97,11 @@ test("Built-in JSON routines execute gameplay interactions cleanly", () => {
 
 	const rs = new RoutineSystem({
 		querySolver: (q) => {
-			if (q === "mains_on") return true;
-			if (q === "total_watts") return 120;
-			if (q === "total_amps") return 0.52;
-			if (q === "hazard_count") return 0;
-			if (q === "short_circuit") return false;
+			if (q === "mainsOn") return true;
+			if (q === "totalWatts") return 120;
+			if (q === "totalAmps") return 0.52;
+			if (q === "hazardCount") return 0;
+			if (q === "shortCircuit") return false;
 			return 0;
 		},
 		rotateObject: (targetId, rotDeg) => rotated.push({ targetId, rotDeg }),
@@ -119,18 +119,18 @@ test("Built-in JSON routines execute gameplay interactions cleanly", () => {
 	assert.ok(ids.includes("on_task_completed"));
 
 	// Toggle street light ON then OFF
-	rs.setSignal("street_light_on", false);
+	rs.setSignal("streetLightOn", false);
 	rs.executeRoutine("interact_street_light");
-	assert.equal(rs.getSignal("street_light_on"), true);
+	assert.equal(rs.getSignal("streetLightOn"), true);
 	assert.equal(subSignals[subSignals.length - 1]?.value, true);
 
 	rs.executeRoutine("interact_street_light");
-	assert.equal(rs.getSignal("street_light_on"), false);
+	assert.equal(rs.getSignal("streetLightOn"), false);
 	assert.equal(subSignals[subSignals.length - 1]?.value, false);
 
 	// Front door opens and closes
 	rs.executeRoutine("interact_front_door");
-	assert.equal(rs.getSignal("front_door_open"), true);
+	assert.equal(rs.getSignal("frontDoorOpen"), true);
 	assert.deepEqual(rotated[rotated.length - 1], { targetId: "frontDoor", rotDeg: [0, -82, 0] });
 
 	// Utility meter queries solver metrics and displays live telemetry modal
@@ -206,16 +206,16 @@ test("Part-local subroutine context isolates local signals and resolves @self / 
 		name: "Part Local Lamp Toggle",
 		contextMode: "part_local",
 		contextPartId: "street_light",
-		defaultSignals: { is_lit: false, clicks: 0 },
+		defaultSignals: { isLit: false, clicks: 0 },
 		steps: [
-			{ type: "toggle_signal", signal: "is_lit" },
+			{ type: "toggle_signal", signal: "isLit" },
 			{ type: "math_op", signal: "clicks", op: "add", value: 1 },
-			{ type: "math_op", signal: "total_all_clicks", op: "add", value: 1, scope: "global" },
-			{ type: "set_subpart_signal", targetId: "@self", signal: "is_lit", value: true },
+			{ type: "math_op", signal: "totalAllClicks", op: "add", value: 1, scope: "global" },
+			{ type: "set_subpart_signal", targetId: "@self", signal: "isLit", value: true },
 			{ type: "rotate_object", targetId: "@subpart:door_pivot", rotDeg: [0, 90, 0], mode: "set" },
 			{
 				type: "hint",
-				message: "{{@part}} in {{@room}} lit={{is_lit}} localClicks={{clicks}} globalClicks={{global.total_all_clicks}}",
+				message: "{{@part}} in {{@room}} lit={{isLit}} localClicks={{clicks}} globalClicks={{global.totalAllClicks}}",
 			},
 		],
 	});
@@ -233,22 +233,17 @@ test("Part-local subroutine context isolates local signals and resolves @self / 
 		room: "Porch",
 	};
 
-	// Trigger lamp A twice and lamp B once
 	rs.executeRoutine("test_part_local_lamp", undefined, 0, ctxA);
 	rs.executeRoutine("test_part_local_lamp", undefined, 0, ctxB);
 	rs.executeRoutine("test_part_local_lamp", undefined, 0, ctxA);
 
-	// Global signal map should NOT contain local is_lit/clicks, only total_all_clicks = 3
-	assert.equal(rs.getSignal("is_lit"), undefined);
+	assert.equal(rs.getSignal("isLit"), undefined);
 	assert.equal(rs.getSignal("clicks"), undefined);
-	assert.equal(rs.getSignal("total_all_clicks"), 3);
+	assert.equal(rs.getSignal("totalAllClicks"), 3);
 
-	// Scope A toggled true -> false -> wait: set_subpart_signal also sets local "is_lit" = true when targetId is @self!
-	// Wait: let's check clicks for A (=2) vs B (=1)!
 	assert.equal(rs.getScopedSignal("part:prop_lamp_a", "clicks"), 2);
 	assert.equal(rs.getScopedSignal("part:prop_lamp_b", "clicks"), 1);
 
-	// Verify @self resolved per instance and @subpart:door_pivot kept owner context
 	assert.equal(subpartUpdates[0]?.targetId, "prop_lamp_a");
 	assert.equal(subpartUpdates[1]?.targetId, "prop_lamp_b");
 	assert.equal(rotated[0]?.targetId, "door_pivot");
@@ -260,7 +255,7 @@ test("Part-local subroutine context isolates local signals and resolves @self / 
 	assert.ok(hints[2]?.includes("localClicks=2 globalClicks=3"));
 });
 
-test("Nested subpart signal paths (@self.door.handle.lamp) and cross-routine subroutine calls (other_routine.sub_routine)", () => {
+test("Nested subpart signal paths (@self.door.handle.lamp) and cross-routine subroutine calls (otherRoutine.subRoutine)", () => {
 	const rotated: Array<{ targetId: string; subpartId?: string; rotDeg: [number, number, number] }> = [];
 	const subpartWrites: Array<{ targetId: string; signal: string; value: unknown; subpartPath?: string }> = [];
 	const hints: string[] = [];
@@ -276,35 +271,38 @@ test("Nested subpart signal paths (@self.door.handle.lamp) and cross-routine sub
 	});
 
 	rs.registerInlineRoutine({
-		id: "other_routine",
+		id: "otherRoutine",
 		name: "Shared Subroutines Library",
 		contextMode: "part_local",
 		routineMode: "bytecode",
 		sourceCode: [
-			"#routine other_routine",
-			"return_value",
-			"#subroutine sub_routine",
-			"load_value true",
-			"save_value @self.door.handle.lamp",
-			'hint "Lamp={{@self.door.handle.lamp}}" 2',
-			"return_value",
+			"#entry otherRoutine",
+			"#subroutine otherRoutine",
+			"\tret",
+			"#end",
+			"#subroutine subRoutine",
+			"\tload_const true",
+			"\tsave_var @self.door.handle.lamp",
+			'\tcall_ext "hint" "Lamp={{@self.door.handle.lamp}}" 2',
+			"\tret",
+			"#end",
 		].join("\n"),
 		steps: [],
 	});
 
 	rs.registerInlineRoutine({
-		id: "caller_visual",
+		id: "callerVisual",
 		name: "Visual Cross Caller",
 		contextMode: "part_local",
 		steps: [
 			{ type: "set_signal", signal: "@self.door.handle.lamp", value: false },
-			{ type: "call_subroutine", routineId: "other_routine.sub_routine" },
+			{ type: "call_subroutine", routineId: "otherRoutine.subRoutine" },
 			{ type: "rotate_object", targetId: "@self.door.handle", rotDeg: [0, 35, 0], mode: "set" },
 		],
 	});
 
 	const ctx = { partInstanceId: "pilot_inst_1", partAssetId: "pilot_indicator_panel" };
-	const res = rs.executeRoutine("caller_visual", undefined, 0, ctx);
+	const res = rs.executeRoutine("callerVisual", undefined, 0, ctx);
 	assert.equal(res.ok, true);
 	assert.equal(rs.getScopedSignal("part:pilot_inst_1", "door.handle.lamp"), true);
 	assert.equal(subpartWrites[0]?.signal, "door.handle.lamp");
@@ -324,9 +322,9 @@ test("Expanded RoutineSystem instructions execute lerp, string_op, scale_object,
 
 	const rs = new RoutineSystem({
 		querySolver: (q, tid) => {
-			if (q === "player_pos_x") return 1.5;
-			if (q === "distance_to_self") return tid === "lamp_1" ? 2.25 : 9;
-			if (q === "signal_exists") return tid === "phase_label";
+			if (q === "playerPosX") return 1.5;
+			if (q === "distanceToSelf") return tid === "lamp_1" ? 2.25 : 9;
+			if (q === "signalExists") return tid === "phaseLabel";
 			return 0;
 		},
 		scaleObject: (targetId, scale, mode) => scaled.push({ id: targetId, scale, mode }),
@@ -339,22 +337,22 @@ test("Expanded RoutineSystem instructions execute lerp, string_op, scale_object,
 	});
 
 	rs.registerInlineRoutine({
-		id: "test_full_step_palette",
+		id: "testFullStepPalette",
 		name: "Full Step Palette Test",
 		steps: [
 			{ type: "lerp_value", signal: "fade", from: 0, to: 100, t: 0.25 },
 			{ type: "math_op", signal: "fade", op: "sqrt" },
-			{ type: "set_signal", signal: "phase_label", value: "alpha" },
-			{ type: "string_op", signal: "phase_label", op: "concat", argA: "_01", storeSignal: "phase_label" },
-			{ type: "string_op", signal: "phase_label", op: "upper" },
-			{ type: "read_solver", query: "player_pos_x", storeSignal: "px" },
-			{ type: "read_solver", query: "distance_to_self", targetId: "lamp_1", storeSignal: "dist" },
+			{ type: "set_signal", signal: "phaseLabel", value: "alpha" },
+			{ type: "string_op", signal: "phaseLabel", op: "concat", argA: "_01", storeSignal: "phaseLabel" },
+			{ type: "string_op", signal: "phaseLabel", op: "upper" },
+			{ type: "read_solver", query: "playerPosX", storeSignal: "px" },
+			{ type: "read_solver", query: "distanceToSelf", targetId: "lamp_1", storeSignal: "dist" },
 			{ type: "scale_object", targetId: "lamp_1", scale: [1.5, 1.5, 1.5], mode: "set" },
 			{ type: "set_light_state", targetId: "lamp_1", enabled: true, intensity: 2.5, colorHex: "#ffeeaa" },
 			{ type: "set_material_prop", targetId: "lamp_1", property: "emissiveIntensity", value: 1.8 },
 			{
 				type: "switch_case",
-				signal: "phase_label",
+				signal: "phaseLabel",
 				cases: [
 					{
 						value: "ALPHA_01",
@@ -365,26 +363,26 @@ test("Expanded RoutineSystem instructions execute lerp, string_op, scale_object,
 					},
 				],
 			},
-			{ type: "set_signal", signal: "loop_i", value: 0 },
+			{ type: "set_signal", signal: "loopI", value: 0 },
 			{
 				type: "while_loop",
-				signal: "loop_i",
+				signal: "loopI",
 				operator: "<",
 				operand: 3,
 				maxIterations: 10,
-				steps: [{ type: "math_op", signal: "loop_i", op: "add", value: 1 }],
+				steps: [{ type: "math_op", signal: "loopI", op: "add", value: 1 }],
 			},
-			{ type: "log_debug", channel: "info", message: "dist={{dist}} loop={{loop_i}}" },
+			{ type: "log_debug", channel: "info", message: "dist={{dist}} loop={{loopI}}" },
 		],
 	});
 
-	const res = rs.executeRoutine("test_full_step_palette");
+	const res = rs.executeRoutine("testFullStepPalette");
 	assert.equal(res.ok, true);
-	assert.equal(rs.getSignal("fade"), 5); // sqrt(25)
-	assert.equal(rs.getSignal("phase_label"), "ALPHA_01");
+	assert.equal(rs.getSignal("fade"), 5);
+	assert.equal(rs.getSignal("phaseLabel"), "ALPHA_01");
 	assert.equal(rs.getSignal("px"), 1.5);
 	assert.equal(rs.getSignal("dist"), 2.25);
-	assert.equal(rs.getSignal("loop_i"), 3);
+	assert.equal(rs.getSignal("loopI"), 3);
 	assert.equal(scaled[0]?.id, "lamp_1");
 	assert.deepEqual(lights[0], { id: "lamp_1", on: true, intensity: 2.5, color: "#ffeeaa" });
 	assert.deepEqual(mats[0], { id: "lamp_1", prop: "emissiveIntensity", value: 1.8 });

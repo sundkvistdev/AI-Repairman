@@ -145,7 +145,7 @@
 				3.84,
 				0
 			],
-			"signalBindingIn": "street_light_on",
+			"signalBindingIn": "streetLightOn",
 			"templateArgs": {
 				"radius": 0.11,
 				"offColor": "#453a2a",
@@ -164,7 +164,7 @@
 				3.74,
 				0
 			],
-			"signalBindingIn": "street_light_on",
+			"signalBindingIn": "streetLightOn",
 			"templateArgs": {
 				"lightType": "point",
 				"color": "#ffbd66",

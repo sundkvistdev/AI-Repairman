@@ -86,7 +86,7 @@
 								0,
 								0.012
 							],
-							"signalBindingIn": "is_on",
+							"signalBindingIn": "isOn",
 							"templateArgs": {
 								"radius": 0.024,
 								"bezelMaterial": "brassPolished",
@@ -112,7 +112,7 @@
 				0.12,
 				0.032
 			],
-			"signalBindingOut": "is_on",
+			"signalBindingOut": "isOn",
 			"interactable": {
 				"enabled": true,
 				"label": "Toggle Pilot Rocker",

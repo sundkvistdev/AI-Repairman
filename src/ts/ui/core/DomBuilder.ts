@@ -178,6 +178,16 @@ export const DomBuilder = {
 		return DomBuilder.el("div", { className: "aqua-traffic-lights" }, red, yellow, green);
 	},
 
+	bindBackdropClose(backdropEl: HTMLElement, onClose: () => void): () => void {
+		const onMouseDown = (ev: MouseEvent) => {
+			if (ev.target === backdropEl && ev.button === 0) {
+				onClose();
+			}
+		};
+		backdropEl.addEventListener("mousedown", onMouseDown);
+		return () => backdropEl.removeEventListener("mousedown", onMouseDown);
+	},
+
 	createAquaWindow(options: {
 		title: string;
 		icon?: string;
@@ -187,6 +197,9 @@ export const DomBuilder = {
 		toolbarChildren?: DomChild[];
 		statusText?: string;
 		maxWidth?: string;
+		width?: string;
+		height?: string;
+		minHeight?: string;
 	}): AquaWindowHandle {
 		const titleText = DomBuilder.el("span", { className: "aqua-titlebar-text", text: options.title });
 		const lights = DomBuilder.createTrafficLights(options.onClose, `Close ${options.title}`);
@@ -222,12 +235,28 @@ export const DomBuilder = {
 			className: "aqua-statusbar",
 			text: options.statusText ?? "",
 		});
+		const winStyle: Record<string, string> = {};
+		if (options.width) {
+			winStyle.width = options.width;
+		} else if (options.maxWidth) {
+			winStyle.maxWidth = options.maxWidth;
+			winStyle.width = "100%";
+		}
+		if (options.maxWidth) {
+			winStyle.maxWidth = options.maxWidth;
+		}
+		if (options.height) {
+			winStyle.height = options.height;
+		}
+		if (options.minHeight) {
+			winStyle.minHeight = options.minHeight;
+		}
 		const root = DomBuilder.el(
 			"div",
 			{
 				className: "aqua-window",
 				testId: options.testId,
-				style: options.maxWidth ? { maxWidth: options.maxWidth, width: "100%" } : undefined,
+				style: Object.keys(winStyle).length > 0 ? winStyle : undefined,
 			},
 			titleBar,
 			toolbarEl,

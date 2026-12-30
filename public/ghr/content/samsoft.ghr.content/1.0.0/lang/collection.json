@@ -1,0 +1,8 @@
+{
+	"type": "samsoft.ghr.LanguageCollection",
+	"id": "languages",
+	"defaultLocale": "en_us",
+	"languageFilePaths": [
+		"en_us.lang.json"
+	]
+}

@@ -278,7 +278,7 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 
 		const splitGrid = DomBuilder.el(
 			"div",
-			{ className: "grid min-h-0 flex-1 grid-cols-1 gap-1 lg:grid-cols-12" },
+			{ className: "grid min-h-0 flex-1 grid-cols-1 gap-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)]" },
 			this.listHost,
 			this.inspectorHost,
 		);

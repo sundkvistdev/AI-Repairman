@@ -129,7 +129,7 @@ const WORKSPACE_TAB_DEFS: Array<{
 	{ id: "assets", testId: "dev-tab-assets", icon: "folder", label: "Assets" },
 	{ id: "missions", testId: "dev-tab-missions", icon: "check", label: "Missions" },
 	{ id: "routines", testId: "dev-tab-routines", icon: "code", label: "Subroutines" },
-	{ id: "baseGameEditor", testId: "dev-tab-base-game", icon: "sliders", label: "baseGameEditor" },
+	{ id: "baseGameEditor", testId: "dev-tab-base-game", icon: "sliders", label: "Game Config" },
 ];
 
 function resolveExpectedCategory(
@@ -225,10 +225,8 @@ export class DeveloperStudioWindow {
 	private readonly historyStackTextEl: HTMLSpanElement;
 	private readonly historyPopoverEl: HTMLElement;
 	private readonly historyListEl: HTMLElement;
-	private readonly settingsBtn: HTMLButtonElement;
-	private readonly exportModeSelect: HTMLSelectElement;
-	private readonly resetBtn: HTMLButtonElement;
 	private readonly zipInput: HTMLInputElement;
+	private hasCustomContent = false;
 
 	private readonly toolStripEl: HTMLElement;
 	private readonly toolButtonsHost: HTMLElement;
@@ -327,7 +325,7 @@ export class DeveloperStudioWindow {
 			DomBuilder.el(
 				"span",
 				{ className: "inline-flex items-center gap-1.5 px-2 font-bold tracking-tight text-[#14171c]" },
-				AquaIcons.create("apple", "h-3.5 w-3.5 text-[#1f2937]"),
+				AquaIcons.create("brand", "h-3.5 w-3.5 text-[#1f2937]"),
 				DomBuilder.el("span", { className: "text-[11px]", text: "REPAIRMAN STUDIO" }),
 			),
 		);
@@ -454,37 +452,6 @@ export class DeveloperStudioWindow {
 			this.historyListEl,
 		);
 
-		this.settingsBtn = DomBuilder.el(
-			"button",
-			{
-				type: "button",
-				testId: "dev-editor-settings-btn",
-				title: "Editor Preferences (F10)",
-				className: "aqua-seg-btn aqua-btn-xs font-bold",
-				onClick: () => {
-					this.showEditorSettings = !this.showEditorSettings;
-					this.syncSettingsUi();
-				},
-			},
-			AquaIcons.create("settings", "h-3 w-3"),
-			DomBuilder.el("span", { text: "F10 Prefs" }),
-		);
-
-		this.exportModeSelect = DomBuilder.el(
-			"select",
-			{
-				testId: "dev-export-mode-select",
-				title: "Package Manifest Export Mode (addon or replace)",
-				className: "aqua-select py-0.5 text-[10px] font-bold",
-				onChange: () => {
-					this.exportMode = this.exportModeSelect.value as RuntimeZipPackageTypes.ModPackageType;
-				},
-			},
-			DomBuilder.el("option", { value: "addon", text: "Mode: addon" }),
-			DomBuilder.el("option", { value: "replace", text: "Mode: replace" }),
-		);
-		this.exportModeSelect.value = this.exportMode;
-
 		this.zipInput = DomBuilder.el("input", {
 			type: "file",
 			testId: "dev-import-zip-input",
@@ -494,20 +461,6 @@ export class DeveloperStudioWindow {
 				void this.handleImportZipFile(this.zipInput.files?.[0] ?? null);
 			},
 		});
-
-		this.resetBtn = DomBuilder.el(
-			"button",
-			{
-				type: "button",
-				testId: "dev-reset-btn",
-				hidden: true,
-				title: "Reset custom local edits",
-				className: "aqua-btn-danger aqua-btn-xs font-bold",
-				onClick: () => this.handleResetCustomContent(),
-			},
-			AquaIcons.create("trash", "h-3 w-3"),
-			DomBuilder.el("span", { text: "Reset" }),
-		);
 
 		const topDockBar = DomBuilder.el(
 			"div",
@@ -524,52 +477,13 @@ export class DeveloperStudioWindow {
 					this.historyStackBtn,
 					this.historyPopoverEl,
 				),
-				this.settingsBtn,
-				this.exportModeSelect,
-				DomBuilder.el(
-					"button",
-					{
-						type: "button",
-						testId: "dev-export-zip-btn",
-						title: "Export custom parts, maps, missions, routines, assets, overrides, and baked .obj meshes to ZIP",
-						className: "aqua-btn aqua-btn-xs font-bold text-[#1d5fd1]",
-						onClick: () => this.handleExportZip(),
-					},
-					AquaIcons.create("zip", "h-3 w-3"),
-					DomBuilder.el("span", { text: "ZIP" }),
-				),
-				DomBuilder.el(
-					"button",
-					{
-						type: "button",
-						testId: "dev-export-core-zip-btn",
-						title: "Export complete default Core Asset Pack ZIP",
-						className: "aqua-btn aqua-btn-xs font-bold",
-						onClick: () => this.handleExportCorePackZip(),
-					},
-					AquaIcons.create("cube", "h-3 w-3"),
-					DomBuilder.el("span", { text: "Core ZIP" }),
-				),
 				this.zipInput,
 				DomBuilder.el(
 					"button",
 					{
 						type: "button",
-						testId: "dev-import-zip-btn",
-						title: "Import studio bundle or manifest mod (.zip)",
-						className: "aqua-btn aqua-btn-xs font-bold",
-						onClick: () => this.zipInput.click(),
-					},
-					AquaIcons.create("upload", "h-3 w-3"),
-					DomBuilder.el("span", { text: "Import" }),
-				),
-				this.resetBtn,
-				DomBuilder.el(
-					"button",
-					{
-						type: "button",
 						testId: "dev-editor-close",
-						title: "Exit Developer Editor (Shift+Click: force exit to Title Screen)",
+						title: "Exit Developer Editor (Shift+Click: exit to Title Screen)",
 						className: "aqua-btn aqua-btn-xs font-bold",
 						onClick: (ev) => this.handleMenuExit(ev),
 					},
@@ -984,7 +898,7 @@ export class DeveloperStudioWindow {
 			if (!this.isOpen) return;
 			if (ev.key === "F10") {
 				ev.preventDefault();
-				ev.stopPropagation();
+				ev.stopImmediatePropagation();
 				this.showEditorSettings = !this.showEditorSettings;
 				this.syncSettingsUi();
 				return;
@@ -992,21 +906,28 @@ export class DeveloperStudioWindow {
 			if (ev.key === "Escape") {
 				if (this.openMenu) {
 					ev.preventDefault();
-					ev.stopPropagation();
+					ev.stopImmediatePropagation();
 					this.closeTopMenu();
 					return;
 				}
 				if (!this.dialogHost.root.hidden) {
 					ev.preventDefault();
-					ev.stopPropagation();
+					ev.stopImmediatePropagation();
 					this.dialogHost.close();
 					return;
 				}
 				if (this.showHistoryStack) {
 					ev.preventDefault();
-					ev.stopPropagation();
+					ev.stopImmediatePropagation();
 					this.showHistoryStack = false;
 					this.syncHistoryUi();
+					return;
+				}
+				if (this.showEditorSettings) {
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+					this.showEditorSettings = false;
+					this.syncSettingsUi();
 					return;
 				}
 			}
@@ -1016,13 +937,13 @@ export class DeveloperStudioWindow {
 			if (k === "z" && !ev.shiftKey) {
 				if (this.historyManager.canUndo()) {
 					ev.preventDefault();
-					ev.stopPropagation();
+					ev.stopImmediatePropagation();
 					this.handleGlobalUndo();
 				}
 			} else if ((k === "z" && ev.shiftKey) || (k === "y" && !ev.shiftKey)) {
 				if (this.historyManager.canRedo()) {
 					ev.preventDefault();
-					ev.stopPropagation();
+					ev.stopImmediatePropagation();
 					this.handleGlobalRedo();
 				}
 			}
@@ -1458,7 +1379,7 @@ export class DeveloperStudioWindow {
 				);
 				f.appendChild(DomBuilder.el("div", { className: "aqua-divider-h" }));
 				f.appendChild(
-					makeMenuRow("Import…", {
+					makeMenuRow("Import Asset or Package…", {
 						icon: "upload",
 						testId: "menu-file-import",
 						onClick: () => {
@@ -1468,10 +1389,58 @@ export class DeveloperStudioWindow {
 					}),
 				);
 				f.appendChild(
-					makeMenuRow("Export…", {
+					makeMenuRow("Import Bundle Archive (.zip)…", {
+						icon: "zip",
+						testId: "dev-import-zip-btn",
+						onClick: () => {
+							this.closeTopMenu();
+							this.zipInput.click();
+						},
+					}),
+				);
+				f.appendChild(
+					makeMenuRow("Export Active Item…", {
 						icon: "download",
 						testId: "menu-file-export",
 						onClick: () => this.handleMenuFileExport(),
+					}),
+				);
+				f.appendChild(
+					makeMenuRow(`Export Content Package (.zip, ${this.exportMode})…`, {
+						icon: "zip",
+						testId: "dev-export-zip-btn",
+						onClick: () => {
+							this.closeTopMenu();
+							this.handleExportZip();
+						},
+					}),
+				);
+				f.appendChild(
+					makeMenuRow(`Export Core Asset Pack (.zip, ${this.exportMode})…`, {
+						icon: "cube",
+						testId: "dev-export-core-zip-btn",
+						onClick: () => {
+							this.closeTopMenu();
+							this.handleExportCorePackZip();
+						},
+					}),
+				);
+				f.appendChild(
+					makeMenuRow("Package Mode: Addon", {
+						checked: this.exportMode === "addon",
+						onClick: () => {
+							this.exportMode = "addon";
+							this.renderMenuDropdown("file");
+						},
+					}),
+				);
+				f.appendChild(
+					makeMenuRow("Package Mode: Replace", {
+						checked: this.exportMode === "replace",
+						onClick: () => {
+							this.exportMode = "replace";
+							this.renderMenuDropdown("file");
+						},
 					}),
 				);
 				f.appendChild(DomBuilder.el("div", { className: "aqua-divider-h" }));
@@ -1639,9 +1608,11 @@ export class DeveloperStudioWindow {
 				);
 			} else if (id === "tools") {
 				f.appendChild(
-					makeMenuRow("Preferences / Settings…", {
+					makeMenuRow("Editor Preferences…", {
 						icon: "settings",
+						testId: "dev-editor-settings-btn",
 						shortcut: "F10",
+						checked: this.showEditorSettings,
 						onClick: () => {
 							this.closeTopMenu();
 							this.showEditorSettings = !this.showEditorSettings;
@@ -1652,6 +1623,7 @@ export class DeveloperStudioWindow {
 				f.appendChild(
 					makeMenuRow("Global Action History Stack", {
 						icon: "sliders",
+						checked: this.showHistoryStack,
 						onClick: () => {
 							this.closeTopMenu();
 							this.showHistoryStack = !this.showHistoryStack;
@@ -1684,29 +1656,23 @@ export class DeveloperStudioWindow {
 				);
 				f.appendChild(DomBuilder.el("div", { className: "aqua-divider-h" }));
 				f.appendChild(
-					makeMenuRow("Export Content Package (.zip)…", {
-						icon: "zip",
-						onClick: () => {
-							this.closeTopMenu();
-							this.handleExportZip();
-						},
-					}),
-				);
-				f.appendChild(
-					makeMenuRow("Export Core Asset Pack (.zip)…", {
-						icon: "cube",
-						onClick: () => {
-							this.closeTopMenu();
-							this.handleExportCorePackZip();
-						},
-					}),
-				);
-				f.appendChild(
-					makeMenuRow("Base Game Asset References", {
+					makeMenuRow("Game Config & Overrides", {
 						icon: "sliders",
 						onClick: () => {
 							this.closeTopMenu();
 							this.handleWorkspaceTabClick("baseGameEditor");
+						},
+					}),
+				);
+				f.appendChild(
+					makeMenuRow("Reset Local Custom Content…", {
+						icon: "trash",
+						testId: "dev-reset-btn",
+						danger: true,
+						disabled: !this.hasCustomContent,
+						onClick: () => {
+							this.closeTopMenu();
+							this.handleResetCustomContent();
 						},
 					}),
 				);
@@ -2146,7 +2112,6 @@ export class DeveloperStudioWindow {
 		this.root.style.setProperty("--studio-ui-scale", String(s.uiScale));
 		this.root.style.zoom = String(s.uiScale);
 
-		this.settingsBtn.classList.toggle("is-active", this.showEditorSettings);
 		this.settingsPopoverEl.hidden = !this.showEditorSettings;
 
 		this.prefDropdownPreviewsCb.checked = s.showDropdownPreviews;
@@ -2208,7 +2173,7 @@ export class DeveloperStudioWindow {
 			`· ${summary.houseCount}M·${summary.partCount}P·${summary.missionCount}Q·${summary.routineCount}R·${assetTotal}A`,
 		);
 
-		const hasCustom =
+		this.hasCustomContent =
 			summary.houseCount > 0 ||
 			summary.partCount > 0 ||
 			summary.missionCount > 0 ||
@@ -2216,7 +2181,6 @@ export class DeveloperStudioWindow {
 			assetTotal > 0 ||
 			(summary.bakedObjCount ?? 0) > 0 ||
 			Boolean(activeMeta);
-		this.resetBtn.hidden = !hasCustom;
 
 		if (activeMeta?.replaceBaseAssets) {
 			this.replaceWarningBannerEl.hidden = false;

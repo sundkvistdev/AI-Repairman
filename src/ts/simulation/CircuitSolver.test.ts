@@ -1018,10 +1018,10 @@ test("RoutineSystem executes JSON subroutines: rotate_object (degrees), if, call
 	assert.ok(rs.listRoutines().some((r) => r.id === "sample_door_toggle"));
 	assert.ok(rs.listRoutines().some((r) => r.id === "safety_notice"));
 
-	// First execution: sample_door_open undefined/false -> opens to [0, 85, 0] and emits hint
+	// First execution: sampleDoorOpen undefined/false -> opens to [0, 85, 0] and emits hint
 	const res1 = rs.executeRoutine("sample_door_toggle");
 	assert.equal(res1.ok, true);
-	assert.equal(rs.getSignal("sample_door_open"), true);
+	assert.equal(rs.getSignal("sampleDoorOpen"), true);
 	assert.deepEqual(rotated[rotated.length - 1], {
 		targetId: "door_pivot",
 		rotDeg: [0, 85, 0],
@@ -1029,10 +1029,10 @@ test("RoutineSystem executes JSON subroutines: rotate_object (degrees), if, call
 	});
 	assert.ok(hints.some((h) => h.timeoutSec === 3.0));
 
-	// Second execution: sample_door_open == true -> closes back to [0, 0, 0]
+	// Second execution: sampleDoorOpen == true -> closes back to [0, 0, 0]
 	const res2 = rs.executeRoutine("sample_door_toggle");
 	assert.equal(res2.ok, true);
-	assert.equal(rs.getSignal("sample_door_open"), false);
+	assert.equal(rs.getSignal("sampleDoorOpen"), false);
 	assert.deepEqual(rotated[rotated.length - 1], {
 		targetId: "door_pivot",
 		rotDeg: [0, 0, 0],
@@ -1043,7 +1043,7 @@ test("RoutineSystem executes JSON subroutines: rotate_object (degrees), if, call
 	const resNotice = rs.executeRoutine("safety_notice");
 	assert.equal(resNotice.ok, true);
 	assert.equal(contextMessages.length, 1);
-	assert.equal(contextMessages[0].title, "Apprentice Safety Briefing");
+	assert.equal(contextMessages[0].title, "Electrical Safety Reminder");
 	assert.ok(hints.some((h) => h.timeoutSec === 4.0));
 });
 

@@ -34,6 +34,9 @@
 	"uiCollectionFilePaths": [
 		"uis/collection.json"
 	],
+	"languageCollectionFilePaths": [
+		"lang/collection.json"
+	],
 	"contentFilePaths": [
 		"checksums.json",
 		"audio/cable_tag.sound.json",
@@ -49,6 +52,8 @@
 		"audio/switch_off.sound.json",
 		"audio/switch_on.sound.json",
 		"audio/wire_snap.sound.json",
+		"lang/collection.json",
+		"lang/en_us.lang.json",
 		"maps/collection.json",
 		"maps/house0.map.json",
 		"maps/house0_geometry.json",

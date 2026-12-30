@@ -1,58 +1,69 @@
 #meta id "titleScreenRoutine"
 #meta name "Title Screen Controller"
-#meta description "Controls the title screen."
+#meta description "Controls title screen window menus, mission selection, and modal launches."
 
-#routine titleScreenRoutine
-return_value
+#entry titleScreenRoutine
+
+#subroutine titleScreenRoutine
+	ret
+#end
 
 #subroutine toggleAppMenu
-load_value title_menu_open
-load_value "app"
-eq
-jmp_if_false @open_app
-load_value ""
-save_value title_menu_open
-return_value
-open_app:
-load_value "app"
-save_value title_menu_open
-return_value
+	load_var titleMenuOpen
+	load_const "app"
+	eq
+	jmp_if_false @openApp
+	load_const ""
+	save_var titleMenuOpen
+	ret
+openApp:
+	load_const "app"
+	save_var titleMenuOpen
+	ret
+#end
 
 #subroutine closeMenus
-load_value ""
-save_value title_menu_open
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	ret
+#end
 
 #subroutine startBtnClick
-load_value ""
-save_value title_menu_open
-emit_event "ui_start_shift"
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	call_ext "emitEvent" "ui_start_shift"
+	ret
+#end
 
 #subroutine openSavesClick
-load_value ""
-save_value title_menu_open
-open_ui "saves"
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	call_ext "openUi" "saves"
+	ret
+#end
 
 #subroutine openSettingsClick
-load_value ""
-save_value title_menu_open
-open_ui "settings"
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	call_ext "openUi" "settings"
+	ret
+#end
 
 #subroutine openDevEditorClick
-load_value ""
-save_value title_menu_open
-open_ui "developer"
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	call_ext "openUi" "developer"
+	ret
+#end
 
 #subroutine aboutClick
-load_value ""
-save_value title_menu_open
-context_message "About Repairman" "Repairman — Electrical Diagnostics & Contracting. Samsoft GHR Engine 2.0.0 with Aqua JSON UI & Subroutine VM." "OK"
-return_value
+	load_const ""
+	save_var titleMenuOpen
+	call_ext "contextMessage" "$lang:routine.about.title" "$lang:routine.about.body" "$lang:routine.about.confirm"
+	ret
+#end
 
 #subroutine selectMission
-emit_event "ui_select_mission"
-return_value
+	call_ext "emitEvent" "ui_select_mission"
+	ret
+#end

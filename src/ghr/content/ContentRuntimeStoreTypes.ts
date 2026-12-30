@@ -5,6 +5,7 @@ import { PartCatalogLoaderTypes } from "../../ts/simulation/PartCatalogLoaderTyp
 import { RoutineSystemTypes } from "../../ts/simulation/RoutineSystemTypes";
 import { BaseGameOverridesTypes } from "../../ts/simulation/BaseGameOverridesTypes";
 import { UiDefinitionTypes } from "../ui/UiDefinitionTypes";
+import { ContentManifestTypes } from "./ContentManifestTypes";
 
 export namespace ContentRuntimeStoreTypes {
 	export interface LoadedPartEntry {
@@ -25,6 +26,7 @@ export namespace ContentRuntimeStoreTypes {
 		defaultPackageId: string;
 		defaultMapId: string;
 		defaultMissionId: string;
+		activeLocale: string;
 		textures: Record<string, AssetLibraryTypes.TextureAssetDef>;
 		textureAliases: Record<string, AssetLibraryTypes.TextureAssetDef>;
 		materials: Record<string, AssetLibraryTypes.MaterialAssetDef>;
@@ -44,6 +46,8 @@ export namespace ContentRuntimeStoreTypes {
 		routineAliases: Record<string, RoutineSystemTypes.SubroutineDefinition>;
 		uis: Record<string, UiDefinitionTypes.UiDefinition>;
 		uiAliases: Record<string, UiDefinitionTypes.UiDefinition>;
+		languages: Record<string, ContentManifestTypes.LanguageFileJson>;
+		languageAliases: Record<string, ContentManifestTypes.LanguageFileJson>;
 		baseGameOverrides?: BaseGameOverridesTypes.BaseGameOverrideConfig;
 		checksumVerifiedCount: number;
 		checksumFailures: string[];

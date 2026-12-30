@@ -9,28 +9,28 @@ import { RoutineSystemTypes } from "../simulation/RoutineSystemTypes";
 import { EditorCatalogOptionsTypes } from "./EditorCatalogOptionsTypes";
 
 const SOLVER_METRIC_OPTIONS: EditorCatalogOptionsTypes.AutocompleteOption[] = [
-	{ value: "mains_on", label: "Mains Breaker On", group: "Solver", detail: "boolean" },
-	{ value: "total_watts", label: "Total Circuit Watts", group: "Solver", detail: "number (W)" },
-	{ value: "total_amps", label: "Total Circuit Amps", group: "Solver", detail: "number (A)" },
-	{ value: "short_circuit", label: "Short Circuit Tripped", group: "Solver", detail: "boolean" },
-	{ value: "hazard_count", label: "Hazard Count", group: "Solver", detail: "number" },
-	{ value: "fixture_voltage", label: "Fixture Voltage (V)", group: "Fixture", detail: "targetId" },
-	{ value: "fixture_current", label: "Fixture Current (A)", group: "Fixture", detail: "targetId" },
-	{ value: "fixture_lit", label: "Fixture Lit", group: "Fixture", detail: "boolean" },
-	{ value: "fixture_switch_on", label: "Fixture Switch On", group: "Fixture", detail: "boolean" },
-	{ value: "fixture_cover_removed", label: "Fixture Cover Open", group: "Fixture", detail: "boolean" },
-	{ value: "room_name", label: "Current Room Name", group: "World", detail: "string" },
-	{ value: "player_cash", label: "Player Cash ($)", group: "Player", detail: "number" },
-	{ value: "tasks_completed", label: "Tasks Completed", group: "Mission", detail: "number" },
-	{ value: "time_of_day", label: "Time Of Day", group: "World", detail: "day | night" },
-	{ value: "player_pos_x", label: "Player Position X", group: "Player", detail: "number (m)" },
-	{ value: "player_pos_y", label: "Player Position Y", group: "Player", detail: "number (m)" },
-	{ value: "player_pos_z", label: "Player Position Z", group: "Player", detail: "number (m)" },
-	{ value: "distance_to_self", label: "Distance to @self / Target", group: "World", detail: "number (m)" },
-	{ value: "grandma_passed", label: "Grandma Inspection Passed", group: "Mission", detail: "boolean" },
-	{ value: "grandma_active", label: "Grandma Inspection Active", group: "Mission", detail: "boolean" },
-	{ value: "elapsed_sec", label: "Elapsed Shift Time (s)", group: "Mission", detail: "number (s)" },
-	{ value: "signal_exists", label: "Signal Exists", group: "Signal", detail: "boolean" },
+	{ value: "mainsOn", label: "Mains Breaker On", group: "Solver", detail: "boolean" },
+	{ value: "totalWatts", label: "Total Circuit Watts", group: "Solver", detail: "number (W)" },
+	{ value: "totalAmps", label: "Total Circuit Amps", group: "Solver", detail: "number (A)" },
+	{ value: "shortCircuit", label: "Short Circuit Tripped", group: "Solver", detail: "boolean" },
+	{ value: "hazardCount", label: "Hazard Count", group: "Solver", detail: "number" },
+	{ value: "fixtureVoltage", label: "Fixture Voltage (V)", group: "Fixture", detail: "targetId" },
+	{ value: "fixtureCurrent", label: "Fixture Current (A)", group: "Fixture", detail: "targetId" },
+	{ value: "fixtureLit", label: "Fixture Lit", group: "Fixture", detail: "boolean" },
+	{ value: "fixtureSwitchOn", label: "Fixture Switch On", group: "Fixture", detail: "boolean" },
+	{ value: "fixtureCoverRemoved", label: "Fixture Cover Open", group: "Fixture", detail: "boolean" },
+	{ value: "roomName", label: "Current Room Name", group: "World", detail: "string" },
+	{ value: "playerCash", label: "Player Cash ($)", group: "Player", detail: "number" },
+	{ value: "tasksCompleted", label: "Tasks Completed", group: "Mission", detail: "number" },
+	{ value: "timeOfDay", label: "Time Of Day", group: "World", detail: "day | night" },
+	{ value: "playerPosX", label: "Player Position X", group: "Player", detail: "number (m)" },
+	{ value: "playerPosY", label: "Player Position Y", group: "Player", detail: "number (m)" },
+	{ value: "playerPosZ", label: "Player Position Z", group: "Player", detail: "number (m)" },
+	{ value: "distanceToSelf", label: "Distance to @self / Target", group: "World", detail: "number (m)" },
+	{ value: "grandmaPassed", label: "Grandma Inspection Passed", group: "Mission", detail: "boolean" },
+	{ value: "grandmaActive", label: "Grandma Inspection Active", group: "Mission", detail: "boolean" },
+	{ value: "elapsedSec", label: "Elapsed Shift Time (s)", group: "Mission", detail: "number (s)" },
+	{ value: "signalExists", label: "Signal Exists", group: "Signal", detail: "boolean" },
 ];
 
 const FX_OPTIONS: EditorCatalogOptionsTypes.AutocompleteOption[] = [
@@ -89,7 +89,7 @@ function collectSubpartIds(
 			group: "Subpart",
 			detail: n.template,
 		});
-		const sigIn = n.signalBindingIn?.trim() || (n.template === "indicator_bulb" ? "is_on" : n.template === "light_source" ? "voltage" : "");
+		const sigIn = n.signalBindingIn?.trim() || (n.template === "indicator_bulb" ? "isOn" : n.template === "light_source" ? "voltage" : "");
 		if (sigIn) {
 			const cleanIn = sigIn.startsWith("@self.") ? sigIn.slice(6) : sigIn;
 			const fullSig = cleanIn.startsWith(`${idPath}.`) ? `@self.${cleanIn}` : `@self.${idPath}.${cleanIn}`;
@@ -100,7 +100,7 @@ function collectSubpartIds(
 				detail: inferSignalTypeTag(cleanIn),
 			});
 		}
-		const sigOut = n.signalBindingOut?.trim() || (n.template === "rocker_switch" ? "is_on" : "");
+		const sigOut = n.signalBindingOut?.trim() || (n.template === "rocker_switch" ? "isOn" : "");
 		if (sigOut) {
 			const cleanOut = sigOut.startsWith("@self.") ? sigOut.slice(6) : sigOut;
 			const fullSig = cleanOut.startsWith(`${idPath}.`) ? `@self.${cleanOut}` : `@self.${idPath}.${cleanOut}`;
@@ -410,11 +410,11 @@ export const EditorCatalogOptions = {
 		activeRoutine?: RoutineSystemTypes.SubroutineDefinition | null,
 	): EditorCatalogOptionsTypes.AutocompleteOption[] {
 		const opts: EditorCatalogOptionsTypes.AutocompleteOption[] = [
-			{ value: "@self.is_on", label: "@self.is_on", group: "Core", detail: "bool" },
-			{ value: "@self.door_open", label: "@self.door_open", group: "Core", detail: "bool" },
+			{ value: "@self.isOn", label: "@self.isOn", group: "Core", detail: "bool" },
+			{ value: "@self.doorOpen", label: "@self.doorOpen", group: "Core", detail: "bool" },
 			{ value: "@self.voltage", label: "@self.voltage", group: "Core", detail: "num" },
-			{ value: "@self.use_count", label: "@self.use_count", group: "Core", detail: "num" },
-			{ value: "is_on", label: "is_on", group: "Signal", detail: "bool" },
+			{ value: "@self.useCount", label: "@self.useCount", group: "Core", detail: "num" },
+			{ value: "isOn", label: "isOn", group: "Signal", detail: "bool" },
 		];
 
 		if (activeRoutine?.defaultSignals) {

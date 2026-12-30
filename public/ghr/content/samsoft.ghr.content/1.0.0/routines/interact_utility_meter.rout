@@ -1,18 +1,21 @@
 #meta id "interact_utility_meter"
 #meta name "Utility Meter Solver Telemetry"
-#meta description "Queries the core CircuitSolver for live house wattage, current draw, mains state, and fault hazards."
+#meta description "Queries the CircuitSolver for live house wattage, current draw, mains state, and fault hazards."
 
-#routine interact_utility_meter
-read_solver "mains_on" ""
-save_value mains_on
-read_solver "total_watts" ""
-save_value meter_watts
-read_solver "total_amps" ""
-save_value meter_amps
-read_solver "hazard_count" ""
-save_value meter_hazards
-read_solver "short_circuit" ""
-save_value meter_short
-play_sound "click"
-context_message "Exterior Mains Meter Telemetry" "Main Breaker: {{mains_on}} | Total House Load: {{meter_watts}} W ({{meter_amps}} A) | Active Hazards: {{meter_hazards}} | Short Circuit: {{meter_short}}." "Close Meter"
-return_value
+#entry interact_utility_meter
+
+#subroutine interact_utility_meter
+	call_ext "readSolver" "mainsOn" ""
+	save_var mainsOn
+	call_ext "readSolver" "totalWatts" ""
+	save_var meterWatts
+	call_ext "readSolver" "totalAmps" ""
+	save_var meterAmps
+	call_ext "readSolver" "hazardCount" ""
+	save_var meterHazards
+	call_ext "readSolver" "shortCircuit" ""
+	save_var meterShort
+	call_ext "playSound" "click"
+	call_ext "contextMessage" "$lang:routine.utilityMeter.telemetryTitle" "$lang:routine.utilityMeter.telemetryBody" "$lang:routine.utilityMeter.closeLabel"
+	ret
+#end

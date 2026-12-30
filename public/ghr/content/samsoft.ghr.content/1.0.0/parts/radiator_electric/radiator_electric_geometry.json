@@ -154,7 +154,7 @@
 				0.05,
 				0.148
 			],
-			"signalBindingOut": "is_on",
+			"signalBindingOut": "isOn",
 			"templateArgs": {
 				"color": "#d94126",
 				"bezelColor": "#1b1f26",
@@ -180,7 +180,7 @@
 				0.9,
 				0.8
 			],
-			"signalBindingIn": "heating_active",
+			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"offColor": "#4a2218",
 				"onColor": "#ff5d1a",
@@ -197,7 +197,7 @@
 				0.16,
 				0.22
 			],
-			"signalBindingIn": "heating_active",
+			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"lightType": "point",
 				"color": "#ff6a2b",

@@ -33,6 +33,7 @@ export class CableTaggerPanel {
 	public readonly root: HTMLElement;
 	private selectedCableId: string | null;
 	private candidateCables: ElectricalCatalogTypes.PlacedCable[];
+	private unbindBackdrop: () => void;
 
 	constructor(opts: CableTaggerPanelOptions) {
 		this.candidateCables = opts.fixtureId
@@ -199,9 +200,11 @@ export class CableTaggerPanel {
 			},
 			win.root,
 		);
+		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
 	}
 
 	public dispose(): void {
+		this.unbindBackdrop();
 		this.root.remove();
 	}
 }

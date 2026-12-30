@@ -60,18 +60,18 @@ test("UiLayoutEngine interpolates signal templates and evaluates boolean conditi
 	const signals: Record<string, string | number | boolean> = {
 		cash: 125,
 		room: "Kitchen",
-		mains_on: true,
-		game_state: "playing",
+		mainsOn: true,
+		gameState: "playing",
 	};
 	const lookup = (k: string) => signals[k];
 	assert.equal(
-		UiLayoutEngine.interpolateTemplate("Room: {{room}} · {{cash:currency}} · Mains {{mains_on}}", lookup),
+		UiLayoutEngine.interpolateTemplate("Room: {{room}} · {{cash:currency}} · Mains {{mainsOn}}", lookup),
 		"Room: Kitchen · $125 · Mains ON",
 	);
-	assert.equal(UiLayoutEngine.evaluateSignalExpression("game_state==playing && mains_on", lookup), true);
-	assert.equal(UiLayoutEngine.evaluateSignalExpression("!mains_on", lookup), false);
+	assert.equal(UiLayoutEngine.evaluateSignalExpression("gameState==playing && mainsOn", lookup), true);
+	assert.equal(UiLayoutEngine.evaluateSignalExpression("!mainsOn", lookup), false);
 	assert.deepEqual(
-		UiLayoutEngine.extractSignalDependencies("game_state==playing && !is_paused"),
-		["game_state", "is_paused"],
+		UiLayoutEngine.extractSignalDependencies("gameState==playing && !isPaused"),
+		["gameState", "isPaused"],
 	);
 });

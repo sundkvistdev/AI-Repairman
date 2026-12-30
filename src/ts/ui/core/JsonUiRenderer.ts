@@ -1,3 +1,4 @@
+import { ContentRuntimeStore } from "../../../ghr/content/ContentRuntimeStore";
 import { UiDefinitionTypes } from "../../../ghr/ui/UiDefinitionTypes";
 import { UiLayoutEngine } from "../../../ghr/ui/UiLayoutEngine";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
@@ -114,6 +115,7 @@ export const JsonUiRenderer = {
 		const registry = new Map<string, ElementRegistryEntry>();
 
 		const lookupSignal = (key: string) => routineSystem.getSignal(key);
+		const resolveLang = (raw: string) => ContentRuntimeStore.resolveLanguageTemplate(raw);
 
 		const subscribeDeps = (deps: string[], fn: () => void) => {
 			updaters.push(fn);
@@ -192,9 +194,10 @@ export const JsonUiRenderer = {
 
 				// Window header support when chrome === "aquaWindow"
 				if (elDef.chrome === "aquaWindow" && (elDef.windowTitle || elDef.windowTitleSignal || elDef.showTrafficLights !== false)) {
+					const resolvedWindowTitle = elDef.windowTitle ? resolveLang(elDef.windowTitle) : "Window";
 					const titleSpan = DomBuilder.el("span", {
 						className: "aqua-titlebar-text",
-						text: UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "Window", lookupSignal),
+						text: UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "Window", lookupSignal, resolveLang),
 					});
 					entry.titleNode = titleSpan;
 					const lights =
@@ -211,16 +214,20 @@ export const JsonUiRenderer = {
 						DomBuilder.el("span", { className: "w-10" }),
 					);
 					dom.appendChild(titleBar);
-					if (elDef.windowTitle && elDef.windowTitle.includes("{{")) {
-						subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.windowTitle), () => {
+					if (elDef.windowTitle && resolvedWindowTitle.includes("{{")) {
+						subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.windowTitle, resolveLang), () => {
 							DomBuilder.setText(
 								titleSpan,
-								UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "", lookupSignal),
+								UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "", lookupSignal, resolveLang),
 							);
 						});
 					} else if (elDef.windowTitleSignal) {
 						subscribeDeps([elDef.windowTitleSignal], () => {
-							DomBuilder.setText(titleSpan, String(lookupSignal(elDef.windowTitleSignal!) ?? ""));
+							const raw = String(lookupSignal(elDef.windowTitleSignal!) ?? "");
+							DomBuilder.setText(
+								titleSpan,
+								UiLayoutEngine.interpolateTemplate(raw, lookupSignal, resolveLang),
+							);
 						});
 					}
 				}
@@ -267,9 +274,9 @@ export const JsonUiRenderer = {
 						DomBuilder.setText(dom, entry.overrideText);
 						return;
 					}
-					DomBuilder.setText(dom, UiLayoutEngine.interpolateTemplate(elDef.text, lookupSignal));
+					DomBuilder.setText(dom, UiLayoutEngine.interpolateTemplate(elDef.text, lookupSignal, resolveLang));
 				};
-				subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.text), syncText);
+				subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.text, resolveLang), syncText);
 
 				if (elDef.colorSignal) {
 					subscribeDeps([elDef.colorSignal], () => {
@@ -293,7 +300,7 @@ export const JsonUiRenderer = {
 				btn.className = [variantClass, elDef.styleClass, elDef.className].filter(Boolean).join(" ");
 				if (elDef.id) btn.dataset.uiId = elDef.id;
 				if (elDef.testId) btn.dataset.testid = elDef.testId;
-				if (elDef.tooltip) btn.title = elDef.tooltip;
+				if (elDef.tooltip) btn.title = UiLayoutEngine.interpolateTemplate(elDef.tooltip, lookupSignal, resolveLang);
 				if (elDef.dataAttributes) {
 					for (const [k, v] of Object.entries(elDef.dataAttributes)) {
 						btn.setAttribute(k, v);
@@ -330,12 +337,12 @@ export const JsonUiRenderer = {
 					});
 				}
 
-				subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.label), () => {
+				subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.label, resolveLang), () => {
 					if (entry.overrideText !== undefined) {
 						DomBuilder.setText(labelSpan, entry.overrideText);
 						return;
 					}
-					DomBuilder.setText(labelSpan, UiLayoutEngine.interpolateTemplate(elDef.label, lookupSignal));
+					DomBuilder.setText(labelSpan, UiLayoutEngine.interpolateTemplate(elDef.label, lookupSignal, resolveLang));
 				});
 
 				if (elDef.activeSignal) {
@@ -379,9 +386,9 @@ export const JsonUiRenderer = {
 				input.className = ["aqua-input", elDef.styleClass, elDef.className].filter(Boolean).join(" ");
 				if (elDef.id) input.dataset.uiId = elDef.id;
 				if (elDef.testId) input.dataset.testid = elDef.testId;
-				if (elDef.placeholder) input.placeholder = elDef.placeholder;
+				if (elDef.placeholder) input.placeholder = resolveLang(elDef.placeholder);
 				if (elDef.ariaLabel ?? elDef.placeholder) {
-					input.setAttribute("aria-label", elDef.ariaLabel ?? elDef.placeholder ?? elDef.valueSignal);
+					input.setAttribute("aria-label", resolveLang(elDef.ariaLabel ?? elDef.placeholder ?? elDef.valueSignal));
 				}
 
 				subscribeDeps([elDef.valueSignal], () => {
@@ -393,7 +400,7 @@ export const JsonUiRenderer = {
 					const val = elDef.inputType === "number" ? Number(input.value || 0) : input.value;
 					routineSystem.setSignal(elDef.valueSignal, val);
 					if (elDef.changeSubroutine) {
-						dispatchSubroutine(elDef.changeSubroutine, { ui_input_value: val });
+						dispatchSubroutine(elDef.changeSubroutine, { uiInputValue: val });
 					}
 				});
 
@@ -409,14 +416,14 @@ export const JsonUiRenderer = {
 				select.className = ["aqua-select", elDef.styleClass, elDef.className].filter(Boolean).join(" ");
 				if (elDef.id) select.dataset.uiId = elDef.id;
 				if (elDef.testId) select.dataset.testid = elDef.testId;
-				if (elDef.label) select.setAttribute("aria-label", elDef.label);
+				if (elDef.label) select.setAttribute("aria-label", resolveLang(elDef.label));
 
 				const populateOptions = (opts: UiDefinitionTypes.UiSelectOption[]) => {
 					const frag = document.createDocumentFragment();
 					for (const opt of opts) {
 						const o = document.createElement("option");
 						o.value = opt.value;
-						o.textContent = opt.label;
+						o.textContent = resolveLang(opt.label);
 						frag.appendChild(o);
 					}
 					select.replaceChildren(frag);
@@ -432,7 +439,7 @@ export const JsonUiRenderer = {
 							try {
 								const arr = JSON.parse(raw) as Array<{ value: string; label?: string }>;
 								if (Array.isArray(arr)) {
-									populateOptions(arr.map((a) => ({ value: String(a.value), label: String(a.label ?? a.value) })));
+									populateOptions(arr.map((a) => ({ value: String(a.value), label: resolveLang(String(a.label ?? a.value)) })));
 								}
 							} catch {
 								// ignore malformed options JSON
@@ -449,7 +456,7 @@ export const JsonUiRenderer = {
 				select.addEventListener("change", () => {
 					routineSystem.setSignal(elDef.valueSignal, select.value);
 					if (elDef.changeSubroutine) {
-						dispatchSubroutine(elDef.changeSubroutine, { ui_select_value: select.value });
+						dispatchSubroutine(elDef.changeSubroutine, { uiSelectValue: select.value });
 					}
 				});
 
@@ -466,7 +473,7 @@ export const JsonUiRenderer = {
 				box.className = "aqua-checkbox";
 				if (elDef.testId) box.dataset.testid = elDef.testId;
 				const txt = document.createElement("span");
-				txt.textContent = elDef.label;
+				txt.textContent = resolveLang(elDef.label);
 				wrap.appendChild(box);
 				wrap.appendChild(txt);
 				entry.dom = wrap;
@@ -480,7 +487,7 @@ export const JsonUiRenderer = {
 				box.addEventListener("change", () => {
 					routineSystem.setSignal(elDef.checkedSignal, box.checked);
 					if (elDef.toggleSubroutine) {
-						dispatchSubroutine(elDef.toggleSubroutine, { ui_checked: box.checked });
+						dispatchSubroutine(elDef.toggleSubroutine, { uiChecked: box.checked });
 					}
 				});
 
@@ -528,7 +535,7 @@ export const JsonUiRenderer = {
 
 				const emptyNode = DomBuilder.el("div", {
 					className: "aqua-list-empty",
-					text: elDef.emptyText ?? "No items.",
+					text: UiLayoutEngine.interpolateTemplate(elDef.emptyText ?? "No items.", lookupSignal, resolveLang),
 				});
 
 				const keyed = DomBuilder.createKeyedList<ListItemData>(listRoot, (it) => it.id, {
@@ -545,16 +552,16 @@ export const JsonUiRenderer = {
 							item.icon || elDef.iconFallback
 								? AquaIcons.create(item.icon ?? elDef.iconFallback!, "aqua-list-icon")
 								: null;
-						const titleSpan = DomBuilder.el("span", { className: "aqua-list-title", text: item.title });
+						const titleSpan = DomBuilder.el("span", { className: "aqua-list-title", text: resolveLang(item.title) });
 						const subSpan = DomBuilder.el("span", {
 							className: "aqua-list-subtitle",
-							text: item.subtitle ?? "",
+							text: item.subtitle ? resolveLang(item.subtitle) : "",
 							hidden: !item.subtitle,
 						});
 						const textCol = DomBuilder.el("span", { className: "aqua-list-col" }, titleSpan, subSpan);
 						const badgeSpan = DomBuilder.el("span", {
 							className: "aqua-list-badge",
-							text: item.badge ?? "",
+							text: item.badge ? resolveLang(item.badge) : "",
 							hidden: !item.badge,
 						});
 						if (iconNode) btn.appendChild(iconNode);
@@ -568,18 +575,18 @@ export const JsonUiRenderer = {
 							}
 							if (elDef.selectSubroutine) {
 								dispatchSubroutine(elDef.selectSubroutine, {
-									selected_item_id: currentItem.id,
-									ui_selected_id: currentItem.id,
+									selectedItemId: currentItem.id,
+									uiSelectedId: currentItem.id,
 								});
 							}
 						});
 
 						const applyState = (next: ListItemData) => {
 							currentItem = next;
-							DomBuilder.setText(titleSpan, next.title);
-							DomBuilder.setText(subSpan, next.subtitle ?? "");
+							DomBuilder.setText(titleSpan, resolveLang(next.title));
+							DomBuilder.setText(subSpan, next.subtitle ? resolveLang(next.subtitle) : "");
 							subSpan.hidden = !next.subtitle;
-							DomBuilder.setText(badgeSpan, next.badge ?? "");
+							DomBuilder.setText(badgeSpan, next.badge ? resolveLang(next.badge) : "");
 							badgeSpan.hidden = !next.badge;
 							btn.classList.toggle("is-done", Boolean(next.done));
 							const selVal = elDef.selectedValueSignal ? lookupSignal(elDef.selectedValueSignal) : undefined;

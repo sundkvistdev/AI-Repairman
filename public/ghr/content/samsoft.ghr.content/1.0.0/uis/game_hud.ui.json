@@ -2,7 +2,7 @@
 	"type": "samsoft.ghr.UI",
 	"id": "gameHud",
 	"name": "In-Game HUD",
-	"description": "Mac OS X Aqua in-game telemetry bar, task drawer, crosshair reticle, tool dock, and Finder dialogs.",
+	"description": "Repairman in-game telemetry bar, task drawer, crosshair reticle, tool dock, and dialogs.",
 	"mode": "fullScreen",
 	"layoutMode": "flow",
 	"flowDirection": "down",
@@ -10,7 +10,7 @@
 	"justifyContent": "between",
 	"pointerEvents": "boxNone",
 	"layerOrder": 20,
-	"visibleSignal": "game_state!=title",
+	"visibleSignal": "gameState!=title",
 	"children": [
 		{
 			"type": "samsoft.ghr.UIContainer",
@@ -32,45 +32,45 @@
 					"children": [
 						{
 							"type": "samsoft.ghr.UIButton",
-							"label": "Repairman",
-							"icon": "apple",
+							"label": "$lang:ui.hud.menu.repairman",
+							"icon": "brand",
 							"variant": "menuBarItem",
 							"clickSubroutine": "hudRoutine.togglePause"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tasks-toggle",
-							"label": "Tasks ({{tasks_done}}/{{tasks_total}})",
+							"label": "$lang:ui.hud.menu.tasks",
 							"variant": "menuBarItem",
-							"activeSignal": "hud_tasks_open",
+							"activeSignal": "hudTasksOpen",
 							"clickSubroutine": "hudRoutine.toggleTasksDrawer"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-inv-toggle",
-							"label": "Parts ({{inventory_count}})",
+							"label": "$lang:ui.hud.menu.parts",
 							"variant": "menuBarItem",
-							"activeSignal": "hud_inventory_open",
+							"activeSignal": "hudInventoryOpen",
 							"clickSubroutine": "hudRoutine.toggleInventoryDrawer"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-shop-btn",
-							"label": "Shop [B]",
+							"label": "$lang:ui.hud.menu.shop",
 							"variant": "menuBarItem",
 							"clickSubroutine": "hudRoutine.openShop"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-settings-btn",
-							"label": "Settings",
+							"label": "$lang:ui.hud.menu.settings",
 							"variant": "menuBarItem",
 							"clickSubroutine": "hudRoutine.openSettings"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-studio-btn",
-							"label": "Studio [F10]",
+							"label": "$lang:ui.hud.menu.studio",
 							"variant": "menuBarItem",
 							"clickSubroutine": "hudRoutine.openDeveloper"
 						}
@@ -93,13 +93,13 @@
 							"type": "samsoft.ghr.UIText",
 							"testId": "hud-mains-label",
 							"variant": "badge",
-							"text": "Mains {{mains_on:boolOnOff}}"
+							"text": "$lang:ui.hud.telemetry.mains"
 						},
 						{
 							"type": "samsoft.ghr.UIText",
 							"testId": "hud-load-label",
 							"variant": "mono",
-							"text": "{{total_watts}}W · {{total_amps:fixed2}}A"
+							"text": "$lang:ui.hud.telemetry.load"
 						},
 						{
 							"type": "samsoft.ghr.UIText",
@@ -110,7 +110,7 @@
 						{
 							"type": "samsoft.ghr.UIText",
 							"variant": "mono",
-							"text": "{{time_of_day_label}}"
+							"text": "{{timeOfDayLabel}}"
 						}
 					]
 				}
@@ -138,7 +138,7 @@
 							"type": "samsoft.ghr.UIContainer",
 							"id": "hudTasksCard",
 							"chrome": "aquaHudCard",
-							"visibleSignal": "hud_tasks_open==true && game_state==playing",
+							"visibleSignal": "hudTasksOpen==true && gameState==playing",
 							"layoutMode": "flow",
 							"flowDirection": "down",
 							"gap": "6px",
@@ -154,27 +154,27 @@
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "sectionHeader",
-											"text": "WORK ORDER TASKS"
+											"text": "$lang:ui.hud.drawer.tasksTitle"
 										},
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "mono",
-											"text": "{{tasks_done}}/{{tasks_total}}"
+											"text": "$lang:ui.hud.drawer.tasksProgress"
 										}
 									]
 								},
 								{
 									"type": "samsoft.ghr.UIProgressBar",
-									"valueSignal": "tasks_done",
-									"maxSignal": "tasks_total",
+									"valueSignal": "tasksDone",
+									"maxSignal": "tasksTotal",
 									"tone": "aqua"
 								},
 								{
 									"type": "samsoft.ghr.UIList",
 									"id": "hudTasksList",
 									"variant": "tasks",
-									"itemsSignal": "tasks_json",
-									"emptyText": "No tasks in work order."
+									"itemsSignal": "tasksJson",
+									"emptyText": "$lang:ui.hud.drawer.tasksEmpty"
 								}
 							]
 						},
@@ -182,7 +182,7 @@
 							"type": "samsoft.ghr.UIContainer",
 							"id": "hudInventoryCard",
 							"chrome": "aquaHudCard",
-							"visibleSignal": "hud_inventory_open==true && game_state==playing",
+							"visibleSignal": "hudInventoryOpen==true && gameState==playing",
 							"layoutMode": "flow",
 							"flowDirection": "down",
 							"gap": "6px",
@@ -191,14 +191,14 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "sectionHeader",
-									"text": "TOOLBAG INVENTORY"
+									"text": "$lang:ui.hud.drawer.inventoryTitle"
 								},
 								{
 									"type": "samsoft.ghr.UIList",
 									"id": "hudInventoryList",
 									"variant": "inventory",
-									"itemsSignal": "inventory_json",
-									"emptyText": "Bag empty. Press [B] for Supply Shop."
+									"itemsSignal": "inventoryJson",
+									"emptyText": "$lang:ui.hud.drawer.inventoryEmpty"
 								}
 							]
 						}
@@ -209,7 +209,7 @@
 					"id": "hudHazardBanner",
 					"position": [0.5, 0.025],
 					"anchor": "topCenter",
-					"visibleSignal": "has_active_hint==true && game_state==playing",
+					"visibleSignal": "hasActiveHint==true && gameState==playing",
 					"chrome": "aquaHudCard",
 					"padding": "6px 14px",
 					"children": [
@@ -217,14 +217,14 @@
 							"type": "samsoft.ghr.UIText",
 							"testId": "hud-active-hint",
 							"variant": "badge",
-							"text": "{{active_hint}}"
+							"text": "{{activeHint}}"
 						}
 					]
 				},
 				{
 					"type": "samsoft.ghr.UIContainer",
 					"id": "hudReticleWrap",
-					"visibleSignal": "game_state==playing",
+					"visibleSignal": "gameState==playing",
 					"layoutMode": "global",
 					"children": [
 						{
@@ -237,7 +237,7 @@
 						{
 							"type": "samsoft.ghr.UIContainer",
 							"chrome": "aquaHudCard",
-							"visibleSignal": "has_crosshair_target==true",
+							"visibleSignal": "hasCrosshairTarget==true",
 							"position": [0.5, 0.52],
 							"size": [250, 125],
 							"anchor": "topCenter",
@@ -251,13 +251,13 @@
 									"type": "samsoft.ghr.UIText",
 									"testId": "hud-crosshair-target",
 									"variant": "mono",
-									"text": "{{crosshair_target}}"
+									"text": "{{crosshairTarget}}"
 								},
 								{
 									"type": "samsoft.ghr.UIText",
 									"testId": "hud-crosshair-status",
 									"variant": "caption",
-									"text": "{{crosshair_status}}"
+									"text": "{{crosshairStatus}}"
 								}
 							]
 						}
@@ -268,7 +268,7 @@
 					"id": "hudCutsceneBar",
 					"position": [0.5, 0.92],
 					"anchor": "bottomCenter",
-					"visibleSignal": "game_state==cutscene",
+					"visibleSignal": "gameState==cutscene",
 					"chrome": "aquaHudCard",
 					"padding": "8px 14px",
 					"styleClass": "pointer-events-auto",
@@ -280,11 +280,11 @@
 						{
 							"type": "samsoft.ghr.UIText",
 							"variant": "body",
-							"text": "{{grandma_commentary}}"
+							"text": "{{grandmaCommentary}}"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
-							"label": "Skip Walkthrough [Space]",
+							"label": "$lang:ui.hud.cutscene.skip",
 							"variant": "primary",
 							"clickSubroutine": "hudRoutine.skipCutscene"
 						}
@@ -296,9 +296,9 @@
 					"position": [0.5, 0.5],
 					"anchor": "center",
 					"size": ["420px", "auto"],
-					"visibleSignal": "has_context_message==true",
+					"visibleSignal": "hasContextMessage==true",
 					"chrome": "aquaWindow",
-					"windowTitle": "{{ctx_msg_title}}",
+					"windowTitle": "{{ctxMsgTitle}}",
 					"showTrafficLights": true,
 					"closeSubroutine": "hudRoutine.dismissContextMessage",
 					"styleClass": "pointer-events-auto",
@@ -314,7 +314,7 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "body",
-									"text": "{{ctx_msg_body}}"
+									"text": "{{ctxMsgBody}}"
 								},
 								{
 									"type": "samsoft.ghr.UIContainer",
@@ -324,7 +324,7 @@
 									"children": [
 										{
 											"type": "samsoft.ghr.UIButton",
-											"label": "{{ctx_msg_btn}}",
+											"label": "{{ctxMsgBtn}}",
 											"variant": "primary",
 											"clickSubroutine": "hudRoutine.dismissContextMessage"
 										}
@@ -340,9 +340,9 @@
 					"position": [0.5, 0.5],
 					"anchor": "center",
 					"size": ["360px", "auto"],
-					"visibleSignal": "game_state==paused",
+					"visibleSignal": "gameState==paused",
 					"chrome": "aquaWindow",
-					"windowTitle": "Shift Paused",
+					"windowTitle": "$lang:ui.hud.pause.title",
 					"showTrafficLights": true,
 					"closeSubroutine": "hudRoutine.togglePause",
 					"styleClass": "pointer-events-auto",
@@ -358,35 +358,35 @@
 								{
 									"type": "samsoft.ghr.UIButton",
 									"testId": "pause-resume-btn",
-									"label": "Resume Shift",
+									"label": "$lang:ui.hud.pause.resume",
 									"icon": "play",
 									"variant": "primary",
 									"clickSubroutine": "hudRoutine.togglePause"
 								},
 								{
 									"type": "samsoft.ghr.UIButton",
-									"label": "Save / Load Shift...",
+									"label": "$lang:ui.hud.pause.saves",
 									"icon": "save",
 									"variant": "silver",
 									"clickSubroutine": "hudRoutine.openSaves"
 								},
 								{
 									"type": "samsoft.ghr.UIButton",
-									"label": "Electrical Supply Shop...",
+									"label": "$lang:ui.hud.pause.shop",
 									"icon": "shop",
 									"variant": "silver",
 									"clickSubroutine": "hudRoutine.openShop"
 								},
 								{
 									"type": "samsoft.ghr.UIButton",
-									"label": "Preferences...",
+									"label": "$lang:ui.hud.pause.settings",
 									"icon": "settings",
 									"variant": "silver",
 									"clickSubroutine": "hudRoutine.openSettings"
 								},
 								{
 									"type": "samsoft.ghr.UIButton",
-									"label": "Developer Studio [F10]",
+									"label": "$lang:ui.hud.pause.studio",
 									"icon": "wrench",
 									"variant": "silver",
 									"clickSubroutine": "hudRoutine.openDeveloper"
@@ -396,7 +396,7 @@
 								},
 								{
 									"type": "samsoft.ghr.UIButton",
-									"label": "Return to Title Screen",
+									"label": "$lang:ui.hud.pause.returnTitle",
 									"variant": "danger",
 									"clickSubroutine": "hudRoutine.returnToTitle"
 								}
@@ -410,9 +410,9 @@
 					"position": [0.5, 0.5],
 					"anchor": "center",
 					"size": ["420px", "auto"],
-					"visibleSignal": "game_state==victory || game_state==gameover",
+					"visibleSignal": "gameState==victory || gameState==gameover",
 					"chrome": "aquaWindow",
-					"windowTitle": "Inspection Result",
+					"windowTitle": "$lang:ui.hud.end.title",
 					"showTrafficLights": false,
 					"styleClass": "pointer-events-auto",
 					"children": [
@@ -427,12 +427,12 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "title",
-									"text": "{{end_title}}"
+									"text": "{{endTitle}}"
 								},
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "body",
-									"text": "{{end_summary}}"
+									"text": "{{endSummary}}"
 								},
 								{
 									"type": "samsoft.ghr.UIContainer",
@@ -443,13 +443,13 @@
 									"children": [
 										{
 											"type": "samsoft.ghr.UIButton",
-											"label": "Title Screen",
+											"label": "$lang:ui.hud.end.returnTitle",
 											"variant": "silver",
 											"clickSubroutine": "hudRoutine.returnToTitle"
 										},
 										{
 											"type": "samsoft.ghr.UIButton",
-											"label": "Restart Shift",
+											"label": "$lang:ui.hud.end.restartShift",
 											"variant": "primary",
 											"clickSubroutine": "hudRoutine.restartShift"
 										}
@@ -464,7 +464,7 @@
 		{
 			"type": "samsoft.ghr.UIContainer",
 			"id": "hudBottomDockWrap",
-			"visibleSignal": "game_state==playing",
+			"visibleSignal": "gameState==playing",
 			"layoutMode": "flow",
 			"flowDirection": "right",
 			"justifyContent": "center",
@@ -483,7 +483,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tool-select",
-							"label": "Select",
+							"label": "$lang:ui.hud.dock.select",
 							"shortcut": "1",
 							"variant": "hudTool",
 							"activeSignal": "tool",
@@ -493,7 +493,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tool-wire",
-							"label": "Wire",
+							"label": "$lang:ui.hud.dock.wire",
 							"shortcut": "2",
 							"variant": "hudTool",
 							"activeSignal": "tool",
@@ -503,7 +503,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tool-multimeter",
-							"label": "Meter",
+							"label": "$lang:ui.hud.dock.meter",
 							"shortcut": "3",
 							"variant": "hudTool",
 							"activeSignal": "tool",
@@ -513,7 +513,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tool-screwdriver",
-							"label": "Driver",
+							"label": "$lang:ui.hud.dock.driver",
 							"shortcut": "4",
 							"variant": "hudTool",
 							"activeSignal": "tool",
@@ -523,7 +523,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-tool-toggle",
-							"label": "Switch",
+							"label": "$lang:ui.hud.dock.switch",
 							"shortcut": "5",
 							"variant": "hudTool",
 							"activeSignal": "tool",
@@ -537,7 +537,7 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-daynight-btn",
-							"label": "{{time_of_day_label}}",
+							"label": "{{timeOfDayLabel}}",
 							"icon": "sun",
 							"variant": "hudTool",
 							"clickSubroutine": "hudRoutine.toggleDayNight"
@@ -545,16 +545,16 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-headlamp-btn",
-							"label": "Lamp",
+							"label": "$lang:ui.hud.dock.lamp",
 							"icon": "flashlight",
 							"variant": "hudTool",
-							"activeSignal": "headlamp_on",
+							"activeSignal": "headlampOn",
 							"clickSubroutine": "hudRoutine.toggleHeadlamp"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-grandma-btn",
-							"label": "Inspect",
+							"label": "$lang:ui.hud.dock.inspect",
 							"icon": "walk",
 							"variant": "primary",
 							"clickSubroutine": "hudRoutine.startGrandmaWalk"
@@ -562,10 +562,10 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"testId": "hud-mute-btn",
-							"label": "Audio",
+							"label": "$lang:ui.hud.dock.audio",
 							"icon": "volume",
 							"variant": "hudTool",
-							"activeSignal": "audio_enabled",
+							"activeSignal": "audioEnabled",
 							"clickSubroutine": "hudRoutine.toggleMute"
 						}
 					]

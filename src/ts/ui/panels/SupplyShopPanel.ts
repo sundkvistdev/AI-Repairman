@@ -32,6 +32,7 @@ export class SupplyShopPanel {
 	private customStatsEl: HTMLElement | null = null;
 	private customBuyBtn: HTMLButtonElement | null = null;
 
+	private unbindBackdrop: () => void;
 	private readonly opts: SupplyShopPanelOptions;
 
 	constructor(opts: SupplyShopPanelOptions) {
@@ -39,13 +40,14 @@ export class SupplyShopPanel {
 		this.currentCash = opts.cash;
 
 		const win = DomBuilder.createAquaWindow({
-			title: "Grandma's Midnight Electrical Supply",
+			title: "Electrical Supply Catalog",
 			icon: "shop",
 			testId: "shop-modal-window",
 			onClose: opts.onClose,
 			closeTestId: "shop-close-btn",
-			maxWidth: "880px",
-			statusText: "24-Hour Wholesale Depot · Instant Inventory Delivery",
+			width: "min(880px, calc(100vw - 32px))",
+			height: "min(620px, calc(100vh - 32px))",
+			statusText: "Hardware, Fixtures & Cable Spool Catalog",
 		});
 
 		this.budgetBadge = DomBuilder.el("span", {
@@ -83,8 +85,8 @@ export class SupplyShopPanel {
 		tbFrag.appendChild(this.budgetBadge);
 		win.toolbarEl.replaceChildren(tbFrag);
 
-		this.contentEl = DomBuilder.el("div", { className: "p-4 aqua-panel aqua-scroll" });
-		win.bodyEl.style.maxHeight = "70vh";
+		this.contentEl = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4" });
+		win.bodyEl.className = "aqua-window-body aqua-scroll";
 		win.bodyEl.appendChild(this.contentEl);
 
 		this.root = DomBuilder.el(
@@ -97,6 +99,7 @@ export class SupplyShopPanel {
 			},
 			win.root,
 		);
+		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
 
 		this.syncTabs();
 		this.renderActiveTab();
@@ -397,6 +400,7 @@ export class SupplyShopPanel {
 	}
 
 	public dispose(): void {
+		this.unbindBackdrop();
 		this.root.remove();
 	}
 }

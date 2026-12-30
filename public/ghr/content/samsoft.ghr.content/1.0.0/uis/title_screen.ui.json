@@ -2,7 +2,7 @@
 	"type": "samsoft.ghr.UI",
 	"id": "titleScreen",
 	"name": "Title Screen",
-	"description": "Mac OS X Aqua desktop and Finder mission selector for Repairman.",
+	"description": "Repairman desktop title screen and mission selector.",
 	"mode": "fullScreen",
 	"layoutMode": "flow",
 	"flowDirection": "down",
@@ -10,7 +10,7 @@
 	"justifyContent": "start",
 	"pointerEvents": "boxNone",
 	"layerOrder": 30,
-	"visibleSignal": "game_state==title",
+	"visibleSignal": "gameState==title",
 	"children": [
 		{
 			"type": "samsoft.ghr.UIContainer",
@@ -32,37 +32,38 @@
 						{
 							"type": "samsoft.ghr.UIButton",
 							"id": "menuRepairmanBtn",
-							"label": "Repairman",
+							"label": "$lang:ui.title.menu.repairman",
+							"icon": "brand",
 							"variant": "menuBarItem",
-							"activeSignal": "title_menu_open",
+							"activeSignal": "titleMenuOpen",
 							"activeValue": "app",
 							"clickSubroutine": "titleScreenRoutine.toggleAppMenu"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"id": "menuShiftBtn",
-							"label": "Shift",
+							"label": "$lang:ui.title.menu.shift",
 							"variant": "menuBarItem",
 							"clickSubroutine": "titleScreenRoutine.startBtnClick"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"id": "menuSavesBtn",
-							"label": "Saves",
+							"label": "$lang:ui.title.menu.saves",
 							"variant": "menuBarItem",
 							"clickSubroutine": "titleScreenRoutine.openSavesClick"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"id": "menuPrefsBtn",
-							"label": "Preferences",
+							"label": "$lang:ui.title.menu.preferences",
 							"variant": "menuBarItem",
 							"clickSubroutine": "titleScreenRoutine.openSettingsClick"
 						},
 						{
 							"type": "samsoft.ghr.UIButton",
 							"id": "menuStudioBtn",
-							"label": "Studio",
+							"label": "$lang:ui.title.menu.studio",
 							"variant": "menuBarItem",
 							"clickSubroutine": "titleScreenRoutine.openDevEditorClick"
 						}
@@ -72,7 +73,7 @@
 					"type": "samsoft.ghr.UIText",
 					"id": "titleBarStatusText",
 					"variant": "mono",
-					"text": "{{wiring_convention_label}} · Engine v2.0.0"
+					"text": "$lang:ui.title.topStatus"
 				}
 			]
 		},
@@ -80,14 +81,14 @@
 			"type": "samsoft.ghr.UIContainer",
 			"id": "titleAppDropdown",
 			"chrome": "aquaMenuDropdown",
-			"visibleSignal": "title_menu_open==app",
+			"visibleSignal": "titleMenuOpen==app",
 			"layoutMode": "flow",
 			"flowDirection": "down",
 			"styleClass": "aqua-dropdown-anchored-left",
 			"children": [
 				{
 					"type": "samsoft.ghr.UIButton",
-					"label": "About Repairman",
+					"label": "$lang:ui.title.dropdown.about",
 					"variant": "menuItem",
 					"clickSubroutine": "titleScreenRoutine.aboutClick"
 				},
@@ -96,21 +97,21 @@
 				},
 				{
 					"type": "samsoft.ghr.UIButton",
-					"label": "Preferences...",
-					"shortcut": "⌘,",
+					"label": "$lang:ui.title.dropdown.preferences",
+					"shortcut": "Ctrl+,",
 					"variant": "menuItem",
 					"clickSubroutine": "titleScreenRoutine.openSettingsClick"
 				},
 				{
 					"type": "samsoft.ghr.UIButton",
-					"label": "Load Saved Shift...",
-					"shortcut": "⌘O",
+					"label": "$lang:ui.title.dropdown.loadShift",
+					"shortcut": "Ctrl+O",
 					"variant": "menuItem",
 					"clickSubroutine": "titleScreenRoutine.openSavesClick"
 				},
 				{
 					"type": "samsoft.ghr.UIButton",
-					"label": "Open Developer Studio",
+					"label": "$lang:ui.title.dropdown.openStudio",
 					"shortcut": "F10",
 					"variant": "menuItem",
 					"clickSubroutine": "titleScreenRoutine.openDevEditorClick"
@@ -120,7 +121,7 @@
 				},
 				{
 					"type": "samsoft.ghr.UIButton",
-					"label": "Hide Menu",
+					"label": "$lang:ui.title.dropdown.hideMenu",
 					"variant": "menuItem",
 					"clickSubroutine": "titleScreenRoutine.closeMenus"
 				}
@@ -139,14 +140,14 @@
 			"children": [
 				{
 					"type": "samsoft.ghr.UIContainer",
-					"id": "titleFinderWindow",
+					"id": "titleMainWindow",
 					"chrome": "aquaWindow",
-					"windowTitle": "Repairman",
+					"windowTitle": "$lang:ui.title.windowTitle",
 					"showTrafficLights": false,
-					"size": ["760px", "auto"],
+					"size": ["760px", "470px"],
 					"layoutMode": "flow",
 					"flowDirection": "down",
-					"styleClass": "pointer-events-auto aqua-title-finder",
+					"styleClass": "pointer-events-auto aqua-title-window",
 					"children": [
 						{
 							"type": "samsoft.ghr.UIContainer",
@@ -168,7 +169,7 @@
 										{
 											"type": "samsoft.ghr.UIButton",
 											"testId": "title-saves-btn",
-											"label": "Saved games",
+											"label": "$lang:ui.title.toolbar.savedGames",
 											"icon": "save",
 											"variant": "silver",
 											"clickSubroutine": "titleScreenRoutine.openSavesClick"
@@ -176,7 +177,7 @@
 										{
 											"type": "samsoft.ghr.UIButton",
 											"testId": "title-settings-btn",
-											"label": "Settings",
+											"label": "$lang:ui.title.toolbar.settings",
 											"icon": "settings",
 											"variant": "silver",
 											"clickSubroutine": "titleScreenRoutine.openSettingsClick"
@@ -184,7 +185,7 @@
 										{
 											"type": "samsoft.ghr.UIButton",
 											"testId": "title-dev-btn",
-											"label": "Developer studio",
+											"label": "$lang:ui.title.toolbar.studio",
 											"icon": "wrench",
 											"shortcut": "F10",
 											"variant": "silver",
@@ -204,6 +205,7 @@
 							"layoutMode": "flow",
 							"flowDirection": "right",
 							"alignItems": "stretch",
+							"flexGrow": 1,
 							"styleClass": "aqua-split-horizontal",
 							"children": [
 								{
@@ -219,17 +221,17 @@
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "sectionHeader",
-											"text": "Missions"
+											"text": "$lang:ui.title.sidebar.missions"
 										},
 										{
 											"type": "samsoft.ghr.UIList",
 											"id": "missionsList",
 											"testId": "title-missions-list",
 											"variant": "sourceList",
-											"itemsSignal": "missions_json",
-											"selectedValueSignal": "selected_mission_id",
+											"itemsSignal": "missionsJson",
+											"selectedValueSignal": "selectedMissionId",
 											"selectSubroutine": "titleScreenRoutine.selectMission",
-											"emptyText": "No missions available",
+											"emptyText": "$lang:ui.title.sidebar.noMissions",
 											"iconFallback": "folder"
 										},
 										{
@@ -238,13 +240,13 @@
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "sectionHeader",
-											"text": "Wiring colors"
+											"text": "$lang:ui.title.sidebar.wiringColors"
 										},
 										{
 											"type": "samsoft.ghr.UIText",
 											"variant": "caption",
 											"padding": "2px 12px",
-											"text": "{{wiring_convention_label}}"
+											"text": "{{wiringConventionLabel}}"
 										}
 									]
 								},
@@ -277,12 +279,12 @@
 															"type": "samsoft.ghr.UIText",
 															"id": "selectedMissionTitle",
 															"variant": "title",
-															"text": "{{selected_mission_title}}"
+															"text": "{{selectedMissionTitle}}"
 														},
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "caption",
-															"text": "Budget: {{selected_mission_cash:currency}}"
+															"text": "$lang:ui.title.detail.budget"
 														}
 													]
 												},
@@ -290,7 +292,7 @@
 													"type": "samsoft.ghr.UIText",
 													"id": "selectedMissionSubtitle",
 													"variant": "body",
-													"text": "{{selected_mission_desc}}"
+													"text": "{{selectedMissionDesc}}"
 												},
 												{
 													"type": "samsoft.ghr.UIContainer",
@@ -303,17 +305,17 @@
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "sectionHeader",
-															"text": "Details"
+															"text": "$lang:ui.title.detail.header"
 														},
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "caption",
-															"text": "Map: {{selected_mission_house}}"
+															"text": "$lang:ui.title.detail.map"
 														},
 														{
 															"type": "samsoft.ghr.UIText",
 															"variant": "caption",
-															"text": "Tasks: {{selected_mission_task_count}}"
+															"text": "$lang:ui.title.detail.tasks"
 														}
 													]
 												}
@@ -336,7 +338,7 @@
 													"type": "samsoft.ghr.UIButton",
 													"id": "startBtn",
 													"testId": "title-start-btn",
-													"label": "Start Shift",
+													"label": "$lang:ui.title.detail.startShift",
 													"icon": "play",
 													"variant": "primary",
 													"clickSubroutine": "titleScreenRoutine.startBtnClick",
@@ -362,12 +364,12 @@
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "status",
-									"text": "{{missions_count}} missions available"
+									"text": "$lang:ui.title.footer.missionsAvailable"
 								},
 								{
 									"type": "samsoft.ghr.UIText",
 									"variant": "status",
-									"text": "Samsoft Repairman Engine"
+									"text": "$lang:ui.title.footer.engineName"
 								}
 							]
 						}

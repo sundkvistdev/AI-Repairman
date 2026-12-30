@@ -13,6 +13,7 @@ const LEGAL_CATEGORIES: readonly ContentManifestTypes.PackageCategory[] = [
 	"Missions",
 	"Routines",
 	"UIs",
+	"Lang",
 	"Other",
 ];
 
@@ -164,6 +165,94 @@ export const ContentPackageSystem = {
 				type: "samsoft.ghr.UICollection",
 				id: String(obj.id).trim(),
 				uiFilePaths,
+			},
+			errors: [],
+			warnings,
+		};
+	},
+
+	validateLanguageCollection(
+		raw: unknown,
+	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.LanguageCollectionJson> {
+		const errors: string[] = [];
+		const warnings: string[] = [];
+		const obj = raw as Record<string, unknown> | null;
+		if (!obj || typeof obj !== "object") {
+			return { ok: false, errors: ["Language collection must be a JSON object."], warnings };
+		}
+		if (obj.type !== "samsoft.ghr.LanguageCollection") {
+			errors.push(
+				`Invalid type "${String(obj.type)}": expected "samsoft.ghr.LanguageCollection".`,
+			);
+		}
+		if (typeof obj.id !== "string" || !obj.id.trim()) {
+			errors.push("LanguageCollection requires a package-local string id.");
+		}
+		const languageFilePaths = Array.isArray(obj.languageFilePaths)
+			? obj.languageFilePaths.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+			: [];
+		if (!Array.isArray(obj.languageFilePaths)) {
+			errors.push("languageFilePaths must be an array of relative file paths.");
+		}
+		if (errors.length > 0) {
+			return { ok: false, errors, warnings };
+		}
+		return {
+			ok: true,
+			data: {
+				type: "samsoft.ghr.LanguageCollection",
+				id: String(obj.id).trim(),
+				defaultLocale:
+					typeof obj.defaultLocale === "string" && obj.defaultLocale.trim()
+						? obj.defaultLocale.trim().toLowerCase()
+						: "en_us",
+				languageFilePaths,
+			},
+			errors: [],
+			warnings,
+		};
+	},
+
+	validateLanguageFile(
+		raw: unknown,
+	): ContentManifestTypes.ManifestValidationResult<ContentManifestTypes.LanguageFileJson> {
+		const errors: string[] = [];
+		const warnings: string[] = [];
+		const obj = raw as Record<string, unknown> | null;
+		if (!obj || typeof obj !== "object") {
+			return { ok: false, errors: ["Language file must be a JSON object."], warnings };
+		}
+		if (obj.type !== "samsoft.ghr.Language") {
+			errors.push(`Invalid type "${String(obj.type)}": expected "samsoft.ghr.Language".`);
+		}
+		if (typeof obj.id !== "string" || !obj.id.trim()) {
+			errors.push("Language file requires a string id.");
+		}
+		if (typeof obj.locale !== "string" || !obj.locale.trim()) {
+			errors.push("Language file requires a locale string.");
+		}
+		if (!obj.entries || typeof obj.entries !== "object" || Array.isArray(obj.entries)) {
+			errors.push("Language file requires an entries object.");
+		}
+		if (errors.length > 0) {
+			return { ok: false, errors, warnings };
+		}
+		const cleanEntries: Record<string, string> = {};
+		for (const [k, v] of Object.entries(obj.entries as Record<string, unknown>)) {
+			if (typeof v === "string") {
+				cleanEntries[k] = v;
+			} else {
+				cleanEntries[k] = String(v ?? "");
+			}
+		}
+		return {
+			ok: true,
+			data: {
+				type: "samsoft.ghr.Language",
+				id: String(obj.id).trim(),
+				locale: String(obj.locale).trim().toLowerCase(),
+				name: typeof obj.name === "string" ? obj.name : undefined,
+				entries: cleanEntries,
 			},
 			errors: [],
 			warnings,

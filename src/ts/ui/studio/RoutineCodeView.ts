@@ -2,32 +2,125 @@ import { RoutineBytecode } from "../../simulation/RoutineBytecode";
 import { DomBuilder } from "../core/DomBuilder";
 import { StudioUiTypes } from "./StudioUiTypes";
 
+interface AutocompleteCandidate {
+	label: string;
+	detail: string;
+	kind: "directive" | "opcode" | "host" | "signal" | "label" | "subroutine";
+	insertText: string;
+}
+
 const OPCODE_SNIPPETS: Array<{ label: string; snippet: string }> = [
-	{ label: "#routine", snippet: "#routine my_routine" },
-	{ label: "#subroutine", snippet: "#subroutine helper_fn" },
-	{ label: "load_value", snippet: "load_value @self.is_on" },
-	{ label: "save_value", snippet: "save_value @self.is_on" },
+	{ label: "#entry", snippet: "#entry mainEntry" },
+	{ label: "#subroutine", snippet: "#subroutine helperFn\n\tret\n#end" },
+	{ label: "load_const", snippet: "load_const 1" },
+	{ label: "load_var", snippet: "load_var @self.isOn" },
+	{ label: "save_var", snippet: "save_var @self.isOn" },
 	{ label: "not", snippet: "not" },
-	{ label: "eq / gt / lt", snippet: "load_value 10\ngt" },
-	{ label: "jmp_if_false", snippet: "jmp_if_false @else_branch" },
-	{ label: "call_routine", snippet: "call_routine helper_fn" },
-	{ label: "rotate_object", snippet: 'rotate_object "@self" 0 90 0 set' },
-	{ label: "scale_object", snippet: 'scale_object "@self" 1.2 1.2 1.2 set' },
-	{ label: "set_light_state", snippet: 'set_light_state "@self" true "#ffdd88" 2.5' },
-	{ label: "set_material_prop", snippet: 'set_material_prop "@self" "color" "#ff8844"' },
-	{ label: "str_op", snippet: 'str_op "upper" @self.label' },
-	{ label: "lerp", snippet: "load_value 0\nload_value 10\nload_value 0.5\nlerp" },
-	{ label: "play_sound", snippet: 'play_sound "switch_on"' },
-	{ label: "stop_sound", snippet: 'stop_sound ""' },
-	{ label: "emit_event", snippet: 'emit_event "door_opened" true' },
-	{ label: "set_timer", snippet: 'set_timer "pulse" 1.0 "on_pulse" false' },
-	{ label: "camera_fx", snippet: 'camera_fx "shake" 0.4 0.35' },
-	{ label: "read_solver", snippet: 'read_solver "total_watts" ""' },
-	{ label: "complete_task", snippet: 'complete_task "task_vestibule"' },
-	{ label: "hint", snippet: 'hint "Action complete" 3' },
-	{ label: "log_debug", snippet: 'log_debug "Checkpoint reached" "info"' },
-	{ label: "return_value", snippet: "return_value" },
+	{ label: "gt / eq", snippet: "load_const 10\ngt" },
+	{ label: "jmp_if_false", snippet: "jmp_if_false @elseBranch" },
+	{ label: "call_sub", snippet: "call_sub helperFn" },
+	{ label: "rotateObject", snippet: 'call_ext "rotateObject" "@self" 0 90 0 "set"' },
+	{ label: "setLightState", snippet: 'call_ext "setLightState" "@self" true "#ffdd88" 2.5' },
+	{ label: "setMaterialProp", snippet: 'call_ext "setMaterialProp" "@self" "color" "#ff8844"' },
+	{ label: "playSound", snippet: 'call_ext "playSound" "switch_on"' },
+	{ label: "readSolver", snippet: 'call_ext "readSolver" "totalWatts" ""' },
+	{ label: "completeTask", snippet: 'call_ext "completeTask" "task_vestibule"' },
+	{ label: "hint", snippet: 'call_ext "hint" "Action complete" 3' },
+	{ label: "ret", snippet: "ret" },
 ];
+
+const DIRECTIVE_SET = new Set(["#entry", "#subroutine", "#end", "#meta", "#default", "#var"]);
+const CORE_OPCODE_SET = new Set(RoutineBytecode.CORE_MNEMONICS);
+const HOST_FN_SET = new Set(RoutineBytecode.HOST_FUNCTIONS.map((h) => h.name));
+
+function isWhitespaceChar(ch: string): boolean {
+	return ch === " " || ch === "\t" || ch === "\r";
+}
+
+function appendTokenSpan(parent: DocumentFragment, text: string, className?: string): void {
+	if (!className) {
+		parent.appendChild(document.createTextNode(text));
+		return;
+	}
+	const span = document.createElement("span");
+	span.className = className;
+	span.textContent = text;
+	parent.appendChild(span);
+}
+
+function appendHighlightedLine(frag: DocumentFragment, line: string): void {
+	let i = 0;
+	const n = line.length;
+	while (i < n) {
+		const ch = line[i];
+
+		if (isWhitespaceChar(ch)) {
+			let j = i + 1;
+			while (j < n && isWhitespaceChar(line[j])) j++;
+			appendTokenSpan(frag, line.slice(i, j));
+			i = j;
+			continue;
+		}
+
+		if (ch === "/" && line[i + 1] === "/") {
+			appendTokenSpan(frag, line.slice(i), "rtok-comment");
+			break;
+		}
+
+		if (ch === '"') {
+			let j = i + 1;
+			while (j < n) {
+				if (line[j] === "\\" && j + 1 < n) {
+					j += 2;
+					continue;
+				}
+				if (line[j] === '"') {
+					j += 1;
+					break;
+				}
+				j += 1;
+			}
+			const strTok = line.slice(i, j);
+			const unquoted = strTok.length >= 2 && strTok.endsWith('"') ? strTok.slice(1, -1) : "";
+			appendTokenSpan(frag, strTok, HOST_FN_SET.has(unquoted) ? "rtok-host" : "rtok-string");
+			i = j;
+			continue;
+		}
+
+		let j = i + 1;
+		while (j < n && !isWhitespaceChar(line[j]) && line[j] !== '"' && !(line[j] === "/" && line[j + 1] === "/")) {
+			j++;
+		}
+		const tok = line.slice(i, j);
+
+		if (DIRECTIVE_SET.has(tok) || tok.startsWith("#")) {
+			appendTokenSpan(frag, tok, "rtok-directive");
+		} else if (tok.endsWith(":") && /^[A-Za-z_][A-Za-z0-9_]*:$/.test(tok)) {
+			appendTokenSpan(frag, tok, "rtok-label");
+		} else if (
+			tok.startsWith("@self.") ||
+			tok.startsWith("@part.") ||
+			tok.startsWith("@fixture.") ||
+			tok.startsWith("local.") ||
+			tok.startsWith("global.")
+		) {
+			appendTokenSpan(frag, tok, "rtok-signal");
+		} else if (tok.startsWith("@")) {
+			appendTokenSpan(frag, tok, tok === "@self" ? "rtok-signal" : "rtok-label");
+		} else if (CORE_OPCODE_SET.has(tok.toLowerCase())) {
+			appendTokenSpan(frag, tok, "rtok-opcode");
+		} else if (HOST_FN_SET.has(tok)) {
+			appendTokenSpan(frag, tok, "rtok-host");
+		} else if (tok === "true" || tok === "false" || tok === "null") {
+			appendTokenSpan(frag, tok, "rtok-bool");
+		} else if (/^-?(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)?)$/.test(tok)) {
+			appendTokenSpan(frag, tok, "rtok-number");
+		} else {
+			appendTokenSpan(frag, tok);
+		}
+		i = j;
+	}
+}
 
 export class RoutineCodeView {
 	public readonly root: HTMLElement;
@@ -45,10 +138,18 @@ export class RoutineCodeView {
 	private readonly hexPreviewEl: HTMLSpanElement;
 	private readonly splitHost: HTMLElement;
 	private readonly lineNumEl: HTMLElement;
+	private readonly surfaceEl: HTMLElement;
+	private readonly highlightPreEl: HTMLPreElement;
 	private readonly textareaEl: HTMLTextAreaElement;
+	private readonly acPopupEl: HTMLElement;
 	private readonly disasmPane: HTMLElement;
 	private readonly disasmEntryEl: HTMLSpanElement;
 	private readonly disasmPreEl: HTMLPreElement;
+
+	private acItems: AutocompleteCandidate[] = [];
+	private acIndex = 0;
+	private acReplaceStart = 0;
+	private acReplaceEnd = 0;
 
 	constructor(
 		initial: StudioUiTypes.RoutineCodeState,
@@ -114,8 +215,8 @@ export class RoutineCodeView {
 			onClick: () => {
 				const tpl = RoutineBytecode.SAMPLE_PROGRAMS[this.selectedSample];
 				if (!tpl) return;
-				const compiled = RoutineBytecode.compile(tpl.source, this.state.routineId || "main");
-				this.cb.onChangeSource(tpl.source, compiled.ok ? compiled.bytecodeB64 : undefined);
+				this.textareaEl.value = tpl.source;
+				this.commitSourceChange(tpl.source);
 			},
 		});
 
@@ -139,26 +240,40 @@ export class RoutineCodeView {
 
 		this.lineNumEl = DomBuilder.el("div", {
 			className:
-				"select-none border-r border-[#cfd5df] bg-[#edf0f4] px-1.5 py-1.5 text-right font-mono text-[10px] leading-4 text-[#555f6e]",
+				"routine-editor-linenums border-r border-[#cfd5df] bg-[#edf0f4] text-right text-[#555f6e]",
+		});
+		this.highlightPreEl = DomBuilder.el("pre", {
+			className: "routine-editor-highlight",
+			attrs: { "aria-hidden": "true" },
 		});
 		this.textareaEl = DomBuilder.el("textarea", {
 			testId: "routine-code-textarea",
 			value: initial.sourceCode,
-			attrs: { spellcheck: "false" },
-			className:
-				"min-h-0 w-full flex-1 resize-none bg-white p-1.5 font-mono text-[10.5px] leading-4 text-[#161b22] outline-none",
+			attrs: { spellcheck: "false", autocomplete: "off", autocorrect: "off", autocapitalize: "off" },
+			className: "routine-editor-textarea",
 			onInput: () => {
-				const next = this.textareaEl.value;
-				const compiled = RoutineBytecode.compile(next, this.state.routineId || "main");
-				this.state = {
-					...this.state,
-					sourceCode: next,
-					bytecodeB64: compiled.ok ? compiled.bytecodeB64 : this.state.bytecodeB64,
-				};
-				this.refreshAnalysisOnly();
-				this.cb.onChangeSource(next, compiled.ok ? compiled.bytecodeB64 : this.state.bytecodeB64);
+				this.commitSourceChange(this.textareaEl.value);
+				this.refreshAutocomplete(false);
 			},
 		});
+		this.acPopupEl = DomBuilder.el("div", {
+			hidden: true,
+			testId: "routine-autocomplete-popup",
+			className: "routine-ac-popup",
+		});
+		this.surfaceEl = DomBuilder.el(
+			"div",
+			{ className: "routine-editor-surface" },
+			this.highlightPreEl,
+			this.textareaEl,
+			this.acPopupEl,
+		);
+
+		this.textareaEl.addEventListener("scroll", () => this.syncScrollPositions());
+		this.textareaEl.addEventListener("blur", () => {
+			window.setTimeout(() => this.hideAutocomplete(), 100);
+		});
+		this.textareaEl.addEventListener("keydown", (ev) => this.handleTextareaKeyDown(ev));
 
 		this.disasmEntryEl = DomBuilder.el("span", { className: "text-[8.5px] font-normal text-[#555f6e]" });
 		this.disasmPreEl = DomBuilder.el("pre", {
@@ -171,7 +286,7 @@ export class RoutineCodeView {
 			DomBuilder.el(
 				"div",
 				{ className: "studio-pane-header font-mono text-[9.5px] uppercase" },
-				DomBuilder.el("span", { text: "GHRB v2 Disassembly" }),
+				DomBuilder.el("span", { text: "GHRB v3 Disassembly" }),
 				this.disasmEntryEl,
 			),
 			this.disasmPreEl,
@@ -179,12 +294,12 @@ export class RoutineCodeView {
 
 		this.splitHost = DomBuilder.el(
 			"div",
-			{ className: "grid min-h-0 flex-1 gap-1 grid-cols-1 lg:grid-cols-2" },
+			{ className: "grid min-h-0 flex-1 gap-1 grid-cols-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]" },
 			DomBuilder.el(
 				"div",
 				{ className: "flex min-h-0 overflow-hidden rounded border border-[#b8c0cd] bg-white" },
 				this.lineNumEl,
-				this.textareaEl,
+				this.surfaceEl,
 			),
 			this.disasmPane,
 		);
@@ -217,24 +332,29 @@ export class RoutineCodeView {
 		if (document.activeElement !== this.textareaEl && this.textareaEl.value !== next.sourceCode) {
 			this.textareaEl.value = next.sourceCode;
 		}
-		this.textareaEl.placeholder = `// Write routine assembly here...\n#routine ${next.routineId || "my_routine"}\nload_value @self.is_on\nnot\nsave_value @self.is_on\nreturn_value`;
+		const rid = next.routineId || "myRoutine";
+		this.textareaEl.placeholder = `// GHRB v3 assembly\n#entry ${rid}\n#subroutine ${rid}\n\tload_var @self.isOn\n\tnot\n\tsave_var @self.isOn\n\tret\n#end`;
 		this.renderSnippets();
 		this.refreshAnalysisOnly();
 		this.syncDisasmVisibility();
 	}
 
-	private appendSnippet(snippet: string): void {
-		const sep = this.state.sourceCode.endsWith("\n") || this.state.sourceCode.length === 0 ? "" : "\n";
-		const next = `${this.state.sourceCode}${sep}${snippet}\n`;
+	private commitSourceChange(next: string): void {
 		const compiled = RoutineBytecode.compile(next, this.state.routineId || "main");
 		this.state = {
 			...this.state,
 			sourceCode: next,
 			bytecodeB64: compiled.ok ? compiled.bytecodeB64 : this.state.bytecodeB64,
 		};
-		this.textareaEl.value = next;
 		this.refreshAnalysisOnly();
 		this.cb.onChangeSource(next, compiled.ok ? compiled.bytecodeB64 : this.state.bytecodeB64);
+	}
+
+	private appendSnippet(snippet: string): void {
+		const sep = this.state.sourceCode.endsWith("\n") || this.state.sourceCode.length === 0 ? "" : "\n";
+		const next = `${this.state.sourceCode}${sep}${snippet}\n`;
+		this.textareaEl.value = next;
+		this.commitSourceChange(next);
 	}
 
 	private renderSnippets(): void {
@@ -270,7 +390,7 @@ export class RoutineCodeView {
 						text: expr,
 						className:
 							"rounded border border-[#8ab89d] bg-[#e9f8ef] px-1 font-mono text-[9px] font-semibold text-[#166534] hover:bg-[#d5f2e1]",
-						onClick: () => this.appendSnippet(`load_value ${expr}`),
+						onClick: () => this.appendSnippet(`\tload_var ${expr}`),
 					}),
 				);
 			}
@@ -283,15 +403,306 @@ export class RoutineCodeView {
 		const sp = this.toggleDisasmBtn.querySelector("span");
 		if (sp) DomBuilder.setText(sp, this.showDisassembly ? "Hide Disasm" : "Show Disasm");
 		this.splitHost.className = this.showDisassembly
-			? "grid min-h-0 flex-1 gap-1 grid-cols-1 lg:grid-cols-2"
-			: "grid min-h-0 flex-1 gap-1 grid-cols-1";
+			? "grid min-h-0 flex-1 gap-1 grid-cols-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]"
+			: "grid min-h-0 flex-1 gap-1 grid-cols-1 grid-rows-[minmax(0,1fr)]";
+	}
+
+	private syncScrollPositions(): void {
+		const top = this.textareaEl.scrollTop;
+		const left = this.textareaEl.scrollLeft;
+		this.highlightPreEl.scrollTop = top;
+		this.highlightPreEl.scrollLeft = left;
+		this.lineNumEl.scrollTop = top;
+	}
+
+	private renderHighlightedCode(source: string): void {
+		const lines = source.split(/\r?\n/);
+		DomBuilder.replaceWithFragment(this.highlightPreEl, (f) => {
+			for (let idx = 0; idx < lines.length; idx++) {
+				appendHighlightedLine(f, lines[idx]);
+				if (idx < lines.length - 1 || source.endsWith("\n")) {
+					f.appendChild(document.createTextNode("\n"));
+				}
+			}
+		});
+		this.syncScrollPositions();
+	}
+
+	private handleTextareaKeyDown(ev: KeyboardEvent): void {
+		if (!this.acPopupEl.hidden && this.acItems.length > 0) {
+			if (ev.key === "ArrowDown") {
+				ev.preventDefault();
+				this.acIndex = (this.acIndex + 1) % this.acItems.length;
+				this.renderAutocompletePopup();
+				return;
+			}
+			if (ev.key === "ArrowUp") {
+				ev.preventDefault();
+				this.acIndex = (this.acIndex - 1 + this.acItems.length) % this.acItems.length;
+				this.renderAutocompletePopup();
+				return;
+			}
+			if (ev.key === "Enter" || ev.key === "Tab") {
+				ev.preventDefault();
+				this.acceptAutocompleteItem(this.acItems[this.acIndex]);
+				return;
+			}
+			if (ev.key === "Escape") {
+				ev.preventDefault();
+				ev.stopImmediatePropagation();
+				this.hideAutocomplete();
+				return;
+			}
+		}
+
+		if (ev.ctrlKey && ev.code === "Space") {
+			ev.preventDefault();
+			this.refreshAutocomplete(true);
+			return;
+		}
+
+		if (ev.key === "Tab") {
+			ev.preventDefault();
+			this.handleTabIndent(ev.shiftKey);
+		}
+	}
+
+	private handleTabIndent(unindent: boolean): void {
+		const val = this.textareaEl.value;
+		const start = this.textareaEl.selectionStart;
+		const end = this.textareaEl.selectionEnd;
+		const hasSelection = end > start;
+		const selectedSlice = val.slice(start, end);
+
+		if (!hasSelection && !unindent) {
+			this.textareaEl.setRangeText("\t", start, end, "end");
+			this.commitSourceChange(this.textareaEl.value);
+			return;
+		}
+
+		if (!selectedSlice.includes("\n") && !unindent) {
+			this.textareaEl.setRangeText("\t", start, end, "end");
+			this.commitSourceChange(this.textareaEl.value);
+			return;
+		}
+
+		const lineStart = val.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+		const rawLineEnd = val.indexOf("\n", end);
+		const lineEnd = rawLineEnd === -1 ? val.length : rawLineEnd;
+		const block = val.slice(lineStart, lineEnd);
+		const lines = block.split("\n");
+
+		let firstDelta = 0;
+		let totalDelta = 0;
+		const nextLines = lines.map((line, idx) => {
+			if (unindent) {
+				let removed = 0;
+				if (line.startsWith("\t")) {
+					removed = 1;
+				} else {
+					const m = /^( {1,4})/.exec(line);
+					removed = m ? m[1].length : 0;
+				}
+				if (idx === 0) firstDelta = -removed;
+				totalDelta -= removed;
+				return line.slice(removed);
+			}
+			if (idx === 0) firstDelta = 1;
+			totalDelta += 1;
+			return `\t${line}`;
+		});
+
+		const replaced = nextLines.join("\n");
+		const nextVal = `${val.slice(0, lineStart)}${replaced}${val.slice(lineEnd)}`;
+		this.textareaEl.value = nextVal;
+		const nextSelStart = Math.max(lineStart, start + firstDelta);
+		const nextSelEnd = Math.max(nextSelStart, end + totalDelta);
+		this.textareaEl.setSelectionRange(nextSelStart, nextSelEnd);
+		this.commitSourceChange(nextVal);
+	}
+
+	private buildAutocompleteCandidates(lineBeforeCursor: string): AutocompleteCandidate[] {
+		const out: AutocompleteCandidate[] = [];
+		const seen = new Set<string>();
+		const push = (item: AutocompleteCandidate) => {
+			const k = `${item.kind}:${item.label}`;
+			if (seen.has(k)) return;
+			seen.add(k);
+			out.push(item);
+		};
+
+		const inCallExtString = /\bcall_ext\s+"[^"]*$/i.test(lineBeforeCursor);
+		if (inCallExtString) {
+			for (const host of RoutineBytecode.HOST_FUNCTIONS) {
+				push({
+					label: host.name,
+					detail: host.params,
+					kind: "host",
+					insertText: host.params ? `${host.name}" ${host.params}` : `${host.name}"`,
+				});
+			}
+			return out;
+		}
+
+		for (const d of ["#entry", "#subroutine", "#end", "#meta", "#default"]) {
+			push({ label: d, detail: "directive", kind: "directive", insertText: `${d} ` });
+		}
+		for (const op of RoutineBytecode.CORE_MNEMONICS) {
+			push({ label: op, detail: "core op", kind: "opcode", insertText: op });
+		}
+		for (const host of RoutineBytecode.HOST_FUNCTIONS) {
+			push({
+				label: `call_ext "${host.name}"`,
+				detail: host.params,
+				kind: "host",
+				insertText: host.params ? `call_ext "${host.name}" ${host.params}` : `call_ext "${host.name}"`,
+			});
+		}
+
+		// Labels and subroutines declared in the current source buffer
+		const lines = this.textareaEl.value.split(/\r?\n/);
+		for (const line of lines) {
+			const subMatch = /^\s*#subroutine\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line);
+			if (subMatch) {
+				push({
+					label: subMatch[1],
+					detail: "subroutine",
+					kind: "subroutine",
+					insertText: subMatch[1],
+				});
+			}
+			const lblMatch = /^\s*([A-Za-z_][A-Za-z0-9_]*):/.exec(line);
+			if (lblMatch) {
+				push({
+					label: `@${lblMatch[1]}`,
+					detail: "label",
+					kind: "label",
+					insertText: `@${lblMatch[1]}`,
+				});
+			}
+		}
+
+		for (const sig of this.state.signalSuggestions ?? []) {
+			const expr =
+				sig.startsWith("@self.") ||
+				sig.startsWith("@part.") ||
+				sig.startsWith("@fixture.") ||
+				sig.startsWith("local.") ||
+				sig.startsWith("global.")
+					? sig
+					: `@self.${sig}`;
+			push({ label: expr, detail: "signal", kind: "signal", insertText: expr });
+		}
+		return out;
+	}
+
+	private refreshAutocomplete(manualTrigger: boolean): void {
+		const cursor = this.textareaEl.selectionStart;
+		const val = this.textareaEl.value;
+		const lineStart = val.lastIndexOf("\n", Math.max(0, cursor - 1)) + 1;
+		const lineBefore = val.slice(lineStart, cursor);
+
+		// Suppress inside comments
+		if (lineBefore.includes("//")) {
+			this.hideAutocomplete();
+			return;
+		}
+
+		const tokMatch = /([A-Za-z0-9_#.@]+)$/.exec(lineBefore);
+		const prefix = tokMatch ? tokMatch[1] : "";
+		if (!manualTrigger && prefix.length === 0) {
+			this.hideAutocomplete();
+			return;
+		}
+
+		const candidates = this.buildAutocompleteCandidates(lineBefore);
+		const lower = prefix.toLowerCase();
+		const filtered = candidates
+			.filter((c) => (lower ? c.label.toLowerCase().includes(lower) : true))
+			.sort((a, b) => {
+				const aStarts = a.label.toLowerCase().startsWith(lower) ? 0 : 1;
+				const bStarts = b.label.toLowerCase().startsWith(lower) ? 0 : 1;
+				return aStarts - bStarts || a.label.localeCompare(b.label);
+			})
+			.slice(0, 14);
+
+		if (filtered.length === 0 || (filtered.length === 1 && filtered[0].insertText === prefix)) {
+			this.hideAutocomplete();
+			return;
+		}
+
+		this.acItems = filtered;
+		this.acIndex = 0;
+		this.acReplaceStart = cursor - prefix.length;
+		this.acReplaceEnd = cursor;
+		this.positionAutocompletePopup(val, lineStart, cursor);
+		this.renderAutocompletePopup();
+		this.acPopupEl.hidden = false;
+	}
+
+	private positionAutocompletePopup(val: string, lineStart: number, cursor: number): void {
+		const lineNumber = val.slice(0, lineStart).split("\n").length - 1;
+		const colChars = cursor - lineStart;
+		const topPx = Math.max(
+			24,
+			Math.min(this.surfaceEl.clientHeight - 160, (lineNumber + 1) * 17 - this.textareaEl.scrollTop + 6),
+		);
+		const leftPx = Math.max(
+			8,
+			Math.min(this.surfaceEl.clientWidth - 250, colChars * 6.6 - this.textareaEl.scrollLeft + 8),
+		);
+		this.acPopupEl.style.top = `${Math.round(topPx)}px`;
+		this.acPopupEl.style.left = `${Math.round(leftPx)}px`;
+	}
+
+	private renderAutocompletePopup(): void {
+		DomBuilder.replaceWithFragment(this.acPopupEl, (f) => {
+			this.acItems.forEach((item, idx) => {
+				const row = DomBuilder.el(
+					"button",
+					{
+						type: "button",
+						className: `routine-ac-item ${idx === this.acIndex ? "is-selected" : ""}`.trim(),
+					},
+					DomBuilder.el("span", { className: "truncate", text: item.label }),
+					DomBuilder.el("span", {
+						className: "routine-ac-kind",
+						text: item.detail ? `${item.kind} · ${item.detail}` : item.kind,
+					}),
+				);
+				row.addEventListener("mousedown", (ev) => {
+					ev.preventDefault();
+					this.acceptAutocompleteItem(item);
+				});
+				f.appendChild(row);
+			});
+		});
+		const activeEl = this.acPopupEl.children[this.acIndex] as HTMLElement | undefined;
+		activeEl?.scrollIntoView({ block: "nearest" });
+	}
+
+	private acceptAutocompleteItem(item: AutocompleteCandidate | undefined): void {
+		if (!item) return;
+		this.textareaEl.setRangeText(item.insertText, this.acReplaceStart, this.acReplaceEnd, "end");
+		this.hideAutocomplete();
+		this.commitSourceChange(this.textareaEl.value);
+		this.textareaEl.focus();
+	}
+
+	private hideAutocomplete(): void {
+		this.acPopupEl.hidden = true;
+		this.acItems = [];
 	}
 
 	private refreshAnalysisOnly(): void {
+		const rawSource = this.textareaEl.value || this.state.sourceCode;
+		this.renderHighlightedCode(rawSource);
+
+		const fallbackId = this.state.routineId || "customRoutine";
 		const effectiveSource =
-			this.state.sourceCode.trim().length > 0
-				? this.state.sourceCode
-				: `// Empty routine template\n#routine ${this.state.routineId || "custom_routine"}\nhint "Executed ${this.state.routineId || "routine"}" 3\nreturn_value`;
+			rawSource.trim().length > 0
+				? rawSource
+				: `// Empty routine template\n#entry ${fallbackId}\n#subroutine ${fallbackId}\n\tcall_ext "hint" "Executed ${fallbackId}" 3\n\tret\n#end`;
 		const compileRes = RoutineBytecode.compile(effectiveSource, this.state.routineId || "main");
 
 		if (this.runBtn) this.runBtn.disabled = !compileRes.ok;
@@ -316,7 +727,7 @@ export class RoutineCodeView {
 				: compileRes.errors.map((e) => `L${e.line}: ${e.message}`).join(" | "),
 		);
 
-		const lineCount = Math.max(1, this.state.sourceCode.split(/\r?\n/).length);
+		const lineCount = Math.max(1, rawSource.split(/\r?\n/).length);
 		DomBuilder.replaceWithFragment(this.lineNumEl, (f) => {
 			for (let i = 1; i <= lineCount; i++) {
 				f.appendChild(DomBuilder.el("div", { text: String(i) }));

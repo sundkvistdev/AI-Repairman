@@ -34,7 +34,7 @@
 }
 
 /* ============================================================
-   Mac OS X Aqua / Mavericks Theme System (Zero backdrop-filter)
+   Repairman Aqua Theme System (Zero backdrop-filter)
    ============================================================ */
 
 .aqua-menubar {
@@ -278,7 +278,7 @@
 	display: none;
 }
 
-/* Finder Source-List Sidebar & Panes */
+/* Source-List Sidebar & Panes */
 .aqua-sidebar {
 	background: linear-gradient(180deg, #e6ebf1 0%, #dce2ea 100%);
 	border-right: 1px solid #b6bec9;
@@ -548,6 +548,12 @@
 	white-space: nowrap;
 }
 
+.aqua-text-badge.is-active {
+	background: #e4effe;
+	border-color: #6b9ce8;
+	color: #174aa8;
+}
+
 .aqua-badge-count {
 	margin-left: 4px;
 	padding: 0 5px;
@@ -605,7 +611,7 @@
 	background: #b5bcc7;
 }
 
-/* Lists (Finder Source List, Task Drawer, Inventory) */
+/* Lists (Source List, Task Drawer, Inventory) */
 .aqua-ui-list {
 	display: flex;
 	flex-direction: column;
@@ -774,7 +780,7 @@
 	pointer-events: none;
 }
 
-.aqua-title-finder {
+.aqua-title-window {
 	max-width: calc(100vw - 24px);
 	box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.88);
 }
@@ -1026,5 +1032,151 @@
 .studio-code-area:focus {
 	border-color: #3b88f2;
 	box-shadow: 0 0 0 2px rgba(59, 136, 242, 0.22);
+}
+
+/* Routine Code Editor (Synchronized Syntax Highlight Overlay + Autocomplete) */
+.routine-editor-surface {
+	position: relative;
+	flex: 1 1 0%;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: #ffffff;
+}
+
+.routine-editor-highlight,
+.routine-editor-textarea {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 6px 8px;
+	border: 0;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 17px;
+	tab-size: 4;
+	white-space: pre;
+	overflow: auto;
+	box-sizing: border-box;
+	letter-spacing: 0;
+}
+
+.routine-editor-highlight {
+	pointer-events: none;
+	color: #161b22;
+	background: transparent;
+	z-index: 1;
+}
+
+.routine-editor-textarea {
+	resize: none;
+	background: transparent;
+	color: transparent;
+	caret-color: #161b22;
+	outline: none;
+	z-index: 2;
+}
+
+.routine-editor-textarea::selection {
+	background: rgba(59, 136, 242, 0.28);
+	color: transparent;
+}
+
+.routine-editor-linenums {
+	font-family: var(--font-mono);
+	font-size: 10px;
+	line-height: 17px;
+	padding: 6px;
+	overflow: hidden;
+	min-width: 32px;
+	user-select: none;
+}
+
+.rtok-comment {
+	color: #6a737d;
+	font-style: italic;
+}
+
+.rtok-directive {
+	color: #8250df;
+	font-weight: 700;
+}
+
+.rtok-opcode {
+	color: #0550ae;
+	font-weight: 700;
+}
+
+.rtok-host {
+	color: #0969da;
+	font-weight: 600;
+}
+
+.rtok-label {
+	color: #953800;
+	font-weight: 600;
+}
+
+.rtok-signal {
+	color: #116329;
+	font-weight: 600;
+}
+
+.rtok-string {
+	color: #0a3069;
+}
+
+.rtok-number {
+	color: #b35900;
+}
+
+.rtok-bool {
+	color: #cf222e;
+	font-weight: 600;
+}
+
+.routine-ac-popup {
+	position: absolute;
+	z-index: 30;
+	min-width: 240px;
+	max-width: 360px;
+	max-height: 185px;
+	overflow-y: auto;
+	background: #f8f9fb;
+	border: 1px solid #96a0b0;
+	border-radius: 5px;
+	box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+	padding: 2px;
+}
+
+.routine-ac-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 3px 7px;
+	border: 0;
+	border-radius: 3px;
+	background: transparent;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: #1a1e24;
+	text-align: left;
+	cursor: pointer;
+}
+
+.routine-ac-item:hover,
+.routine-ac-item.is-selected {
+	background: linear-gradient(180deg, #5d98f5 0%, #2468df 100%);
+	color: #ffffff;
+}
+
+.routine-ac-kind {
+	font-size: 9px;
+	opacity: 0.78;
+	flex-shrink: 0;
 }
 

@@ -7,17 +7,19 @@ type IconShape =
 	| { tag: "line"; x1: number; y1: number; x2: number; y2: number };
 
 const ICON_SHAPES: Record<string, IconShape[]> = {
-	apple: [
-		{
-			tag: "path",
-			d: "M12.2 8.4c0-1.5 1.2-2.2 1.3-2.3-.7-1-1.8-1.2-2.2-1.2-.9-.1-1.8.6-2.3.6s-1.2-.6-2-.5c-1 0-2 .6-2.5 1.5-1.1 1.9-.3 4.6.8 6.1.5.7 1.1 1.5 1.9 1.5.8 0 1.1-.5 2-.5.9 0 1.1.5 2 .5.8 0 1.4-.7 1.9-1.5.6-.9.8-1.7.8-1.8 0-.1-1.7-.7-1.7-2.4z",
-			fill: "currentColor",
-		},
-		{
-			tag: "path",
-			d: "M10.8 4.1c.4-.5.7-1.2.6-1.9-.6 0-1.4.4-1.8.9-.4.4-.7 1.1-.6 1.8.7.1 1.4-.3 1.8-.8z",
-			fill: "currentColor",
-		},
+	brand: [
+		{ tag: "path", d: "M8 1.8L13.4 4.9v6.2L8 14.2 2.6 11.1V4.9L8 1.8z" },
+		{ tag: "path", d: "M8.8 4.4L6.2 8.2h2.4l-.8 3.4 2.6-3.8H8l.8-3.4z", fill: "currentColor" },
+	],
+	alert: [
+		{ tag: "path", d: "M8 2.2L14 13H2L8 2.2z" },
+		{ tag: "line", x1: 8, y1: 6.2, x2: 8, y2: 9.4 },
+		{ tag: "line", x1: 8, y1: 11.2, x2: 8, y2: 11.4 },
+	],
+	workflow: [
+		{ tag: "rect", x: 2.2, y: 2.5, width: 4.5, height: 3.5, rx: 0.7 },
+		{ tag: "rect", x: 9.3, y: 10, width: 4.5, height: 3.5, rx: 0.7 },
+		{ tag: "path", d: "M6.7 4.2h2.8a1.5 1.5 0 0 1 1.5 1.5V10" },
 	],
 	bolt: [{ tag: "path", d: "M9 1.5L3.5 9H8l-1 5.5L12.5 7H8l1-5.5z" }],
 	folder: [

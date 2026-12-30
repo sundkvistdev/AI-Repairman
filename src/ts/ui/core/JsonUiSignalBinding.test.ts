@@ -30,13 +30,16 @@ test("RoutineBytecode compiles and dispatches open_ui, set_ui_prop, and subrouti
 	});
 
 	const src = [
-		"#routine titleScreenRoutine",
-		"return_value",
+		"#entry titleScreenRoutine",
+		"#subroutine titleScreenRoutine",
+		"\tret",
+		"#end",
 		"",
 		"#subroutine openSettingsClick",
-		'open_ui "settings"',
-		'set_ui_prop "titleScreen" "startBtn" "disabled" false',
-		"return_value",
+		'\tcall_ext "openUi" "settings"',
+		'\tcall_ext "setUiProp" "titleScreen" "startBtn" "disabled" false',
+		"\tret",
+		"#end",
 	].join("\n");
 
 	const compiled = RoutineBytecode.compile(src, "titleScreenRoutine");
@@ -66,9 +69,9 @@ test("Shipped titleScreenRoutine and hudRoutine handle UI navigation and HUD tog
 		openUi: (screen) => opened.push(screen),
 	});
 	rs.executeRoutine("titleScreenRoutine.toggleAppMenu");
-	assert.equal(rs.getSignal("title_menu_open"), "app");
+	assert.equal(rs.getSignal("titleMenuOpen"), "app");
 	rs.executeRoutine("titleScreenRoutine.startBtnClick");
-	assert.equal(rs.getSignal("title_menu_open"), "");
+	assert.equal(rs.getSignal("titleMenuOpen"), "");
 	assert.equal(events[0]?.name, "ui_start_shift");
 
 	rs.executeRoutine("hudRoutine.openShop");
@@ -77,5 +80,5 @@ test("Shipped titleScreenRoutine and hudRoutine handle UI navigation and HUD tog
 	assert.deepEqual(opened, ["shop"]);
 	assert.equal(events[1]?.name, "ui_select_tool");
 	assert.equal(events[1]?.payload, "wire");
-	assert.equal(rs.getSignal("hud_tasks_open"), true);
+	assert.equal(rs.getSignal("hudTasksOpen"), true);
 });

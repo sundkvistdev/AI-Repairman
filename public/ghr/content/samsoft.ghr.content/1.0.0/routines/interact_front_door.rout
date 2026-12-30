@@ -2,20 +2,20 @@
 #meta name "Front Door Toggle"
 #meta description "Swings the exterior front door open or shut and updates front door collision."
 
-#routine interact_front_door
-load_value front_door_open
-not
-save_value front_door_open
-play_sound "door"
-load_value front_door_open
-load_value true
-eq
-jmp_if_false @else_1
-rotate_object "frontDoor" 0 -82 0 set
-hint "Front door opened — watch your step on the icy porch." 2.6
-jmp @endif_1
-else_1:
-rotate_object "frontDoor" 0 0 0 set
-hint "Front door latched shut." 2.2
-endif_1:
-return_value
+#entry interact_front_door
+
+#subroutine interact_front_door
+	load_var frontDoorOpen
+	not
+	save_var frontDoorOpen
+	call_ext "playSound" "door"
+	load_var frontDoorOpen
+	jmp_if_false @closeDoor
+	call_ext "rotateObject" "frontDoor" 0 -82 0 "set"
+	call_ext "hint" "$lang:routine.frontDoor.openHint" 2.6
+	ret
+closeDoor:
+	call_ext "rotateObject" "frontDoor" 0 0 0 "set"
+	call_ext "hint" "$lang:routine.frontDoor.closedHint" 2.2
+	ret
+#end

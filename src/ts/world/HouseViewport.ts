@@ -214,9 +214,9 @@ export class HouseViewport {
 	private frontDoorAngle = 0;
 	private frontDoorOpen = false;
 	private routineSignals: Record<string, number | boolean | string> = {
-		street_light_on: true,
-		mains_on: true,
-		front_door_open: false,
+		streetLightOn: true,
+		mainsOn: true,
+		frontDoorOpen: false,
 	};
 	private scopedRoutineSignals: Record<string, Record<string, number | boolean | string>> = {};
 	private readonly houseHoverOutline: THREE.LineSegments;
@@ -626,7 +626,7 @@ export class HouseViewport {
 		}
 		if (next.routineSignals) {
 			this.routineSignals = { ...next.routineSignals };
-			this.frontDoorOpen = Boolean(next.routineSignals.front_door_open);
+			this.frontDoorOpen = Boolean(next.routineSignals.frontDoorOpen);
 		}
 		if (next.scopedRoutineSignals) {
 			this.scopedRoutineSignals = { ...next.scopedRoutineSignals };

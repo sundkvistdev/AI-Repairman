@@ -104,7 +104,7 @@
 				-0.14,
 				0.185
 			],
-			"signalBindingIn": "mains_on",
+			"signalBindingIn": "mainsOn",
 			"templateArgs": {
 				"radius": 0.015,
 				"offColor": "#7f1d1d",

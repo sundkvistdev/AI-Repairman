@@ -163,9 +163,9 @@ export class GameApplication {
 	} | null = null;
 
 	private routineSignals: Record<string, RoutineSystemTypes.RoutineSignalValue> = {
-		street_light_on: true,
-		front_door_open: false,
-		mains_on: true,
+		streetLightOn: true,
+		frontDoorOpen: false,
+		mainsOn: true,
 	};
 	private scopedRoutineSignals: Record<string, Record<string, RoutineSystemTypes.RoutineSignalValue>> = {};
 
@@ -359,12 +359,12 @@ export class GameApplication {
 	private setupRoutineSystem(): void {
 		const rs = this.routineSystem;
 		rs.batchSetSignals({
-			street_light_on: true,
-			front_door_open: false,
-			mains_on: true,
-			title_menu_open: "",
-			hud_tasks_open: true,
-			hud_inventory_open: false,
+			streetLightOn: true,
+			frontDoorOpen: false,
+			mainsOn: true,
+			titleMenuOpen: "",
+			hudTasksOpen: true,
+			hudInventoryOpen: false,
 		});
 
 		rs.setHandlers({
@@ -383,26 +383,26 @@ export class GameApplication {
 			querySolver: (query, targetId) => {
 				const brk = this.fixtures.find((f) => f.kind === "breaker");
 				const mainsLive = Boolean(brk?.leftRockerOn && !brk?.exploded);
-				if (query === "mains_on") return mainsLive;
-				if (query === "total_watts") return Number(this.simResult.totalLoadWatts.toFixed(1));
-				if (query === "total_amps") {
+				if (query === "mainsOn") return mainsLive;
+				if (query === "totalWatts") return Number(this.simResult.totalLoadWatts.toFixed(1));
+				if (query === "totalAmps") {
 					let totalA = 0;
 					for (const ls of Object.values(this.simResult.lamps)) totalA += ls.currentA;
 					for (const ap of Object.values(this.simResult.appliances)) totalA += ap.currentA;
 					return Number(totalA.toFixed(2));
 				}
-				if (query === "short_circuit") return this.simResult.shortCircuitDetected;
-				if (query === "hazard_count") return this.simResult.hazards.length;
-				if (query === "room_name") return this.room;
-				if (query === "player_cash") return Number(this.cash.toFixed(0));
-				if (query === "tasks_completed") {
+				if (query === "shortCircuit") return this.simResult.shortCircuitDetected;
+				if (query === "hazardCount") return this.simResult.hazards.length;
+				if (query === "roomName") return this.room;
+				if (query === "playerCash") return Number(this.cash.toFixed(0));
+				if (query === "tasksCompleted") {
 					return this.taskStatuses.filter((t) => t.completed).length;
 				}
-				if (query === "time_of_day") return this.timeOfDay;
-				if (query === "player_pos_x") return Number((this.viewport?.getPlayerPose().position.x ?? 0).toFixed(2));
-				if (query === "player_pos_y") return Number((this.viewport?.getPlayerPose().position.y ?? 0).toFixed(2));
-				if (query === "player_pos_z") return Number((this.viewport?.getPlayerPose().position.z ?? 0).toFixed(2));
-				if (query === "distance_to_self") {
+				if (query === "timeOfDay") return this.timeOfDay;
+				if (query === "playerPosX") return Number((this.viewport?.getPlayerPose().position.x ?? 0).toFixed(2));
+				if (query === "playerPosY") return Number((this.viewport?.getPlayerPose().position.y ?? 0).toFixed(2));
+				if (query === "playerPosZ") return Number((this.viewport?.getPlayerPose().position.z ?? 0).toFixed(2));
+				if (query === "distanceToSelf") {
 					const pose = this.viewport?.getPlayerPose().position;
 					const fx = targetId ? this.fixtures.find((f) => f.id === targetId) : null;
 					if (!pose || !fx) return 0;
@@ -414,12 +414,12 @@ export class GameApplication {
 						).toFixed(2),
 					);
 				}
-				if (query === "grandma_passed") return this.grandmaPassed;
-				if (query === "grandma_active") return this.cutsceneActive;
-				if (query === "elapsed_sec") return Number(this.elapsedSec.toFixed(1));
+				if (query === "grandmaPassed") return this.grandmaPassed;
+				if (query === "grandmaActive") return this.cutsceneActive;
+				if (query === "elapsedSec") return Number(this.elapsedSec.toFixed(1));
 				if (targetId) {
 					const fx = this.fixtures.find((f) => f.id === targetId);
-					if (query === "fixture_voltage") {
+					if (query === "fixtureVoltage") {
 						return (
 							this.simResult.lamps[targetId]?.terminalVoltageDiffV ??
 							this.simResult.appliances[targetId]?.terminalVoltageDiffV ??
@@ -427,16 +427,16 @@ export class GameApplication {
 							(this.simResult.switches[targetId]?.livePresent ? 230 : 0)
 						);
 					}
-					if (query === "fixture_current") {
+					if (query === "fixtureCurrent") {
 						return (
 							this.simResult.lamps[targetId]?.currentA ??
 							this.simResult.appliances[targetId]?.currentA ??
 							0
 						);
 					}
-					if (query === "fixture_lit") return Boolean(this.simResult.lamps[targetId]?.lit);
-					if (query === "fixture_switch_on") return Boolean(fx?.leftRockerOn);
-					if (query === "fixture_cover_removed") return Boolean(fx?.coverRemoved);
+					if (query === "fixtureLit") return Boolean(this.simResult.lamps[targetId]?.lit);
+					if (query === "fixtureSwitchOn") return Boolean(fx?.leftRockerOn);
+					if (query === "fixtureCoverRemoved") return Boolean(fx?.coverRemoved);
 				}
 				return 0;
 			},
@@ -531,7 +531,7 @@ export class GameApplication {
 				if (eventName === "ui_start_shift") {
 					this.startShift();
 				} else if (eventName === "ui_select_mission") {
-					const nextId = String(payload ?? this.routineSystem.getSignal("selected_mission_id") ?? "");
+					const nextId = String(payload ?? this.routineSystem.getSignal("selectedMissionId") ?? "");
 					if (nextId) this.selectMission(nextId);
 				} else if (eventName === "ui_toggle_pause") {
 					this.togglePause();
@@ -723,7 +723,7 @@ export class GameApplication {
 		}
 		this.closeAllModals();
 		this.gameState = "playing";
-		this.routineSystem.setSignal("title_menu_open", "");
+		this.routineSystem.setSignal("titleMenuOpen", "");
 		this.routineSystem.executeRoutine("on_shift_start");
 		this.syncAllState();
 		window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
@@ -995,7 +995,7 @@ export class GameApplication {
 
 	private handleGrandmaStepUpdate(wpIdx: number, dialogue: string): void {
 		this.grandmaDialogue = dialogue;
-		this.routineSystem.setSignal("grandma_commentary", dialogue);
+		this.routineSystem.setSignal("grandmaCommentary", dialogue);
 		const waypoints = HouseLayout.getGrandmaTourWaypoints();
 		const wp = waypoints[wpIdx];
 		if (!wp) return;
@@ -1436,7 +1436,7 @@ export class GameApplication {
 				const nextOn = !fx.leftRockerOn;
 				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, leftRockerOn: nextOn } : f));
 				this.sound.playSwitchClick(nextOn);
-				this.routineSystem.setSignal("mains_on", nextOn);
+				this.routineSystem.setSignal("mainsOn", nextOn);
 				this.routineSystem.executeRoutine("on_breaker_toggle");
 				this.onWorldMutated();
 				return;
@@ -1719,7 +1719,14 @@ export class GameApplication {
 			return;
 		}
 
-		const match = KeybindManager.resolveEvent(e);
+		const allowCheatToggleInInput =
+			this.cheatConsoleOpen &&
+			e.code === "Backquote" &&
+			!e.shiftKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			!e.altKey;
+		const match = KeybindManager.resolveEvent(e, { allowInEditable: allowCheatToggleInInput });
 		const act = match?.binding.action;
 
 		if (act === "toggle_dev_editor") {
@@ -1846,8 +1853,8 @@ export class GameApplication {
 
 		if (act === "toggle_tasks") {
 			e.preventDefault();
-			const cur = Boolean(this.routineSystem.getSignal("hud_tasks_open"));
-			this.routineSystem.setSignal("hud_tasks_open", !cur);
+			const cur = Boolean(this.routineSystem.getSignal("hudTasksOpen"));
+			this.routineSystem.setSignal("hudTasksOpen", !cur);
 			return;
 		}
 
@@ -2396,9 +2403,9 @@ export class GameApplication {
 			this.crosshair.interactLabel ||
 			"";
 		this.routineSystem.batchSetSignals({
-			has_crosshair_target: hasTarget,
-			crosshair_target: targetText,
-			crosshair_status: statusText,
+			hasCrosshairTarget: hasTarget,
+			crosshairTarget: targetText,
+			crosshairStatus: statusText,
 		});
 	}
 
@@ -2466,39 +2473,39 @@ export class GameApplication {
 		const doneCount = this.taskStatuses.filter((t) => t.completed).length;
 
 		this.routineSystem.batchSetSignals({
-			game_state: uiGameState,
-			wiring_convention_label: WireColorConventions.getPreset(this.wireColorConvention).name,
-			missions_json: this.lastMissionsJson,
-			missions_count: missions.length,
-			selected_mission_id: this.missionId,
-			selected_mission_title: this.missionDef.title,
-			selected_mission_cash: this.missionDef.startingCash,
-			selected_mission_desc: this.missionDef.subtitle || this.missionDef.title,
-			selected_mission_house: this.missionDef.houseId ?? "house0",
-			selected_mission_task_count: this.missionTasks.length,
-			tasks_done: doneCount,
-			tasks_total: this.missionTasks.length,
-			tasks_json: this.lastTasksJson,
-			inventory_count: this.inventory.length,
-			inventory_json: this.lastInventoryJson,
+			gameState: uiGameState,
+			wiringConventionLabel: WireColorConventions.getPreset(this.wireColorConvention).name,
+			missionsJson: this.lastMissionsJson,
+			missionsCount: missions.length,
+			selectedMissionId: this.missionId,
+			selectedMissionTitle: this.missionDef.title,
+			selectedMissionCash: this.missionDef.startingCash,
+			selectedMissionDesc: this.missionDef.subtitle || this.missionDef.title,
+			selectedMissionHouse: this.missionDef.houseId ?? "house0",
+			selectedMissionTaskCount: this.missionTasks.length,
+			tasksDone: doneCount,
+			tasksTotal: this.missionTasks.length,
+			tasksJson: this.lastTasksJson,
+			inventoryCount: this.inventory.length,
+			inventoryJson: this.lastInventoryJson,
 			room: this.room,
-			mains_on: this.mainsBreakerOn,
-			total_watts: Number(this.simResult.totalLoadWatts.toFixed(0)),
-			total_amps: Number(totalA.toFixed(2)),
+			mainsOn: this.mainsBreakerOn,
+			totalWatts: Number(this.simResult.totalLoadWatts.toFixed(0)),
+			totalAmps: Number(totalA.toFixed(2)),
 			cash: Number(this.cash.toFixed(2)),
-			time_of_day_label: this.timeOfDay === "day" ? "Daylight" : "3:00 AM",
-			has_active_hint: Boolean(this.activeHint),
-			active_hint: this.activeHint?.message ?? "",
-			grandma_commentary: this.grandmaDialogue,
-			has_context_message: Boolean(this.activeContextMessage),
-			ctx_msg_title: this.activeContextMessage?.title ?? "",
-			ctx_msg_body: this.activeContextMessage?.message ?? "",
-			ctx_msg_btn: this.activeContextMessage?.buttonLabel ?? "OK",
-			end_title: this.outcomeResult?.victory ? "Grandma Passed!" : "Inspection Failed",
-			end_summary: this.outcomeResult?.reason ?? "",
+			timeOfDayLabel: this.timeOfDay === "day" ? "Daylight" : "3:00 AM",
+			hasActiveHint: Boolean(this.activeHint),
+			activeHint: this.activeHint?.message ?? "",
+			grandmaCommentary: this.grandmaDialogue,
+			hasContextMessage: Boolean(this.activeContextMessage),
+			ctxMsgTitle: this.activeContextMessage?.title ?? "",
+			ctxMsgBody: this.activeContextMessage?.message ?? "",
+			ctxMsgBtn: this.activeContextMessage?.buttonLabel ?? "OK",
+			endTitle: this.outcomeResult?.victory ? "Grandma Passed!" : "Inspection Failed",
+			endSummary: this.outcomeResult?.reason ?? "",
 			tool: mapViewportToolToUiSignal(this.tool),
-			headlamp_on: this.headlampOn,
-			audio_enabled: !this.muted,
+			headlampOn: this.headlampOn,
+			audioEnabled: !this.muted,
 		});
 		this.syncCrosshairSignals();
 	}

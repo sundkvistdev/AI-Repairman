@@ -2,8 +2,7 @@ import { RoutineBytecodeTypes } from "./RoutineBytecodeTypes";
 import type { RoutineSystemTypes } from "./RoutineSystemTypes";
 
 const MAGIC_BYTES = [0x47, 0x48, 0x52, 0x42]; // "GHRB"
-const LEGACY_MAGIC_BYTES = [0x47, 0x48, 0x42, 0x43]; // "GHBC"
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder();
 
@@ -12,7 +11,7 @@ const Op = RoutineBytecodeTypes.Opcode;
 
 interface ParsedStatement {
 	line: number;
-	kind: "directive" | "label" | "instruction";
+	kind: "entry" | "subroutine" | "end" | "label" | "instruction";
 	name: string;
 	args: string[];
 }
@@ -111,124 +110,358 @@ function getInstructionByteLength(op: Opcode): number {
 		case Op.LOAD_CONST:
 		case Op.LOAD_VAR:
 		case Op.SAVE_VAR:
+		case Op.HAS_VAR:
+		case Op.DEL_VAR:
+		case Op.STR_OP:
 		case Op.JMP:
 		case Op.JMP_IF_FALSE:
-		case Op.CALL_LOCAL:
-		case Op.CALL_EXT:
-		case Op.PLAY_SOUND:
-		case Op.STOP_SOUND:
-		case Op.CANCEL_TIMER:
-		case Op.COMPLETE_TASK:
-		case Op.STR_OP:
-		case Op.LOG_DEBUG:
-		case Op.OPEN_UI:
-		case Op.CLOSE_UI:
-		case Op.SET_TIME_OF_DAY:
+		case Op.JMP_IF_TRUE:
+		case Op.CALL_SUB:
 			return 3; // u8 + u16
-		case Op.SET_BREAKER:
+		case Op.LOAD_LOCAL:
+		case Op.SAVE_LOCAL:
 			return 2; // u8 + u8
-		case Op.SET_VISIBLE:
+		case Op.CALL_EXT:
 			return 4; // u8 + u16 + u8
-		case Op.TOGGLE_FIXTURE:
-			return 6; // u8 + u16 + u16 + u8
-		case Op.HINT:
-		case Op.READ_SOLVER:
-		case Op.EMIT_EVENT:
-			return 5; // u8 + 2*u16
-		case Op.CONTEXT_MSG:
-		case Op.SET_MAT_PROP:
-		case Op.CAMERA_FX:
-			return 7; // u8 + 3*u16
-		case Op.SET_LIGHT_STATE:
-		case Op.SET_TIMER:
-			return 8; // u8 + 3*u16 + u8
-		case Op.ROTATE_OBJ:
-		case Op.MOVE_OBJ:
-		case Op.SCALE_OBJ:
-			return 10; // u8 + 4*u16 + u8
-		case Op.SET_COMP_PROP:
-		case Op.SET_UI_PROP:
-			return 9; // u8 + 4*u16
 		default:
-			return 1; // zero-operand stack instructions
+			return 1; // stack / ALU / control ops
+	}
+}
+
+function invokeTypedFallback(
+	fnName: string,
+	args: RoutineBytecodeTypes.ConstValue[],
+	host: RoutineBytecodeTypes.VmHostApi,
+): RoutineBytecodeTypes.ExternalCallResult {
+	switch (fnName) {
+		case "callRoutine": {
+			const res = host.callExternalRoutine?.(String(args[0] ?? ""));
+			return { handled: true, returnValue: res?.returnValue };
+		}
+		case "logDebug":
+			host.logDebug?.(String(args[1] ?? "debug"), String(args[0] ?? ""));
+			return { handled: true };
+		case "rotateObject":
+			host.rotateObject?.(
+				String(args[0] ?? "@self"),
+				[Number(args[1] ?? 0), Number(args[2] ?? 0), Number(args[3] ?? 0)],
+				args[4] === "add" ? "add" : "set",
+			);
+			return { handled: true };
+		case "moveObject":
+			host.moveObject?.(
+				String(args[0] ?? "@self"),
+				[Number(args[1] ?? 0), Number(args[2] ?? 0), Number(args[3] ?? 0)],
+				args[4] === "add" ? "add" : "set",
+			);
+			return { handled: true };
+		case "scaleObject":
+			host.scaleObject?.(
+				String(args[0] ?? "@self"),
+				[Number(args[1] ?? 1), Number(args[2] ?? 1), Number(args[3] ?? 1)],
+				args[4] === "add" ? "add" : "set",
+			);
+			return { handled: true };
+		case "setObjectVisible":
+			host.setObjectVisible?.(String(args[0] ?? "@self"), Boolean(args[1] ?? true));
+			return { handled: true };
+		case "setLightState": {
+			const col = String(args[2] ?? "");
+			const inten = args[3] !== undefined ? Number(args[3]) : -1;
+			host.setLightState?.(
+				String(args[0] ?? "@self"),
+				Boolean(args[1] ?? true),
+				col || undefined,
+				inten >= 0 ? inten : undefined,
+			);
+			return { handled: true };
+		}
+		case "setMaterialProp":
+			host.setMaterialProp?.(
+				String(args[0] ?? "@self"),
+				String(args[1] ?? "color"),
+				args[2] ?? "#ffffff",
+			);
+			return { handled: true };
+		case "playSound":
+			host.playSound?.(String(args[0] ?? "switch_on"));
+			return { handled: true };
+		case "stopSound":
+			host.stopSound?.(String(args[0] ?? ""));
+			return { handled: true };
+		case "setBreaker":
+			host.setBreaker?.(Boolean(args[0] ?? true));
+			return { handled: true };
+		case "toggleFixtureSwitch": {
+			const rocker = String(args[1] ?? "left") as "left" | "right" | "both";
+			const state = args[2] === undefined ? undefined : Boolean(args[2]);
+			host.toggleFixtureSwitch?.(String(args[0] ?? "@fixture"), rocker || "left", state);
+			return { handled: true };
+		}
+		case "hint":
+			host.hint?.(String(args[0] ?? ""), Number(args[1] ?? 4) || 4);
+			return { handled: true };
+		case "contextMessage":
+			host.contextMessage?.(
+				String(args[0] ?? "Notice"),
+				String(args[1] ?? ""),
+				String(args[2] ?? "Continue"),
+			);
+			return { handled: true };
+		case "readSolver": {
+			const val = host.readSolver
+				? host.readSolver(String(args[0] ?? "totalWatts"), String(args[1] ?? "") || undefined)
+				: 0;
+			return { handled: true, returnValue: val };
+		}
+		case "setComponentProp":
+			host.setComponentProp?.(
+				String(args[0] ?? "@self"),
+				String(args[1] ?? "Transform"),
+				String(args[2] ?? "visible"),
+				args[3] ?? true,
+			);
+			return { handled: true };
+		case "emitEvent":
+			host.emitEvent?.(String(args[0] ?? ""), args[1] === "" ? undefined : args[1]);
+			return { handled: true };
+		case "setTimer":
+			host.setTimer?.(
+				String(args[0] ?? "timer_1"),
+				Number(args[1] ?? 1000),
+				String(args[2] ?? ""),
+				Boolean(args[3] ?? false),
+			);
+			return { handled: true };
+		case "cancelTimer":
+			host.cancelTimer?.(String(args[0] ?? "timer_1"));
+			return { handled: true };
+		case "cameraFx":
+			host.cameraFx?.(
+				(String(args[0] ?? "shake") as "shake" | "flash" | "fov_pulse") || "shake",
+				Number(args[1] ?? 0.5),
+				Number(args[2] ?? 0.4),
+			);
+			return { handled: true };
+		case "completeTask":
+			host.completeTask?.(String(args[0] ?? ""));
+			return { handled: true };
+		case "openUi":
+			host.openUi?.(String(args[0] ?? "none"));
+			return { handled: true };
+		case "setUiProp":
+			host.setUiProp?.(
+				String(args[0] ?? ""),
+				String(args[1] ?? ""),
+				String(args[2] ?? "text"),
+				args[3] ?? "",
+			);
+			return { handled: true };
+		case "closeUi":
+			host.closeUi?.(String(args[0] ?? ""));
+			return { handled: true };
+		case "setTimeOfDay": {
+			const raw = String(args[0] ?? "toggle");
+			host.setTimeOfDay?.(raw === "day" || raw === "night" ? raw : "toggle");
+			return { handled: true };
+		}
+		case "startGrandmaInspection":
+			host.startGrandmaInspection?.();
+			return { handled: true };
+		default:
+			return { handled: false };
 	}
 }
 
 export class RoutineBytecode {
+	public static readonly CORE_MNEMONICS: readonly string[] = [
+		"nop",
+		"load_const",
+		"load_var",
+		"load_value",
+		"save_var",
+		"save_value",
+		"has_var",
+		"del_var",
+		"load_local",
+		"save_local",
+		"dup",
+		"pop",
+		"swap",
+		"rot",
+		"over",
+		"stack_depth",
+		"not",
+		"and",
+		"or",
+		"xor",
+		"add",
+		"sub",
+		"mul",
+		"div",
+		"mod",
+		"neg",
+		"pow",
+		"sqrt",
+		"abs",
+		"round",
+		"floor",
+		"ceil",
+		"min",
+		"max",
+		"sin",
+		"cos",
+		"atan2",
+		"clamp",
+		"lerp",
+		"rand_range",
+		"bit_and",
+		"bit_or",
+		"bit_xor",
+		"bit_not",
+		"shl",
+		"shr",
+		"eq",
+		"neq",
+		"gt",
+		"lt",
+		"gte",
+		"lte",
+		"str_op",
+		"to_num",
+		"to_str",
+		"to_bool",
+		"jmp",
+		"jmp_if_false",
+		"jmp_if_true",
+		"call_sub",
+		"call_ext",
+		"call_ext_stack",
+		"ret",
+		"return_value",
+		"halt",
+		"print",
+	];
+
+	public static readonly HOST_FUNCTIONS: readonly { name: string; params: string }[] = [
+		{ name: "hint", params: '"text" timeoutSec' },
+		{ name: "contextMessage", params: '"title" "body" "buttonLabel"' },
+		{ name: "playSound", params: '"soundId"' },
+		{ name: "stopSound", params: '"soundId"' },
+		{ name: "readSolver", params: '"query" "targetId"' },
+		{ name: "setBreaker", params: "true" },
+		{ name: "toggleFixtureSwitch", params: '"@fixture" "left" true' },
+		{ name: "rotateObject", params: '"@self" rx ry rz "set"' },
+		{ name: "moveObject", params: '"@self" x y z "set"' },
+		{ name: "scaleObject", params: '"@self" sx sy sz "set"' },
+		{ name: "setObjectVisible", params: '"@self" true' },
+		{ name: "setLightState", params: '"@self" true "#ffeeaa" 2' },
+		{ name: "setMaterialProp", params: '"@self" "emissiveIntensity" 1.5' },
+		{ name: "setComponentProp", params: '"@self" "Light" "color" "#ffffff"' },
+		{ name: "emitEvent", params: '"eventName" payload' },
+		{ name: "setTimer", params: '"timerId" intervalMs "routineId" repeat' },
+		{ name: "cancelTimer", params: '"timerId"' },
+		{ name: "cameraFx", params: '"shake" 0.4 0.35' },
+		{ name: "completeTask", params: '"taskId"' },
+		{ name: "openUi", params: '"shop"' },
+		{ name: "setUiProp", params: '"uiId" "elementId" "text" "value"' },
+		{ name: "closeUi", params: '"uiId"' },
+		{ name: "setTimeOfDay", params: '"toggle"' },
+		{ name: "startGrandmaInspection", params: "" },
+		{ name: "logDebug", params: '"message" "debug"' },
+		{ name: "giveCash", params: '50 "Bonus"' },
+		{ name: "giveItem", params: '"bulb" "led_9" 1' },
+		{ name: "teleportPlayer", params: "0 0 0" },
+		{ name: "spawnFx", params: '"sparks" "@self"' },
+	];
+
 	public static readonly SAMPLE_PROGRAMS: Record<string, { label: string; source: string }> = {
 		part_toggle_rotate: {
 			label: "Part Toggle + Rotate (@self)",
 			source: [
 				"// Toggle local switch state and rotate hinge on interaction",
-				"#routine part_toggle_rotate",
-				"load_value @self.is_open",
-				"not",
-				"save_value @self.is_open",
-				"load_value @self.is_open",
-				"jmp_if_false @close_state",
-				'rotate_object "@self" 0 90 0 set',
-				'play_sound "switch_on"',
-				'hint "Opened panel (90 deg)" 2.5',
-				"return_value",
-				"close_state:",
-				'rotate_object "@self" 0 0 0 set',
-				'play_sound "switch_off"',
-				'hint "Closed panel (0 deg)" 2.5',
-				"return_value",
+				"#entry partToggleRotate",
+				"",
+				"#subroutine partToggleRotate",
+				"\tload_var @self.isOpen",
+				"\tnot",
+				"\tsave_var @self.isOpen",
+				"\tload_var @self.isOpen",
+				"\tjmp_if_false @closeState",
+				'\tcall_ext "rotateObject" "@self" 0 90 0 "set"',
+				'\tcall_ext "playSound" "switch_on"',
+				'\tcall_ext "hint" "Opened panel (90 deg)" 2.5',
+				"\tret",
+				"closeState:",
+				'\tcall_ext "rotateObject" "@self" 0 0 0 "set"',
+				'\tcall_ext "playSound" "switch_off"',
+				'\tcall_ext "hint" "Closed panel (0 deg)" 2.5',
+				"\tret",
+				"#end",
 			].join("\n"),
 		},
 		overcurrent_subroutine_check: {
 			label: "Solver Load Check + Subroutine",
 			source: [
-				"// Reads live electrical load and warns when > 150W",
-				"#routine check_house_load",
-				'read_solver "total_watts" ""',
-				"save_value @self.watts",
-				"load_value @self.watts",
-				"load_value 150",
-				"gt",
-				"jmp_if_false @load_ok",
-				"call_routine warn_high_load",
-				"return_value",
-				"load_ok:",
-				'hint "Electrical load nominal." 2',
-				"return_value",
+				"// Reads live electrical load and calls internal subroutine when > 150W",
+				"#entry checkHouseLoad",
 				"",
-				"#subroutine warn_high_load",
-				'play_sound "short_zap"',
-				'print "High wattage detected"',
-				'context_message "High Load Warning" "Circuit draw exceeds 150W!" "OK"',
-				"return_value",
+				"#subroutine checkHouseLoad",
+				'\tcall_ext "readSolver" "totalWatts" ""',
+				"\tsave_var @self.watts",
+				"\tload_var @self.watts",
+				"\tload_const 150",
+				"\tgt",
+				"\tjmp_if_false @loadOk",
+				"\tcall_sub warnHighLoad",
+				"\tret",
+				"loadOk:",
+				'\tcall_ext "hint" "Electrical load nominal." 2',
+				"\tret",
+				"#end",
+				"",
+				"#subroutine warnHighLoad",
+				'\tcall_ext "playSound" "short_zap"',
+				'\tload_const "High wattage detected"',
+				"\tprint",
+				'\tcall_ext "contextMessage" "High Load Warning" "Circuit draw exceeds 150W!" "OK"',
+				"\tret",
+				"#end",
 			].join("\n"),
 		},
 		counter_loop: {
-			label: "Counter Loop & Math",
+			label: "Counter Loop & Local Registers",
 			source: [
-				"// Sums 1..4 inside @self.total using a loop",
-				"#routine sum_loop",
-				"load_value 0",
-				"save_value @self.total",
-				"load_value 1",
-				"save_value @self.i",
-				"loop_top:",
-				"load_value @self.i",
-				"load_value 5",
-				"lt",
-				"jmp_if_false @loop_done",
-				"load_value @self.total",
-				"load_value @self.i",
-				"add",
-				"save_value @self.total",
-				"load_value @self.i",
-				"load_value 1",
-				"add",
-				"save_value @self.i",
-				"jmp @loop_top",
-				"loop_done:",
-				"load_value @self.total",
-				"print",
-				"load_value @self.total",
-				"return_value",
+				"// Sums 1..4 using frame-local registers and loop jump",
+				"#entry sumLoop",
+				"",
+				"#subroutine sumLoop",
+				"\tload_const 0",
+				"\tsave_local 0",
+				"\tload_const 1",
+				"\tsave_local 1",
+				"loopTop:",
+				"\tload_local 1",
+				"\tload_const 5",
+				"\tlt",
+				"\tjmp_if_false @loopDone",
+				"\tload_local 0",
+				"\tload_local 1",
+				"\tadd",
+				"\tsave_local 0",
+				"\tload_local 1",
+				"\tload_const 1",
+				"\tadd",
+				"\tsave_local 1",
+				"\tjmp @loopTop",
+				"loopDone:",
+				"\tload_local 0",
+				"\tdup",
+				"\tsave_var @self.total",
+				"\tdup",
+				"\tprint",
+				"\tret",
+				"#end",
 			].join("\n"),
 		},
 	};
@@ -299,9 +532,9 @@ export class RoutineBytecode {
 			pushStr(exp.name);
 			parts.push(exp.kind === "routine" ? 1 : 2);
 			pushU16(exp.offset);
+			pushU16(exp.endOffset ?? exp.offset);
 		}
 
-		// Version 2 metadata block
 		const metaJson = program.metadata ? JSON.stringify(program.metadata) : "";
 		pushStr(metaJson);
 
@@ -317,15 +550,13 @@ export class RoutineBytecode {
 		if (bytes.length < 12) {
 			throw new Error("Bytecode buffer too short.");
 		}
-		const matchesModern = MAGIC_BYTES.every((b, idx) => bytes[idx] === b);
-		const matchesLegacy = LEGACY_MAGIC_BYTES.every((b, idx) => bytes[idx] === b);
-		if (!matchesModern && !matchesLegacy) {
-			throw new Error("Invalid GHRB/GHBC bytecode header.");
+		if (!MAGIC_BYTES.every((b, idx) => bytes[idx] === b)) {
+			throw new Error("Invalid GHRB bytecode header.");
 		}
 		let cursor = 4;
 		const version = bytes[cursor++];
-		if (version !== 1 && version !== FORMAT_VERSION) {
-			throw new Error(`Unsupported bytecode version ${version}.`);
+		if (version !== FORMAT_VERSION) {
+			throw new Error(`Unsupported GHRB bytecode version ${version} (expected v${FORMAT_VERSION}).`);
 		}
 
 		const readU16 = (): number => {
@@ -383,18 +614,17 @@ export class RoutineBytecode {
 			const name = readStr();
 			const kind = bytes[cursor++] === 1 ? "routine" : "subroutine";
 			const offset = readU16();
-			exports.push({ name, kind, offset });
+			const endOffset = readU16();
+			exports.push({ name, kind, offset, endOffset });
 		}
 
 		let metadata: RoutineBytecodeTypes.CompiledMetadata | undefined;
-		if (version >= 2) {
-			const metaRaw = readStr();
-			if (metaRaw) {
-				try {
-					metadata = JSON.parse(metaRaw) as RoutineBytecodeTypes.CompiledMetadata;
-				} catch {
-					metadata = undefined;
-				}
+		const metaRaw = readStr();
+		if (metaRaw) {
+			try {
+				metadata = JSON.parse(metaRaw) as RoutineBytecodeTypes.CompiledMetadata;
+			} catch {
+				metadata = undefined;
 			}
 		}
 
@@ -416,7 +646,7 @@ export class RoutineBytecode {
 			id,
 			packageId,
 			name: meta.name?.trim() || id,
-			description: meta.description ?? "Compiled Repairman bytecode routine (.rb)",
+			description: meta.description ?? "Compiled Repairman GHRB v3 bytecode routine (.rb)",
 			contextMode: meta.contextMode ?? "global",
 			contextPartId: meta.contextPartId,
 			defaultSignals: meta.defaultSignals ? structuredClone(meta.defaultSignals) : undefined,
@@ -473,12 +703,28 @@ export class RoutineBytecode {
 				}
 				continue;
 			}
-			if (head === "#routine" || head === "#subroutine") {
+			if (head === "#entry") {
 				if (tokens.length < 2) {
-					errors.push({ line: lineNum, severity: "error", message: `${head} requires a name.` });
+					errors.push({ line: lineNum, severity: "error", message: "#entry requires a subroutine name." });
 					continue;
 				}
-				stmts.push({ line: lineNum, kind: "directive", name: head, args: tokens.slice(1) });
+				stmts.push({ line: lineNum, kind: "entry", name: head, args: tokens.slice(1) });
+				continue;
+			}
+			if (head === "#subroutine" || head === "#routine") {
+				if (tokens.length < 2) {
+					errors.push({ line: lineNum, severity: "error", message: `${head} requires a subroutine name.` });
+					continue;
+				}
+				stmts.push({ line: lineNum, kind: "subroutine", name: head, args: tokens.slice(1) });
+				continue;
+			}
+			if (head === "#end" || head === "#endsub") {
+				stmts.push({ line: lineNum, kind: "end", name: head, args: tokens.slice(1) });
+				continue;
+			}
+			if (head.startsWith("#")) {
+				errors.push({ line: lineNum, severity: "error", message: `Unknown directive "${head}".` });
 				continue;
 			}
 			if (head.endsWith(":") && tokens.length === 1) {
@@ -521,16 +767,22 @@ export class RoutineBytecode {
 		};
 
 		const labels: Record<string, number> = {};
+		const subLabels = new Map<string, Map<string, number>>();
+		const labelOwnerMap = new Map<string, string[]>();
 		const exports: RoutineBytecodeTypes.CompiledExport[] = [];
-		let entryName = extractedMeta.id || fallbackEntryName;
+		let explicitEntryName: string | null = null;
+		let defaultFirstSub: string | null = null;
+		let currentSubName: string | null = null;
+		let currentSubStartOffset = 0;
 
 		interface EmittedOp {
 			line: number;
 			op: Opcode;
 			u16Args: number[];
 			u8Args: number[];
-			unresolvedTarget?: string;
-			isCallRoutine?: boolean;
+			ownerSub: string;
+			jumpLabel?: string;
+			callTargetSub?: string;
 		}
 		const ops: EmittedOp[] = [];
 		let byteOffset = 0;
@@ -540,10 +792,17 @@ export class RoutineBytecode {
 			op: Opcode,
 			u16Args: number[] = [],
 			u8Args: number[] = [],
-			unresolvedTarget?: string,
-			isCallRoutine = false,
+			opts: { jumpLabel?: string; callTargetSub?: string } = {},
 		) => {
-			ops.push({ line, op, u16Args, u8Args, unresolvedTarget, isCallRoutine });
+			ops.push({
+				line,
+				op,
+				u16Args,
+				u8Args,
+				ownerSub: currentSubName ?? "",
+				jumpLabel: opts.jumpLabel,
+				callTargetSub: opts.callTargetSub,
+			});
 			byteOffset += getInstructionByteLength(op);
 		};
 
@@ -556,26 +815,104 @@ export class RoutineBytecode {
 			}
 		};
 
+		const emitExternalCall = (line: number, fnName: string, rawArgs: RoutineBytecodeTypes.ConstValue[]) => {
+			for (const a of rawArgs) {
+				emit(line, Op.LOAD_CONST, [internConst(a)]);
+			}
+			emit(line, Op.CALL_EXT, [internConst(fnName)], [Math.min(255, rawArgs.length)]);
+		};
+
 		for (const st of stmts) {
-			if (st.kind === "directive") {
-				const targetName = normalizeLabelName(st.args[0]);
-				const kind = st.name === "#routine" ? "routine" : "subroutine";
-				if (kind === "routine" && exports.every((e) => e.kind !== "routine")) {
-					entryName = targetName;
-				}
-				labels[targetName] = byteOffset;
-				exports.push({ name: targetName, kind, offset: byteOffset });
+			if (st.kind === "entry") {
+				explicitEntryName = normalizeLabelName(st.args[0]);
 				continue;
 			}
-			if (st.kind === "label") {
-				if (labels[st.name] !== undefined) {
+			if (st.kind === "subroutine") {
+				const targetName = normalizeLabelName(st.args[0]);
+				if (currentSubName !== null) {
 					errors.push({
 						line: st.line,
-						severity: "warning",
-						message: `Duplicate label "${st.name}" overwritten.`,
+						severity: "error",
+						message: `Missing #end for #subroutine "${currentSubName}" before opening "${targetName}".`,
+					});
+					const prev = exports.find((e) => e.name === currentSubName);
+					if (prev) prev.endOffset = byteOffset;
+				}
+				if (exports.some((e) => e.name === targetName)) {
+					errors.push({
+						line: st.line,
+						severity: "error",
+						message: `Duplicate #subroutine "${targetName}".`,
 					});
 				}
-				labels[st.name] = byteOffset;
+				if (st.name === "#routine" && !explicitEntryName) {
+					explicitEntryName = targetName;
+				}
+				if (!defaultFirstSub) {
+					defaultFirstSub = targetName;
+				}
+				currentSubName = targetName;
+				currentSubStartOffset = byteOffset;
+				subLabels.set(targetName, new Map<string, number>());
+				labels[targetName] = byteOffset;
+				exports.push({
+					name: targetName,
+					kind: targetName === explicitEntryName ? "routine" : "subroutine",
+					offset: byteOffset,
+				});
+				continue;
+			}
+			if (st.kind === "end") {
+				if (currentSubName === null) {
+					errors.push({
+						line: st.line,
+						severity: "error",
+						message: "Unexpected #end outside any #subroutine block.",
+					});
+					continue;
+				}
+				if (st.args[0]) {
+					const endName = normalizeLabelName(st.args[0]);
+					if (endName !== currentSubName) {
+						errors.push({
+							line: st.line,
+							severity: "error",
+							message: `#end "${endName}" does not match open #subroutine "${currentSubName}".`,
+						});
+					}
+				}
+				const closed = exports.find((e) => e.name === currentSubName && e.offset === currentSubStartOffset);
+				if (closed) closed.endOffset = byteOffset;
+				currentSubName = null;
+				continue;
+			}
+
+			if (currentSubName === null) {
+				errors.push({
+					line: st.line,
+					severity: "error",
+					message: `Statement "${st.name}" must appear inside a #subroutine ... #end block.`,
+				});
+				continue;
+			}
+
+			if (st.kind === "label") {
+				const scopedMap = subLabels.get(currentSubName)!;
+				if (scopedMap.has(st.name)) {
+					errors.push({
+						line: st.line,
+						severity: "error",
+						message: `Duplicate label "@${st.name}" in #subroutine "${currentSubName}".`,
+					});
+				}
+				scopedMap.set(st.name, byteOffset);
+				const owners = labelOwnerMap.get(st.name) ?? [];
+				owners.push(currentSubName);
+				labelOwnerMap.set(st.name, owners);
+				labels[`${currentSubName}::${st.name}`] = byteOffset;
+				if (labels[st.name] === undefined) {
+					labels[st.name] = byteOffset;
+				}
 				continue;
 			}
 
@@ -593,21 +930,59 @@ export class RoutineBytecode {
 					emit(st.line, Op.LOAD_CONST, [internConst(parsed.value)]);
 					break;
 				}
+				case "load_var":
 				case "load_value": {
 					if (args.length < 1) {
-						errors.push({ line: st.line, severity: "error", message: "load_value requires a variable or literal." });
+						errors.push({ line: st.line, severity: "error", message: `${st.name} requires a variable key or literal.` });
 						break;
 					}
 					emitPushToken(st.line, args[0]);
 					break;
 				}
+				case "save_var":
 				case "save_value": {
 					if (args.length < 1) {
-						errors.push({ line: st.line, severity: "error", message: "save_value requires a target variable key." });
+						errors.push({ line: st.line, severity: "error", message: `${st.name} requires a target variable key.` });
 						break;
 					}
 					const keyLit = parseLiteralToken(args[0]);
 					emit(st.line, Op.SAVE_VAR, [internConst(String(keyLit.value))]);
+					break;
+				}
+				case "has_var": {
+					if (args.length < 1) {
+						errors.push({ line: st.line, severity: "error", message: "has_var requires a variable key." });
+						break;
+					}
+					const keyLit = parseLiteralToken(args[0]);
+					emit(st.line, Op.HAS_VAR, [internConst(String(keyLit.value))]);
+					break;
+				}
+				case "del_var": {
+					if (args.length < 1) {
+						errors.push({ line: st.line, severity: "error", message: "del_var requires a variable key." });
+						break;
+					}
+					const keyLit = parseLiteralToken(args[0]);
+					emit(st.line, Op.DEL_VAR, [internConst(String(keyLit.value))]);
+					break;
+				}
+				case "load_local": {
+					const slot = Math.max(0, Math.min(255, Math.floor(parseNumberArg(args[0], -1))));
+					if (args.length < 1 || slot < 0) {
+						errors.push({ line: st.line, severity: "error", message: "load_local requires slot index 0..255." });
+						break;
+					}
+					emit(st.line, Op.LOAD_LOCAL, [], [slot]);
+					break;
+				}
+				case "save_local": {
+					const slot = Math.max(0, Math.min(255, Math.floor(parseNumberArg(args[0], -1))));
+					if (args.length < 1 || slot < 0) {
+						errors.push({ line: st.line, severity: "error", message: "save_local requires slot index 0..255." });
+						break;
+					}
+					emit(st.line, Op.SAVE_LOCAL, [], [slot]);
 					break;
 				}
 				case "dup":
@@ -615,6 +990,18 @@ export class RoutineBytecode {
 					break;
 				case "pop":
 					emit(st.line, Op.POP);
+					break;
+				case "swap":
+					emit(st.line, Op.SWAP);
+					break;
+				case "rot":
+					emit(st.line, Op.ROT);
+					break;
+				case "over":
+					emit(st.line, Op.OVER);
+					break;
+				case "stack_depth":
+					emit(st.line, Op.STACK_DEPTH);
 					break;
 				case "not":
 					emit(st.line, Op.NOT);
@@ -624,6 +1011,9 @@ export class RoutineBytecode {
 					break;
 				case "or":
 					emit(st.line, Op.OR);
+					break;
+				case "xor":
+					emit(st.line, Op.XOR);
 					break;
 				case "add":
 					emit(st.line, Op.ADD);
@@ -639,6 +1029,9 @@ export class RoutineBytecode {
 					break;
 				case "mod":
 					emit(st.line, Op.MOD);
+					break;
+				case "neg":
+					emit(st.line, Op.NEG);
 					break;
 				case "pow":
 					emit(st.line, Op.POW);
@@ -670,11 +1063,35 @@ export class RoutineBytecode {
 				case "cos":
 					emit(st.line, Op.COS);
 					break;
+				case "atan2":
+					emit(st.line, Op.ATAN2);
+					break;
 				case "clamp":
 					emit(st.line, Op.CLAMP);
 					break;
 				case "lerp":
 					emit(st.line, Op.LERP);
+					break;
+				case "rand_range":
+					emit(st.line, Op.RAND_RANGE);
+					break;
+				case "bit_and":
+					emit(st.line, Op.BIT_AND);
+					break;
+				case "bit_or":
+					emit(st.line, Op.BIT_OR);
+					break;
+				case "bit_xor":
+					emit(st.line, Op.BIT_XOR);
+					break;
+				case "bit_not":
+					emit(st.line, Op.BIT_NOT);
+					break;
+				case "shl":
+					emit(st.line, Op.SHL);
+					break;
+				case "shr":
+					emit(st.line, Op.SHR);
 					break;
 				case "eq":
 					emit(st.line, Op.EQ);
@@ -711,12 +1128,21 @@ export class RoutineBytecode {
 					}
 					break;
 				}
+				case "to_num":
+					emit(st.line, Op.TO_NUM);
+					break;
+				case "to_str":
+					emit(st.line, Op.TO_STR);
+					break;
+				case "to_bool":
+					emit(st.line, Op.TO_BOOL);
+					break;
 				case "jmp": {
 					if (args.length < 1) {
 						errors.push({ line: st.line, severity: "error", message: "jmp requires a target label." });
 						break;
 					}
-					emit(st.line, Op.JMP, [0], [], normalizeLabelName(args[0]));
+					emit(st.line, Op.JMP, [0], [], { jumpLabel: normalizeLabelName(args[0]) });
 					break;
 				}
 				case "jmp_if_false": {
@@ -724,21 +1150,57 @@ export class RoutineBytecode {
 						errors.push({ line: st.line, severity: "error", message: "jmp_if_false requires a target label." });
 						break;
 					}
-					emit(st.line, Op.JMP_IF_FALSE, [0], [], normalizeLabelName(args[0]));
+					emit(st.line, Op.JMP_IF_FALSE, [0], [], { jumpLabel: normalizeLabelName(args[0]) });
 					break;
 				}
+				case "jmp_if_true": {
+					if (args.length < 1) {
+						errors.push({ line: st.line, severity: "error", message: "jmp_if_true requires a target label." });
+						break;
+					}
+					emit(st.line, Op.JMP_IF_TRUE, [0], [], { jumpLabel: normalizeLabelName(args[0]) });
+					break;
+				}
+				case "call_sub":
 				case "call_routine": {
 					if (args.length < 1) {
-						errors.push({ line: st.line, severity: "error", message: "call_routine requires a subroutine or routine ID." });
+						errors.push({ line: st.line, severity: "error", message: `${st.name} requires a subroutine name.` });
 						break;
 					}
 					const lit = parseLiteralToken(args[0]);
 					const targetName = normalizeLabelName(String(lit.value));
-					emit(st.line, Op.CALL_LOCAL, [0], [], targetName, true);
+					if (targetName.includes(".")) {
+						emitExternalCall(st.line, "callRoutine", [targetName]);
+					} else {
+						emit(st.line, Op.CALL_SUB, [0], [], { callTargetSub: targetName });
+					}
 					break;
 				}
-				case "return_value":
+				case "call_ext": {
+					if (args.length < 1) {
+						errors.push({ line: st.line, severity: "error", message: "call_ext requires a host function name." });
+						break;
+					}
+					const fnName = String(parseLiteralToken(args[0]).value);
+					const argTokens = args.slice(1);
+					for (const tok of argTokens) {
+						emitPushToken(st.line, tok);
+					}
+					emit(st.line, Op.CALL_EXT, [internConst(fnName)], [Math.min(255, argTokens.length)]);
+					break;
+				}
+				case "call_ext_stack": {
+					if (args.length < 1) {
+						errors.push({ line: st.line, severity: "error", message: "call_ext_stack requires fnName and argc." });
+						break;
+					}
+					const fnName = String(parseLiteralToken(args[0]).value);
+					const argc = Math.max(0, Math.min(255, Math.floor(parseNumberArg(args[1], 0))));
+					emit(st.line, Op.CALL_EXT, [internConst(fnName)], [argc]);
+					break;
+				}
 				case "ret":
+				case "return_value":
 					emit(st.line, Op.RET);
 					break;
 				case "halt":
@@ -749,207 +1211,176 @@ export class RoutineBytecode {
 					emit(st.line, Op.PRINT);
 					break;
 				}
+
+				// Shorthand assembler macros lowering strictly to Op.CALL_EXT
 				case "log_debug": {
-					if (args.length >= 1) emitPushToken(st.line, args[0]);
+					const msgTok = args[0] ?? '""';
 					const channel = String(parseLiteralToken(args[1] ?? '"debug"').value);
-					emit(st.line, Op.LOG_DEBUG, [internConst(channel)]);
+					emitPushToken(st.line, msgTok);
+					emit(st.line, Op.LOAD_CONST, [internConst(channel)]);
+					emit(st.line, Op.CALL_EXT, [internConst("logDebug")], [2]);
 					break;
 				}
-				case "rotate_object": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const rx = parseNumberArg(args[1], 0);
-					const ry = parseNumberArg(args[2], 0);
-					const rz = parseNumberArg(args[3], 0);
-					const mode = args[4]?.toLowerCase() === "add" ? 1 : 0;
-					emit(
-						st.line,
-						Op.ROTATE_OBJ,
-						[internConst(target), internConst(rx), internConst(ry), internConst(rz)],
-						[mode],
-					);
+				case "rotate_object":
+					emitExternalCall(st.line, "rotateObject", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						parseNumberArg(args[1], 0),
+						parseNumberArg(args[2], 0),
+						parseNumberArg(args[3], 0),
+						args[4]?.toLowerCase() === "add" ? "add" : "set",
+					]);
 					break;
-				}
-				case "move_object": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const x = parseNumberArg(args[1], 0);
-					const y = parseNumberArg(args[2], 0);
-					const z = parseNumberArg(args[3], 0);
-					const mode = args[4]?.toLowerCase() === "add" ? 1 : 0;
-					emit(
-						st.line,
-						Op.MOVE_OBJ,
-						[internConst(target), internConst(x), internConst(y), internConst(z)],
-						[mode],
-					);
+				case "move_object":
+					emitExternalCall(st.line, "moveObject", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						parseNumberArg(args[1], 0),
+						parseNumberArg(args[2], 0),
+						parseNumberArg(args[3], 0),
+						args[4]?.toLowerCase() === "add" ? "add" : "set",
+					]);
 					break;
-				}
-				case "scale_object": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const sx = parseNumberArg(args[1], 1);
-					const sy = parseNumberArg(args[2], 1);
-					const sz = parseNumberArg(args[3], 1);
-					const mode = args[4]?.toLowerCase() === "add" ? 1 : 0;
-					emit(
-						st.line,
-						Op.SCALE_OBJ,
-						[internConst(target), internConst(sx), internConst(sy), internConst(sz)],
-						[mode],
-					);
+				case "scale_object":
+					emitExternalCall(st.line, "scaleObject", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						parseNumberArg(args[1], 1),
+						parseNumberArg(args[2], 1),
+						parseNumberArg(args[3], 1),
+						args[4]?.toLowerCase() === "add" ? "add" : "set",
+					]);
 					break;
-				}
-				case "set_object_visible": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const visible = parseBoolArg(args[1], true) ? 1 : 0;
-					emit(st.line, Op.SET_VISIBLE, [internConst(target)], [visible]);
+				case "set_object_visible":
+					emitExternalCall(st.line, "setObjectVisible", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						parseBoolArg(args[1], true),
+					]);
 					break;
-				}
-				case "set_light_state": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const enabled = parseBoolArg(args[1], true) ? 1 : 0;
-					const colorHex = String(parseLiteralToken(args[2] ?? '""').value);
-					const intensity = parseNumberArg(args[3], -1);
-					emit(
-						st.line,
-						Op.SET_LIGHT_STATE,
-						[internConst(target), internConst(colorHex), internConst(intensity)],
-						[enabled],
-					);
+				case "set_light_state":
+					emitExternalCall(st.line, "setLightState", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						parseBoolArg(args[1], true),
+						String(parseLiteralToken(args[2] ?? '""').value),
+						parseNumberArg(args[3], -1),
+					]);
 					break;
-				}
-				case "set_material_prop": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const prop = String(parseLiteralToken(args[1] ?? '"color"').value);
-					const val = parseLiteralToken(args[2] ?? '"#ffffff"').value;
-					emit(st.line, Op.SET_MAT_PROP, [internConst(target), internConst(prop), internConst(val)]);
+				case "set_material_prop":
+					emitExternalCall(st.line, "setMaterialProp", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						String(parseLiteralToken(args[1] ?? '"color"').value),
+						parseLiteralToken(args[2] ?? '"#ffffff"').value,
+					]);
 					break;
-				}
-				case "play_sound": {
-					const soundId = String(parseLiteralToken(args[0] ?? '"switch_on"').value);
-					emit(st.line, Op.PLAY_SOUND, [internConst(soundId)]);
+				case "play_sound":
+					emitExternalCall(st.line, "playSound", [
+						String(parseLiteralToken(args[0] ?? '"switch_on"').value),
+					]);
 					break;
-				}
-				case "stop_sound": {
-					const soundId = String(parseLiteralToken(args[0] ?? '""').value);
-					emit(st.line, Op.STOP_SOUND, [internConst(soundId)]);
+				case "stop_sound":
+					emitExternalCall(st.line, "stopSound", [
+						String(parseLiteralToken(args[0] ?? '""').value),
+					]);
 					break;
-				}
-				case "set_breaker": {
-					const on = parseBoolArg(args[0], true) ? 1 : 0;
-					emit(st.line, Op.SET_BREAKER, [], [on]);
+				case "set_breaker":
+					emitExternalCall(st.line, "setBreaker", [parseBoolArg(args[0], true)]);
 					break;
-				}
 				case "toggle_fixture_switch": {
-					const fixtureId = String(parseLiteralToken(args[0] ?? '"@fixture"').value);
-					const rocker = String(parseLiteralToken(args[1] ?? '"left"').value);
-					const stateFlag = args[2] === undefined ? 0 : parseBoolArg(args[2], true) ? 2 : 1;
-					emit(
-						st.line,
-						Op.TOGGLE_FIXTURE,
-						[internConst(fixtureId), internConst(rocker)],
-						[stateFlag],
-					);
+					const callArgs: RoutineBytecodeTypes.ConstValue[] = [
+						String(parseLiteralToken(args[0] ?? '"@fixture"').value),
+						String(parseLiteralToken(args[1] ?? '"left"').value),
+					];
+					if (args[2] !== undefined) {
+						callArgs.push(parseBoolArg(args[2], true));
+					}
+					emitExternalCall(st.line, "toggleFixtureSwitch", callArgs);
 					break;
 				}
-				case "hint": {
-					const msg = String(parseLiteralToken(args[0] ?? '""').value);
-					const sec = parseNumberArg(args[1], 4);
-					emit(st.line, Op.HINT, [internConst(msg), internConst(sec)]);
-					break;
-				}
-				case "context_message": {
-					const title = String(parseLiteralToken(args[0] ?? '"Notice"').value);
-					const msg = String(parseLiteralToken(args[1] ?? '""').value);
-					const btn = String(parseLiteralToken(args[2] ?? '"Continue"').value);
-					emit(st.line, Op.CONTEXT_MSG, [internConst(title), internConst(msg), internConst(btn)]);
-					break;
-				}
-				case "read_solver": {
-					const query = String(parseLiteralToken(args[0] ?? '"total_watts"').value);
-					const target = String(parseLiteralToken(args[1] ?? '""').value);
-					emit(st.line, Op.READ_SOLVER, [internConst(query), internConst(target)]);
-					break;
-				}
-				case "set_component_prop": {
-					const target = String(parseLiteralToken(args[0] ?? '"@self"').value);
-					const comp = String(parseLiteralToken(args[1] ?? '"Transform"').value);
-					const prop = String(parseLiteralToken(args[2] ?? '"visible"').value);
-					const val = parseLiteralToken(args[3] ?? "true").value;
-					emit(st.line, Op.SET_COMP_PROP, [
-						internConst(target),
-						internConst(comp),
-						internConst(prop),
-						internConst(val),
+				case "hint":
+					emitExternalCall(st.line, "hint", [
+						String(parseLiteralToken(args[0] ?? '""').value),
+						parseNumberArg(args[1], 4),
 					]);
 					break;
-				}
+				case "context_message":
+					emitExternalCall(st.line, "contextMessage", [
+						String(parseLiteralToken(args[0] ?? '"Notice"').value),
+						String(parseLiteralToken(args[1] ?? '""').value),
+						String(parseLiteralToken(args[2] ?? '"Continue"').value),
+					]);
+					break;
+				case "read_solver":
+					emitExternalCall(st.line, "readSolver", [
+						String(parseLiteralToken(args[0] ?? '"totalWatts"').value),
+						String(parseLiteralToken(args[1] ?? '""').value),
+					]);
+					break;
+				case "set_component_prop":
+					emitExternalCall(st.line, "setComponentProp", [
+						String(parseLiteralToken(args[0] ?? '"@self"').value),
+						String(parseLiteralToken(args[1] ?? '"Transform"').value),
+						String(parseLiteralToken(args[2] ?? '"visible"').value),
+						parseLiteralToken(args[3] ?? "true").value,
+					]);
+					break;
 				case "emit_event": {
-					const evtName = String(parseLiteralToken(args[0] ?? '"custom_event"').value);
-					const payload = args[1] !== undefined ? parseLiteralToken(args[1]).value : "";
-					emit(st.line, Op.EMIT_EVENT, [internConst(evtName), internConst(payload)]);
+					const callArgs: RoutineBytecodeTypes.ConstValue[] = [
+						String(parseLiteralToken(args[0] ?? '"customEvent"').value),
+					];
+					if (args[1] !== undefined) {
+						callArgs.push(parseLiteralToken(args[1]).value);
+					}
+					emitExternalCall(st.line, "emitEvent", callArgs);
 					break;
 				}
-				case "set_timer": {
-					const timerId = String(parseLiteralToken(args[0] ?? '"timer_1"').value);
-					const intervalMs = Math.max(25, Math.round(parseNumberArg(args[1], 1) * 1000));
-					const routineId = String(parseLiteralToken(args[2] ?? '""').value);
-					const repeat = parseBoolArg(args[3], false) ? 1 : 0;
-					emit(
-						st.line,
-						Op.SET_TIMER,
-						[internConst(timerId), internConst(intervalMs), internConst(routineId)],
-						[repeat],
-					);
-					break;
-				}
-				case "cancel_timer": {
-					const timerId = String(parseLiteralToken(args[0] ?? '"timer_1"').value);
-					emit(st.line, Op.CANCEL_TIMER, [internConst(timerId)]);
-					break;
-				}
-				case "camera_fx": {
-					const fxKind = String(parseLiteralToken(args[0] ?? '"shake"').value);
-					const intensity = parseNumberArg(args[1], 0.5);
-					const duration = parseNumberArg(args[2], 0.4);
-					emit(st.line, Op.CAMERA_FX, [internConst(fxKind), internConst(intensity), internConst(duration)]);
-					break;
-				}
-				case "complete_task": {
-					const taskId = String(parseLiteralToken(args[0] ?? '""').value);
-					emit(st.line, Op.COMPLETE_TASK, [internConst(taskId)]);
-					break;
-				}
-				case "open_ui": {
-					const screen = String(parseLiteralToken(args[0] ?? '"none"').value);
-					emit(st.line, Op.OPEN_UI, [internConst(screen)]);
-					break;
-				}
-				case "set_ui_prop": {
-					const uiId = String(parseLiteralToken(args[0] ?? '""').value);
-					const elementId = String(parseLiteralToken(args[1] ?? '""').value);
-					const prop = String(parseLiteralToken(args[2] ?? '"text"').value);
-					const val = parseLiteralToken(args[3] ?? '""').value;
-					emit(st.line, Op.SET_UI_PROP, [
-						internConst(uiId),
-						internConst(elementId),
-						internConst(prop),
-						internConst(val),
+				case "set_timer":
+					emitExternalCall(st.line, "setTimer", [
+						String(parseLiteralToken(args[0] ?? '"timer_1"').value),
+						Math.max(25, Math.round(parseNumberArg(args[1], 1) * 1000)),
+						String(parseLiteralToken(args[2] ?? '""').value),
+						parseBoolArg(args[3], false),
 					]);
 					break;
-				}
-				case "close_ui": {
-					const uiId = String(parseLiteralToken(args[0] ?? '""').value);
-					emit(st.line, Op.CLOSE_UI, [internConst(uiId)]);
+				case "cancel_timer":
+					emitExternalCall(st.line, "cancelTimer", [
+						String(parseLiteralToken(args[0] ?? '"timer_1"').value),
+					]);
 					break;
-				}
-				case "set_time_of_day": {
-					const mode = String(parseLiteralToken(args[0] ?? '"toggle"').value);
-					emit(st.line, Op.SET_TIME_OF_DAY, [internConst(mode)]);
+				case "camera_fx":
+					emitExternalCall(st.line, "cameraFx", [
+						String(parseLiteralToken(args[0] ?? '"shake"').value),
+						parseNumberArg(args[1], 0.5),
+						parseNumberArg(args[2], 0.4),
+					]);
 					break;
-				}
-				case "start_grandma_inspection": {
-					emit(st.line, Op.START_GRANDMA);
+				case "complete_task":
+					emitExternalCall(st.line, "completeTask", [
+						String(parseLiteralToken(args[0] ?? '""').value),
+					]);
 					break;
-				}
+				case "open_ui":
+					emitExternalCall(st.line, "openUi", [
+						String(parseLiteralToken(args[0] ?? '"none"').value),
+					]);
+					break;
+				case "set_ui_prop":
+					emitExternalCall(st.line, "setUiProp", [
+						String(parseLiteralToken(args[0] ?? '""').value),
+						String(parseLiteralToken(args[1] ?? '""').value),
+						String(parseLiteralToken(args[2] ?? '"text"').value),
+						parseLiteralToken(args[3] ?? '""').value,
+					]);
+					break;
+				case "close_ui":
+					emitExternalCall(st.line, "closeUi", [
+						String(parseLiteralToken(args[0] ?? '""').value),
+					]);
+					break;
+				case "set_time_of_day":
+					emitExternalCall(st.line, "setTimeOfDay", [
+						String(parseLiteralToken(args[0] ?? '"toggle"').value),
+					]);
+					break;
+				case "start_grandma_inspection":
+					emitExternalCall(st.line, "startGrandmaInspection", []);
+					break;
 				default:
 					errors.push({
 						line: st.line,
@@ -960,21 +1391,73 @@ export class RoutineBytecode {
 			}
 		}
 
-		// Pass 2: resolve labels & local/external routine calls
+		// Rigid structural check: ensure every #subroutine is closed with #end
+		if (currentSubName !== null) {
+			errors.push({
+				line: lines.length,
+				severity: "error",
+				message: `Unclosed #subroutine "${currentSubName}" — add #end at block end.`,
+			});
+		}
+
+		if (exports.length === 0) {
+			errors.push({
+				line: 1,
+				severity: "error",
+				message: "Program must declare at least one #subroutine ... #end block.",
+			});
+		}
+
+		const resolvedEntryName = explicitEntryName || defaultFirstSub || extractedMeta.id || fallbackEntryName;
+		if (exports.length > 0 && !exports.some((e) => e.name === resolvedEntryName)) {
+			errors.push({
+				line: 1,
+				severity: "error",
+				message: `#entry "${resolvedEntryName}" does not match any declared #subroutine.`,
+			});
+		}
+		for (const exp of exports) {
+			exp.kind = exp.name === resolvedEntryName ? "routine" : "subroutine";
+		}
+
+		// Pass 2: resolve intra-subroutine jump labels and subroutine calls cleanly
 		for (const item of ops) {
-			if (!item.unresolvedTarget) continue;
-			const targetOffset = labels[item.unresolvedTarget];
-			if (targetOffset !== undefined) {
-				item.u16Args[0] = targetOffset;
-			} else if (item.isCallRoutine) {
-				item.op = Op.CALL_EXT;
-				item.u16Args[0] = internConst(item.unresolvedTarget);
-			} else {
-				errors.push({
-					line: item.line,
-					severity: "error",
-					message: `Unresolved jump label "@${item.unresolvedTarget}".`,
-				});
+			if (item.jumpLabel) {
+				const scoped = subLabels.get(item.ownerSub);
+				const localOff = scoped?.get(item.jumpLabel);
+				if (localOff !== undefined) {
+					item.u16Args[0] = localOff;
+				} else {
+					const otherOwners = labelOwnerMap.get(item.jumpLabel);
+					if (otherOwners && otherOwners.length > 0) {
+						errors.push({
+							line: item.line,
+							severity: "error",
+							message: `Jump target "@${item.jumpLabel}" belongs to #subroutine "${otherOwners[0]}" — intra-subroutine jumps only.`,
+						});
+					} else {
+						errors.push({
+							line: item.line,
+							severity: "error",
+							message: `Unresolved jump label "@${item.jumpLabel}" in #subroutine "${item.ownerSub}".`,
+						});
+					}
+				}
+			} else if (item.callTargetSub) {
+				const subExp = exports.find((e) => e.name === item.callTargetSub);
+				if (subExp) {
+					item.u16Args[0] = subExp.offset;
+				} else {
+					// Unknown local subroutine -> treat as external routine invocation
+					item.op = Op.CALL_EXT;
+					item.u16Args = [internConst("callRoutine")];
+					item.u8Args = [0];
+					errors.push({
+						line: item.line,
+						severity: "error",
+						message: `Subroutine "${item.callTargetSub}" is not defined. Use "routineId.sub" with quotes for external routines.`,
+					});
+				}
 			}
 		}
 
@@ -1001,7 +1484,7 @@ export class RoutineBytecode {
 
 		const program: RoutineBytecodeTypes.CompiledProgram = {
 			version: FORMAT_VERSION,
-			entryName,
+			entryName: resolvedEntryName,
 			constants,
 			code,
 			labels,
@@ -1027,8 +1510,9 @@ export class RoutineBytecode {
 		const program = input instanceof Uint8Array ? this.deserializeProgram(input) : input;
 		const offsetToLabels = new Map<number, string[]>();
 		for (const [name, off] of Object.entries(program.labels)) {
+			const clean = name.includes("::") ? name.split("::")[1] : name;
 			const arr = offsetToLabels.get(off) ?? [];
-			arr.push(name);
+			if (!arr.includes(clean)) arr.push(clean);
 			offsetToLabels.set(off, arr);
 		}
 		const exportByOffset = new Map<number, RoutineBytecodeTypes.CompiledExport[]>();
@@ -1067,7 +1551,7 @@ export class RoutineBytecode {
 			const exps = exportByOffset.get(pc);
 			if (exps) {
 				for (const exp of exps) {
-					lines.push(`; === #${exp.kind} ${exp.name} ===`);
+					lines.push(`; === #subroutine ${exp.name}${exp.name === program.entryName ? " [entry]" : ""} ===`);
 				}
 			}
 			const lbls = offsetToLabels.get(pc);
@@ -1093,11 +1577,35 @@ export class RoutineBytecode {
 				case Op.SAVE_VAR:
 					lines.push(`  ${addrStr}: SAVE_VAR       ${fmtVar(readU16())}`);
 					break;
+				case Op.HAS_VAR:
+					lines.push(`  ${addrStr}: HAS_VAR        ${fmtVar(readU16())}`);
+					break;
+				case Op.DEL_VAR:
+					lines.push(`  ${addrStr}: DEL_VAR        ${fmtVar(readU16())}`);
+					break;
+				case Op.LOAD_LOCAL:
+					lines.push(`  ${addrStr}: LOAD_LOCAL     r${code[pc++]}`);
+					break;
+				case Op.SAVE_LOCAL:
+					lines.push(`  ${addrStr}: SAVE_LOCAL     r${code[pc++]}`);
+					break;
 				case Op.DUP:
 					lines.push(`  ${addrStr}: DUP`);
 					break;
 				case Op.POP:
 					lines.push(`  ${addrStr}: POP`);
+					break;
+				case Op.SWAP:
+					lines.push(`  ${addrStr}: SWAP`);
+					break;
+				case Op.ROT:
+					lines.push(`  ${addrStr}: ROT`);
+					break;
+				case Op.OVER:
+					lines.push(`  ${addrStr}: OVER`);
+					break;
+				case Op.STACK_DEPTH:
+					lines.push(`  ${addrStr}: STACK_DEPTH`);
 					break;
 				case Op.NOT:
 					lines.push(`  ${addrStr}: NOT`);
@@ -1107,6 +1615,9 @@ export class RoutineBytecode {
 					break;
 				case Op.OR:
 					lines.push(`  ${addrStr}: OR`);
+					break;
+				case Op.XOR:
+					lines.push(`  ${addrStr}: XOR`);
 					break;
 				case Op.ADD:
 					lines.push(`  ${addrStr}: ADD`);
@@ -1122,6 +1633,9 @@ export class RoutineBytecode {
 					break;
 				case Op.MOD:
 					lines.push(`  ${addrStr}: MOD`);
+					break;
+				case Op.NEG:
+					lines.push(`  ${addrStr}: NEG`);
 					break;
 				case Op.POW:
 					lines.push(`  ${addrStr}: POW`);
@@ -1153,14 +1667,35 @@ export class RoutineBytecode {
 				case Op.COS:
 					lines.push(`  ${addrStr}: COS`);
 					break;
+				case Op.ATAN2:
+					lines.push(`  ${addrStr}: ATAN2`);
+					break;
 				case Op.CLAMP:
 					lines.push(`  ${addrStr}: CLAMP`);
 					break;
 				case Op.LERP:
 					lines.push(`  ${addrStr}: LERP`);
 					break;
-				case Op.STR_OP:
-					lines.push(`  ${addrStr}: STR_OP         ${fmtConst(readU16())}`);
+				case Op.RAND_RANGE:
+					lines.push(`  ${addrStr}: RAND_RANGE`);
+					break;
+				case Op.BIT_AND:
+					lines.push(`  ${addrStr}: BIT_AND`);
+					break;
+				case Op.BIT_OR:
+					lines.push(`  ${addrStr}: BIT_OR`);
+					break;
+				case Op.BIT_XOR:
+					lines.push(`  ${addrStr}: BIT_XOR`);
+					break;
+				case Op.BIT_NOT:
+					lines.push(`  ${addrStr}: BIT_NOT`);
+					break;
+				case Op.SHL:
+					lines.push(`  ${addrStr}: SHL`);
+					break;
+				case Op.SHR:
+					lines.push(`  ${addrStr}: SHR`);
 					break;
 				case Op.EQ:
 					lines.push(`  ${addrStr}: EQ`);
@@ -1180,18 +1715,36 @@ export class RoutineBytecode {
 				case Op.LTE:
 					lines.push(`  ${addrStr}: LTE`);
 					break;
+				case Op.STR_OP:
+					lines.push(`  ${addrStr}: STR_OP         ${fmtConst(readU16())}`);
+					break;
+				case Op.TO_NUM:
+					lines.push(`  ${addrStr}: TO_NUM`);
+					break;
+				case Op.TO_STR:
+					lines.push(`  ${addrStr}: TO_STR`);
+					break;
+				case Op.TO_BOOL:
+					lines.push(`  ${addrStr}: TO_BOOL`);
+					break;
 				case Op.JMP:
 					lines.push(`  ${addrStr}: JMP            ${fmtAddr(readU16())}`);
 					break;
 				case Op.JMP_IF_FALSE:
 					lines.push(`  ${addrStr}: JMP_IF_FALSE   ${fmtAddr(readU16())}`);
 					break;
-				case Op.CALL_LOCAL:
-					lines.push(`  ${addrStr}: CALL_LOCAL     ${fmtAddr(readU16())}`);
+				case Op.JMP_IF_TRUE:
+					lines.push(`  ${addrStr}: JMP_IF_TRUE    ${fmtAddr(readU16())}`);
 					break;
-				case Op.CALL_EXT:
-					lines.push(`  ${addrStr}: CALL_EXT       ${fmtConst(readU16())}`);
+				case Op.CALL_SUB:
+					lines.push(`  ${addrStr}: CALL_SUB       ${fmtAddr(readU16())}`);
 					break;
+				case Op.CALL_EXT: {
+					const fnName = fmtConst(readU16());
+					const argc = code[pc++];
+					lines.push(`  ${addrStr}: CALL_EXT       ${fnName} (argc=${argc})`);
+					break;
+				}
 				case Op.RET:
 					lines.push(`  ${addrStr}: RET`);
 					break;
@@ -1200,148 +1753,6 @@ export class RoutineBytecode {
 					break;
 				case Op.PRINT:
 					lines.push(`  ${addrStr}: PRINT`);
-					break;
-				case Op.LOG_DEBUG:
-					lines.push(`  ${addrStr}: LOG_DEBUG      ${fmtConst(readU16())}`);
-					break;
-				case Op.ROTATE_OBJ: {
-					const t = fmtConst(readU16());
-					const x = fmtConst(readU16());
-					const y = fmtConst(readU16());
-					const z = fmtConst(readU16());
-					const mode = code[pc++] === 1 ? "add" : "set";
-					lines.push(`  ${addrStr}: ROTATE_OBJ     ${t} [${x}, ${y}, ${z}] (${mode})`);
-					break;
-				}
-				case Op.MOVE_OBJ: {
-					const t = fmtConst(readU16());
-					const x = fmtConst(readU16());
-					const y = fmtConst(readU16());
-					const z = fmtConst(readU16());
-					const mode = code[pc++] === 1 ? "add" : "set";
-					lines.push(`  ${addrStr}: MOVE_OBJ       ${t} [${x}, ${y}, ${z}] (${mode})`);
-					break;
-				}
-				case Op.SCALE_OBJ: {
-					const t = fmtConst(readU16());
-					const x = fmtConst(readU16());
-					const y = fmtConst(readU16());
-					const z = fmtConst(readU16());
-					const mode = code[pc++] === 1 ? "add" : "set";
-					lines.push(`  ${addrStr}: SCALE_OBJ      ${t} [${x}, ${y}, ${z}] (${mode})`);
-					break;
-				}
-				case Op.SET_VISIBLE: {
-					const t = fmtConst(readU16());
-					const v = code[pc++] !== 0;
-					lines.push(`  ${addrStr}: SET_VISIBLE    ${t} = ${v}`);
-					break;
-				}
-				case Op.SET_LIGHT_STATE: {
-					const t = fmtConst(readU16());
-					const col = fmtConst(readU16());
-					const inten = fmtConst(readU16());
-					const en = code[pc++] !== 0;
-					lines.push(`  ${addrStr}: SET_LIGHT      ${t} enabled=${en} col=${col} inten=${inten}`);
-					break;
-				}
-				case Op.SET_MAT_PROP: {
-					const t = fmtConst(readU16());
-					const p = fmtConst(readU16());
-					const v = fmtConst(readU16());
-					lines.push(`  ${addrStr}: SET_MAT_PROP   ${t}.${p} = ${v}`);
-					break;
-				}
-				case Op.PLAY_SOUND:
-					lines.push(`  ${addrStr}: PLAY_SOUND     ${fmtConst(readU16())}`);
-					break;
-				case Op.STOP_SOUND:
-					lines.push(`  ${addrStr}: STOP_SOUND     ${fmtConst(readU16())}`);
-					break;
-				case Op.SET_BREAKER:
-					lines.push(`  ${addrStr}: SET_BREAKER    ${code[pc++] !== 0}`);
-					break;
-				case Op.TOGGLE_FIXTURE: {
-					const f = fmtConst(readU16());
-					const r = fmtConst(readU16());
-					const s = code[pc++];
-					const sLbl = s === 0 ? "toggle" : s === 1 ? "off" : "on";
-					lines.push(`  ${addrStr}: TOGGLE_FIX     ${f} (${r}, ${sLbl})`);
-					break;
-				}
-				case Op.HINT: {
-					const m = fmtConst(readU16());
-					const sec = fmtConst(readU16());
-					lines.push(`  ${addrStr}: HINT           ${m} (${sec}s)`);
-					break;
-				}
-				case Op.CONTEXT_MSG: {
-					const t = fmtConst(readU16());
-					const m = fmtConst(readU16());
-					const b = fmtConst(readU16());
-					lines.push(`  ${addrStr}: CONTEXT_MSG    ${t} | ${m} [${b}]`);
-					break;
-				}
-				case Op.READ_SOLVER: {
-					const q = fmtConst(readU16());
-					const t = fmtConst(readU16());
-					lines.push(`  ${addrStr}: READ_SOLVER    ${q} (${t})`);
-					break;
-				}
-				case Op.SET_COMP_PROP: {
-					const t = fmtConst(readU16());
-					const c = fmtConst(readU16());
-					const p = fmtConst(readU16());
-					const v = fmtConst(readU16());
-					lines.push(`  ${addrStr}: SET_COMP_PROP  ${t}.${c}.${p} = ${v}`);
-					break;
-				}
-				case Op.EMIT_EVENT: {
-					const evt = fmtConst(readU16());
-					const pl = fmtConst(readU16());
-					lines.push(`  ${addrStr}: EMIT_EVENT     ${evt} (${pl})`);
-					break;
-				}
-				case Op.SET_TIMER: {
-					const tid = fmtConst(readU16());
-					const ms = fmtConst(readU16());
-					const rid = fmtConst(readU16());
-					const rep = code[pc++] !== 0;
-					lines.push(`  ${addrStr}: SET_TIMER      ${tid} ${ms}ms -> ${rid} repeat=${rep}`);
-					break;
-				}
-				case Op.CANCEL_TIMER:
-					lines.push(`  ${addrStr}: CANCEL_TIMER   ${fmtConst(readU16())}`);
-					break;
-				case Op.CAMERA_FX: {
-					const fx = fmtConst(readU16());
-					const str = fmtConst(readU16());
-					const dur = fmtConst(readU16());
-					lines.push(`  ${addrStr}: CAMERA_FX      ${fx} (${str}, ${dur}s)`);
-					break;
-				}
-				case Op.COMPLETE_TASK:
-					lines.push(`  ${addrStr}: COMPLETE_TASK  ${fmtConst(readU16())}`);
-					break;
-				case Op.OPEN_UI:
-					lines.push(`  ${addrStr}: OPEN_UI        ${fmtConst(readU16())}`);
-					break;
-				case Op.SET_UI_PROP: {
-					const u = fmtConst(readU16());
-					const e = fmtConst(readU16());
-					const p = fmtConst(readU16());
-					const v = fmtConst(readU16());
-					lines.push(`  ${addrStr}: SET_UI_PROP    ${u}.${e}.${p} = ${v}`);
-					break;
-				}
-				case Op.CLOSE_UI:
-					lines.push(`  ${addrStr}: CLOSE_UI       ${fmtConst(readU16())}`);
-					break;
-				case Op.SET_TIME_OF_DAY:
-					lines.push(`  ${addrStr}: SET_TIME       ${fmtConst(readU16())}`);
-					break;
-				case Op.START_GRANDMA:
-					lines.push(`  ${addrStr}: START_GRANDMA`);
 					break;
 				default:
 					lines.push(`  ${addrStr}: UNKNOWN(0x${(op as number).toString(16)})`);
@@ -1360,14 +1771,29 @@ export class RoutineBytecode {
 	): RoutineBytecodeTypes.VmExecutionResult {
 		const code = program.code;
 		const stack: RoutineBytecodeTypes.ConstValue[] = [];
-		const callStack: number[] = [];
+		const callStack: Array<{ returnPc: number; locals: RoutineBytecodeTypes.ConstValue[] }> = [];
+		let locals: RoutineBytecodeTypes.ConstValue[] = [];
 		const trace: string[] = [];
 
 		let pc = 0;
-		if (entrySubroutineName && program.labels[entrySubroutineName] !== undefined) {
-			pc = program.labels[entrySubroutineName];
+		if (entrySubroutineName) {
+			const subExp = program.exports.find((e) => e.name === entrySubroutineName);
+			if (subExp) {
+				pc = subExp.offset;
+			} else if (program.labels[entrySubroutineName] !== undefined) {
+				pc = program.labels[entrySubroutineName];
+			} else {
+				return {
+					ok: false,
+					cycles: 0,
+					stepsExecuted: 0,
+					trace,
+					error: `Entry subroutine "${entrySubroutineName}" not found.`,
+				};
+			}
 		} else {
-			const entryExp = program.exports.find((e) => e.name === program.entryName && e.kind === "routine");
+			const entryExp =
+				program.exports.find((e) => e.name === program.entryName) ?? program.exports[0];
 			if (entryExp) pc = entryExp.offset;
 		}
 
@@ -1407,10 +1833,9 @@ export class RoutineBytecode {
 				switch (op) {
 					case Op.NOP:
 						break;
-					case Op.LOAD_CONST: {
+					case Op.LOAD_CONST:
 						stack.push(readConst(readU16()));
 						break;
-					}
 					case Op.LOAD_VAR: {
 						const key = String(readConst(readU16()));
 						const loaded = host.loadVar(key);
@@ -1419,23 +1844,59 @@ export class RoutineBytecode {
 					}
 					case Op.SAVE_VAR: {
 						const key = String(readConst(readU16()));
-						const val = popVal();
-						host.saveVar(key, val);
+						host.saveVar(key, popVal());
 						break;
 					}
-					case Op.DUP: {
-						const top = stack.length > 0 ? stack[stack.length - 1] : 0;
-						stack.push(top);
+					case Op.HAS_VAR: {
+						const key = String(readConst(readU16()));
+						stack.push(host.loadVar(key) !== undefined);
 						break;
 					}
-					case Op.POP: {
+					case Op.DEL_VAR: {
+						const key = String(readConst(readU16()));
+						host.deleteVar?.(key);
+						break;
+					}
+					case Op.LOAD_LOCAL: {
+						const slot = code[pc++];
+						stack.push(locals[slot] ?? 0);
+						break;
+					}
+					case Op.SAVE_LOCAL: {
+						const slot = code[pc++];
+						locals[slot] = popVal();
+						break;
+					}
+					case Op.DUP:
+						stack.push(stack.length > 0 ? stack[stack.length - 1] : 0);
+						break;
+					case Op.POP:
 						popVal();
 						break;
-					}
-					case Op.NOT: {
-						stack.push(!Boolean(popVal()));
+					case Op.SWAP: {
+						const b = popVal();
+						const a = popVal();
+						stack.push(b, a);
 						break;
 					}
+					case Op.ROT: {
+						const c = popVal();
+						const b = popVal();
+						const a = popVal();
+						stack.push(b, c, a);
+						break;
+					}
+					case Op.OVER: {
+						const second = stack.length >= 2 ? stack[stack.length - 2] : 0;
+						stack.push(second);
+						break;
+					}
+					case Op.STACK_DEPTH:
+						stack.push(stack.length);
+						break;
+					case Op.NOT:
+						stack.push(!Boolean(popVal()));
+						break;
 					case Op.AND: {
 						const b = popVal();
 						const a = popVal();
@@ -1446,6 +1907,12 @@ export class RoutineBytecode {
 						const b = popVal();
 						const a = popVal();
 						stack.push(Boolean(a) || Boolean(b));
+						break;
+					}
+					case Op.XOR: {
+						const b = Boolean(popVal());
+						const a = Boolean(popVal());
+						stack.push(a !== b);
 						break;
 					}
 					case Op.ADD: {
@@ -1482,33 +1949,30 @@ export class RoutineBytecode {
 						stack.push(Math.abs(b) > 1e-9 ? a % b : 0);
 						break;
 					}
+					case Op.NEG:
+						stack.push(-Number(popVal()));
+						break;
 					case Op.POW: {
 						const b = Number(popVal());
 						const a = Number(popVal());
 						stack.push(Math.pow(a, b));
 						break;
 					}
-					case Op.SQRT: {
-						const a = Number(popVal());
-						stack.push(Math.sqrt(Math.max(0, a)));
+					case Op.SQRT:
+						stack.push(Math.sqrt(Math.max(0, Number(popVal()))));
 						break;
-					}
-					case Op.ABS: {
+					case Op.ABS:
 						stack.push(Math.abs(Number(popVal())));
 						break;
-					}
-					case Op.ROUND: {
+					case Op.ROUND:
 						stack.push(Math.round(Number(popVal())));
 						break;
-					}
-					case Op.FLOOR: {
+					case Op.FLOOR:
 						stack.push(Math.floor(Number(popVal())));
 						break;
-					}
-					case Op.CEIL: {
+					case Op.CEIL:
 						stack.push(Math.ceil(Number(popVal())));
 						break;
-					}
 					case Op.MIN: {
 						const b = Number(popVal());
 						const a = Number(popVal());
@@ -1521,12 +1985,16 @@ export class RoutineBytecode {
 						stack.push(Math.max(a, b));
 						break;
 					}
-					case Op.SIN: {
+					case Op.SIN:
 						stack.push(Math.sin(Number(popVal())));
 						break;
-					}
-					case Op.COS: {
+					case Op.COS:
 						stack.push(Math.cos(Number(popVal())));
+						break;
+					case Op.ATAN2: {
+						const x = Number(popVal());
+						const y = Number(popVal());
+						stack.push(Math.atan2(y, x));
 						break;
 					}
 					case Op.CLAMP: {
@@ -1541,6 +2009,45 @@ export class RoutineBytecode {
 						const b = Number(popVal());
 						const a = Number(popVal());
 						stack.push(a + (b - a) * t);
+						break;
+					}
+					case Op.RAND_RANGE: {
+						const hi = Number(popVal());
+						const lo = Number(popVal());
+						stack.push(lo + Math.random() * (hi - lo));
+						break;
+					}
+					case Op.BIT_AND: {
+						const b = Number(popVal()) | 0;
+						const a = Number(popVal()) | 0;
+						stack.push(a & b);
+						break;
+					}
+					case Op.BIT_OR: {
+						const b = Number(popVal()) | 0;
+						const a = Number(popVal()) | 0;
+						stack.push(a | b);
+						break;
+					}
+					case Op.BIT_XOR: {
+						const b = Number(popVal()) | 0;
+						const a = Number(popVal()) | 0;
+						stack.push(a ^ b);
+						break;
+					}
+					case Op.BIT_NOT:
+						stack.push(~(Number(popVal()) | 0));
+						break;
+					case Op.SHL: {
+						const shift = Number(popVal()) | 0;
+						const a = Number(popVal()) | 0;
+						stack.push(a << shift);
+						break;
+					}
+					case Op.SHR: {
+						const shift = Number(popVal()) | 0;
+						const a = Number(popVal()) | 0;
+						stack.push(a >> shift);
 						break;
 					}
 					case Op.STR_OP: {
@@ -1562,11 +2069,39 @@ export class RoutineBytecode {
 							const search = String(popVal());
 							const src = String(popVal());
 							stack.push(search ? src.split(search).join(repl) : src);
+						} else if (opKind === "contains") {
+							const needle = String(popVal());
+							const hay = String(popVal());
+							stack.push(hay.includes(needle));
+						} else if (opKind === "startsWith") {
+							const prefix = String(popVal());
+							const src = String(popVal());
+							stack.push(src.startsWith(prefix));
+						} else if (opKind === "endsWith") {
+							const suffix = String(popVal());
+							const src = String(popVal());
+							stack.push(src.endsWith(suffix));
+						} else if (opKind === "slice") {
+							const endIdx = Number(popVal());
+							const startIdx = Number(popVal());
+							const src = String(popVal());
+							stack.push(src.slice(startIdx, endIdx));
 						} else {
 							stack.push(String(popVal()));
 						}
 						break;
 					}
+					case Op.TO_NUM: {
+						const v = Number(popVal());
+						stack.push(Number.isFinite(v) ? v : 0);
+						break;
+					}
+					case Op.TO_STR:
+						stack.push(String(popVal()));
+						break;
+					case Op.TO_BOOL:
+						stack.push(Boolean(popVal()));
+						break;
 					case Op.EQ: {
 						const b = popVal();
 						const a = popVal();
@@ -1603,37 +2138,59 @@ export class RoutineBytecode {
 						stack.push(a <= b);
 						break;
 					}
-					case Op.JMP: {
+					case Op.JMP:
 						pc = readU16();
 						break;
-					}
 					case Op.JMP_IF_FALSE: {
 						const target = readU16();
-						const cond = popVal();
-						if (!cond) pc = target;
+						if (!popVal()) pc = target;
 						break;
 					}
-					case Op.CALL_LOCAL: {
+					case Op.JMP_IF_TRUE: {
+						const target = readU16();
+						if (popVal()) pc = target;
+						break;
+					}
+					case Op.CALL_SUB: {
 						const target = readU16();
 						if (callStack.length >= 64) {
 							return { ok: false, cycles, stepsExecuted, trace, error: "VM call stack overflow (64)." };
 						}
-						callStack.push(pc);
+						callStack.push({ returnPc: pc, locals });
+						locals = [];
 						pc = target;
 						break;
 					}
 					case Op.CALL_EXT: {
-						const id = String(readConst(readU16()));
-						const extRes = host.callExternalRoutine?.(id);
-						if (extRes && extRes.returnValue !== undefined) {
+						const fnName = String(readConst(readU16()));
+						const argc = code[pc++];
+						const callArgs = new Array<RoutineBytecodeTypes.ConstValue>(argc);
+						for (let i = argc - 1; i >= 0; i--) {
+							callArgs[i] = popVal();
+						}
+						trace.push(`call_ext ${fnName}(${argc})`);
+						const extRes = host.callExternal
+							? host.callExternal(fnName, callArgs)
+							: invokeTypedFallback(fnName, callArgs, host);
+						if (!extRes.handled) {
+							return {
+								ok: false,
+								cycles,
+								stepsExecuted,
+								trace,
+								error: `Unhandled external extension "${fnName}".`,
+							};
+						}
+						if (extRes.returnValue !== undefined) {
 							stack.push(extRes.returnValue);
 						}
-						trace.push(`call_ext ${id}`);
 						break;
 					}
 					case Op.RET: {
 						if (callStack.length > 0) {
-							pc = callStack.pop()!;
+							const frame = callStack.pop()!;
+							locals = frame.locals;
+							pc = frame.returnPc;
 						} else {
 							const returnValue = stack.length > 0 ? stack[stack.length - 1] : undefined;
 							return { ok: true, cycles, stepsExecuted, returnValue, stackTop: returnValue, trace };
@@ -1645,181 +2202,9 @@ export class RoutineBytecode {
 						return { ok: true, cycles, stepsExecuted, returnValue: stackTop, stackTop, trace };
 					}
 					case Op.PRINT: {
-						const val = popVal();
-						const text = String(val);
+						const text = String(popVal());
 						trace.push(`print: ${text}`);
 						host.print?.(text);
-						break;
-					}
-					case Op.LOG_DEBUG: {
-						const channel = String(readConst(readU16()));
-						const text = String(popVal());
-						trace.push(`log[${channel}]: ${text}`);
-						host.logDebug?.(channel, text);
-						break;
-					}
-					case Op.ROTATE_OBJ: {
-						const target = String(readConst(readU16()));
-						const rx = Number(readConst(readU16()));
-						const ry = Number(readConst(readU16()));
-						const rz = Number(readConst(readU16()));
-						const mode = code[pc++] === 1 ? "add" : "set";
-						host.rotateObject?.(target, [rx, ry, rz], mode);
-						break;
-					}
-					case Op.MOVE_OBJ: {
-						const target = String(readConst(readU16()));
-						const x = Number(readConst(readU16()));
-						const y = Number(readConst(readU16()));
-						const z = Number(readConst(readU16()));
-						const mode = code[pc++] === 1 ? "add" : "set";
-						host.moveObject?.(target, [x, y, z], mode);
-						break;
-					}
-					case Op.SCALE_OBJ: {
-						const target = String(readConst(readU16()));
-						const sx = Number(readConst(readU16()));
-						const sy = Number(readConst(readU16()));
-						const sz = Number(readConst(readU16()));
-						const mode = code[pc++] === 1 ? "add" : "set";
-						host.scaleObject?.(target, [sx, sy, sz], mode);
-						break;
-					}
-					case Op.SET_VISIBLE: {
-						const target = String(readConst(readU16()));
-						const visible = code[pc++] !== 0;
-						host.setObjectVisible?.(target, visible);
-						break;
-					}
-					case Op.SET_LIGHT_STATE: {
-						const target = String(readConst(readU16()));
-						const colRaw = String(readConst(readU16()));
-						const intenRaw = Number(readConst(readU16()));
-						const enabled = code[pc++] !== 0;
-						host.setLightState?.(
-							target,
-							enabled,
-							colRaw || undefined,
-							intenRaw >= 0 ? intenRaw : undefined,
-						);
-						break;
-					}
-					case Op.SET_MAT_PROP: {
-						const target = String(readConst(readU16()));
-						const prop = String(readConst(readU16()));
-						const val = readConst(readU16());
-						host.setMaterialProp?.(target, prop, val);
-						break;
-					}
-					case Op.PLAY_SOUND: {
-						const soundId = String(readConst(readU16()));
-						host.playSound?.(soundId);
-						break;
-					}
-					case Op.STOP_SOUND: {
-						const soundId = String(readConst(readU16()));
-						host.stopSound?.(soundId);
-						break;
-					}
-					case Op.SET_BREAKER: {
-						const on = code[pc++] !== 0;
-						host.setBreaker?.(on);
-						break;
-					}
-					case Op.TOGGLE_FIXTURE: {
-						const fixId = String(readConst(readU16()));
-						const rocker = String(readConst(readU16())) as "left" | "right" | "both";
-						const flag = code[pc++];
-						const state = flag === 0 ? undefined : flag === 2;
-						host.toggleFixtureSwitch?.(fixId, rocker || "left", state);
-						break;
-					}
-					case Op.HINT: {
-						const msg = String(readConst(readU16()));
-						const sec = Number(readConst(readU16()));
-						host.hint?.(msg, sec > 0 ? sec : 4);
-						break;
-					}
-					case Op.CONTEXT_MSG: {
-						const title = String(readConst(readU16()));
-						const msg = String(readConst(readU16()));
-						const btn = String(readConst(readU16()));
-						host.contextMessage?.(title, msg, btn);
-						break;
-					}
-					case Op.READ_SOLVER: {
-						const query = String(readConst(readU16()));
-						const target = String(readConst(readU16()));
-						const val = host.readSolver ? host.readSolver(query, target || undefined) : 0;
-						stack.push(val);
-						break;
-					}
-					case Op.SET_COMP_PROP: {
-						const target = String(readConst(readU16()));
-						const comp = String(readConst(readU16()));
-						const prop = String(readConst(readU16()));
-						const val = readConst(readU16());
-						host.setComponentProp?.(target, comp, prop, val);
-						break;
-					}
-					case Op.EMIT_EVENT: {
-						const evtName = String(readConst(readU16()));
-						const payload = readConst(readU16());
-						trace.push(`emit_event ${evtName}`);
-						host.emitEvent?.(evtName, payload === "" ? undefined : payload);
-						break;
-					}
-					case Op.SET_TIMER: {
-						const timerId = String(readConst(readU16()));
-						const intervalMs = Number(readConst(readU16()));
-						const routineId = String(readConst(readU16()));
-						const repeat = code[pc++] !== 0;
-						host.setTimer?.(timerId, intervalMs, routineId, repeat);
-						break;
-					}
-					case Op.CANCEL_TIMER: {
-						const timerId = String(readConst(readU16()));
-						host.cancelTimer?.(timerId);
-						break;
-					}
-					case Op.CAMERA_FX: {
-						const fxKind = String(readConst(readU16())) as "shake" | "flash" | "fov_pulse";
-						const strength = Number(readConst(readU16()));
-						const duration = Number(readConst(readU16()));
-						host.cameraFx?.(fxKind || "shake", strength, duration);
-						break;
-					}
-					case Op.COMPLETE_TASK: {
-						const taskId = String(readConst(readU16()));
-						host.completeTask?.(taskId);
-						break;
-					}
-					case Op.OPEN_UI: {
-						const screen = String(readConst(readU16()));
-						host.openUi?.(screen);
-						break;
-					}
-					case Op.SET_UI_PROP: {
-						const uiId = String(readConst(readU16()));
-						const elementId = String(readConst(readU16()));
-						const prop = String(readConst(readU16()));
-						const val = readConst(readU16());
-						host.setUiProp?.(uiId, elementId, prop, val);
-						break;
-					}
-					case Op.CLOSE_UI: {
-						const uiId = String(readConst(readU16()));
-						host.closeUi?.(uiId);
-						break;
-					}
-					case Op.SET_TIME_OF_DAY: {
-						const raw = String(readConst(readU16()));
-						const mode = raw === "day" || raw === "night" ? raw : "toggle";
-						host.setTimeOfDay?.(mode);
-						break;
-					}
-					case Op.START_GRANDMA: {
-						host.startGrandmaInspection?.();
 						break;
 					}
 					default:
@@ -1850,7 +2235,8 @@ export class RoutineBytecode {
 		if (def.sourceCode && def.sourceCode.trim().length > 0) {
 			return def.sourceCode;
 		}
-		const lines: string[] = [`#routine ${def.id || "main"}`];
+		const entryName = def.id || "main";
+		const lines: string[] = [`#entry ${entryName}`, "", `#subroutine ${entryName}`];
 		let seq = 0;
 		const fmtLiteral = (val: RoutineSystemTypes.RoutineSignalValue): string =>
 			typeof val === "string" ? JSON.stringify(val) : String(val);
@@ -1873,15 +2259,15 @@ export class RoutineBytecode {
 			for (const s of steps) {
 				switch (s.type) {
 					case "set_signal": {
-						lines.push(`load_value ${fmtLiteral(s.value)}`);
-						lines.push(`save_value ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`\tload_const ${fmtLiteral(s.value)}`);
+						lines.push(`\tsave_var ${fmtSignalKey(s.signal, s.scope)}`);
 						break;
 					}
 					case "toggle_signal": {
 						const k = fmtSignalKey(s.signal, s.scope);
-						lines.push(`load_value ${k}`);
-						lines.push("not");
-						lines.push(`save_value ${k}`);
+						lines.push(`\tload_var ${k}`);
+						lines.push("\tnot");
+						lines.push(`\tsave_var ${k}`);
 						break;
 					}
 					case "math_op": {
@@ -1896,10 +2282,10 @@ export class RoutineBytecode {
 							s.op === "min" ||
 							s.op === "max"
 						) {
-							lines.push(`load_value ${k}`);
-							lines.push(`load_value ${Number(s.value ?? 0)}`);
-							lines.push(s.op);
-							lines.push(`save_value ${k}`);
+							lines.push(`\tload_var ${k}`);
+							lines.push(`\tload_const ${Number(s.value ?? 0)}`);
+							lines.push(`\t${s.op}`);
+							lines.push(`\tsave_var ${k}`);
 						} else if (
 							s.op === "abs" ||
 							s.op === "round" ||
@@ -1909,156 +2295,156 @@ export class RoutineBytecode {
 							s.op === "sin" ||
 							s.op === "cos"
 						) {
-							lines.push(`load_value ${k}`);
-							lines.push(s.op);
-							lines.push(`save_value ${k}`);
+							lines.push(`\tload_var ${k}`);
+							lines.push(`\t${s.op}`);
+							lines.push(`\tsave_var ${k}`);
 						} else if (s.op === "clamp") {
-							lines.push(`load_value ${k}`);
-							lines.push(`load_value ${Number(s.min ?? 0)}`);
-							lines.push(`load_value ${Number(s.max ?? 100)}`);
-							lines.push("clamp");
-							lines.push(`save_value ${k}`);
+							lines.push(`\tload_var ${k}`);
+							lines.push(`\tload_const ${Number(s.min ?? 0)}`);
+							lines.push(`\tload_const ${Number(s.max ?? 100)}`);
+							lines.push("\tclamp");
+							lines.push(`\tsave_var ${k}`);
 						}
 						break;
 					}
 					case "lerp_value": {
-						lines.push(`load_value ${Number(s.from ?? 0)}`);
-						lines.push(`load_value ${Number(s.to ?? 1)}`);
-						lines.push(`load_value ${Number(s.t ?? 0.5)}`);
-						lines.push("lerp");
-						lines.push(`save_value ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`\tload_const ${Number(s.from ?? 0)}`);
+						lines.push(`\tload_const ${Number(s.to ?? 1)}`);
+						lines.push(`\tload_const ${Number(s.t ?? 0.5)}`);
+						lines.push("\tlerp");
+						lines.push(`\tsave_var ${fmtSignalKey(s.signal, s.scope)}`);
 						break;
 					}
 					case "string_op": {
 						const k = fmtSignalKey(s.signal, s.scope);
 						const targetKey = s.storeSignal ? fmtSignalKey(s.storeSignal, s.scope) : k;
-						lines.push(`load_value ${k}`);
+						lines.push(`\tload_var ${k}`);
 						if (s.op === "concat") {
-							lines.push(`load_value ${JSON.stringify(s.argA ?? "")}`);
+							lines.push(`\tload_const ${JSON.stringify(s.argA ?? "")}`);
 						} else if (s.op === "replace") {
-							lines.push(`load_value ${JSON.stringify(s.argA ?? "")}`);
-							lines.push(`load_value ${JSON.stringify(s.argB ?? "")}`);
+							lines.push(`\tload_const ${JSON.stringify(s.argA ?? "")}`);
+							lines.push(`\tload_const ${JSON.stringify(s.argB ?? "")}`);
 						}
-						lines.push(`str_op ${JSON.stringify(s.op)}`);
-						lines.push(`save_value ${targetKey}`);
+						lines.push(`\tstr_op ${JSON.stringify(s.op)}`);
+						lines.push(`\tsave_var ${targetKey}`);
 						break;
 					}
 					case "read_solver": {
-						lines.push(`read_solver ${JSON.stringify(s.query)} ${JSON.stringify(s.targetId ?? "")}`);
-						lines.push(`save_value ${fmtSignalKey(s.storeSignal, s.scope)}`);
+						lines.push(`\tcall_ext "readSolver" ${JSON.stringify(s.query)} ${JSON.stringify(s.targetId ?? "")}`);
+						lines.push(`\tsave_var ${fmtSignalKey(s.storeSignal, s.scope)}`);
 						break;
 					}
 					case "rotate_object":
 						lines.push(
-							`rotate_object ${JSON.stringify(s.targetId)} ${s.rotDeg?.[0] ?? 0} ${s.rotDeg?.[1] ?? 0} ${s.rotDeg?.[2] ?? 0} ${s.mode ?? "set"}`,
+							`\tcall_ext "rotateObject" ${JSON.stringify(s.targetId)} ${s.rotDeg?.[0] ?? 0} ${s.rotDeg?.[1] ?? 0} ${s.rotDeg?.[2] ?? 0} ${JSON.stringify(s.mode ?? "set")}`,
 						);
 						break;
 					case "move_object":
 						lines.push(
-							`move_object ${JSON.stringify(s.targetId)} ${s.pos?.[0] ?? 0} ${s.pos?.[1] ?? 0} ${s.pos?.[2] ?? 0} ${s.mode ?? "set"}`,
+							`\tcall_ext "moveObject" ${JSON.stringify(s.targetId)} ${s.pos?.[0] ?? 0} ${s.pos?.[1] ?? 0} ${s.pos?.[2] ?? 0} ${JSON.stringify(s.mode ?? "set")}`,
 						);
 						break;
 					case "scale_object":
 						lines.push(
-							`scale_object ${JSON.stringify(s.targetId)} ${s.scale?.[0] ?? 1} ${s.scale?.[1] ?? 1} ${s.scale?.[2] ?? 1} ${s.mode ?? "set"}`,
+							`\tcall_ext "scaleObject" ${JSON.stringify(s.targetId)} ${s.scale?.[0] ?? 1} ${s.scale?.[1] ?? 1} ${s.scale?.[2] ?? 1} ${JSON.stringify(s.mode ?? "set")}`,
 						);
 						break;
 					case "set_object_visible":
-						lines.push(`set_object_visible ${JSON.stringify(s.targetId)} ${s.visible ? "true" : "false"}`);
+						lines.push(`\tcall_ext "setObjectVisible" ${JSON.stringify(s.targetId)} ${s.visible ? "true" : "false"}`);
 						break;
 					case "set_light_state":
 						lines.push(
-							`set_light_state ${JSON.stringify(s.targetId)} ${s.enabled ? "true" : "false"} ${JSON.stringify(s.colorHex ?? "")} ${s.intensity ?? -1}`,
+							`\tcall_ext "setLightState" ${JSON.stringify(s.targetId)} ${s.enabled ? "true" : "false"} ${JSON.stringify(s.colorHex ?? "")} ${s.intensity ?? -1}`,
 						);
 						break;
 					case "set_material_prop":
 						lines.push(
-							`set_material_prop ${JSON.stringify(s.targetId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+							`\tcall_ext "setMaterialProp" ${JSON.stringify(s.targetId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
 						);
 						break;
 					case "set_subpart_signal": {
 						const k = fmtSignalKey(s.signal, s.scope ?? "local");
-						lines.push(`load_value ${fmtLiteral(s.value)}`);
-						lines.push(`save_value ${k}`);
+						lines.push(`\tload_const ${fmtLiteral(s.value)}`);
+						lines.push(`\tsave_var ${k}`);
 						break;
 					}
 					case "set_component_prop": {
 						lines.push(
-							`set_component_prop ${JSON.stringify(s.targetId)} ${JSON.stringify(s.component)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+							`\tcall_ext "setComponentProp" ${JSON.stringify(s.targetId)} ${JSON.stringify(s.component)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
 						);
 						break;
 					}
 					case "play_sound":
-						lines.push(`play_sound ${JSON.stringify(s.soundId)}`);
+						lines.push(`\tcall_ext "playSound" ${JSON.stringify(s.soundId)}`);
 						break;
 					case "stop_sound":
-						lines.push(`stop_sound ${JSON.stringify(s.soundId)}`);
+						lines.push(`\tcall_ext "stopSound" ${JSON.stringify(s.soundId)}`);
 						break;
 					case "set_breaker":
-						lines.push(`set_breaker ${s.on ? "true" : "false"}`);
+						lines.push(`\tcall_ext "setBreaker" ${s.on ? "true" : "false"}`);
 						break;
 					case "toggle_fixture_switch":
 						lines.push(
-							`toggle_fixture_switch ${JSON.stringify(s.fixtureId)} ${JSON.stringify(s.rocker ?? "left")}${s.state !== undefined ? ` ${s.state}` : ""}`,
+							`\tcall_ext "toggleFixtureSwitch" ${JSON.stringify(s.fixtureId)} ${JSON.stringify(s.rocker ?? "left")}${s.state !== undefined ? ` ${s.state}` : ""}`,
 						);
 						break;
 					case "hint":
-						lines.push(`hint ${JSON.stringify(s.message)} ${s.timeoutSec ?? 4}`);
+						lines.push(`\tcall_ext "hint" ${JSON.stringify(s.message)} ${s.timeoutSec ?? 4}`);
 						break;
 					case "context_message":
 						lines.push(
-							`context_message ${JSON.stringify(s.title ?? "Information")} ${JSON.stringify(s.message)} ${JSON.stringify(s.buttonLabel ?? "Continue")}`,
+							`\tcall_ext "contextMessage" ${JSON.stringify(s.title ?? "Notice")} ${JSON.stringify(s.message)} ${JSON.stringify(s.buttonLabel ?? "Continue")}`,
 						);
 						break;
 					case "emit_event":
 						lines.push(
-							`emit_event ${JSON.stringify(s.eventName)}${s.payload !== undefined ? ` ${fmtLiteral(s.payload)}` : ""}`,
+							`\tcall_ext "emitEvent" ${JSON.stringify(s.eventName)}${s.payload !== undefined ? ` ${fmtLiteral(s.payload)}` : ""}`,
 						);
 						break;
 					case "set_timer":
 						lines.push(
-							`set_timer ${JSON.stringify(s.timerId)} ${s.intervalSec ?? 1} ${JSON.stringify(s.routineId)} ${s.repeat ? "true" : "false"}`,
+							`\tcall_ext "setTimer" ${JSON.stringify(s.timerId)} ${Math.max(25, Math.round((s.intervalSec ?? 1) * 1000))} ${JSON.stringify(s.routineId)} ${s.repeat ? "true" : "false"}`,
 						);
 						break;
 					case "cancel_timer":
-						lines.push(`cancel_timer ${JSON.stringify(s.timerId)}`);
+						lines.push(`\tcall_ext "cancelTimer" ${JSON.stringify(s.timerId)}`);
 						break;
 					case "camera_fx":
 						lines.push(
-							`camera_fx ${JSON.stringify(s.fxKind)} ${s.intensity ?? 0.5} ${s.durationSec ?? 0.4}`,
+							`\tcall_ext "cameraFx" ${JSON.stringify(s.fxKind)} ${s.intensity ?? 0.5} ${s.durationSec ?? 0.4}`,
 						);
 						break;
 					case "complete_task":
-						lines.push(`complete_task ${JSON.stringify(s.taskId)}`);
+						lines.push(`\tcall_ext "completeTask" ${JSON.stringify(s.taskId)}`);
 						break;
 					case "open_ui":
-						lines.push(`open_ui ${JSON.stringify(s.screen)}`);
+						lines.push(`\tcall_ext "openUi" ${JSON.stringify(s.screen)}`);
 						break;
 					case "set_ui_prop":
 						lines.push(
-							`set_ui_prop ${JSON.stringify(s.uiId)} ${JSON.stringify(s.elementId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
+							`\tcall_ext "setUiProp" ${JSON.stringify(s.uiId)} ${JSON.stringify(s.elementId)} ${JSON.stringify(s.property)} ${fmtLiteral(s.value)}`,
 						);
 						break;
 					case "close_ui":
-						lines.push(`close_ui ${JSON.stringify(s.uiId)}`);
+						lines.push(`\tcall_ext "closeUi" ${JSON.stringify(s.uiId)}`);
 						break;
 					case "set_time_of_day":
-						lines.push(`set_time_of_day ${JSON.stringify(s.mode)}`);
+						lines.push(`\tcall_ext "setTimeOfDay" ${JSON.stringify(s.mode)}`);
 						break;
 					case "start_grandma_inspection":
-						lines.push("start_grandma_inspection");
+						lines.push('\tcall_ext "startGrandmaInspection"');
 						break;
 					case "log_debug":
-						lines.push(`log_debug ${JSON.stringify(s.message)} ${JSON.stringify(s.channel ?? "debug")}`);
+						lines.push(`\tcall_ext "logDebug" ${JSON.stringify(s.message)} ${JSON.stringify(s.channel ?? "debug")}`);
 						break;
 					case "call_subroutine":
-						lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
+						lines.push(`\tcall_sub ${JSON.stringify(s.routineId)}`);
 						break;
 					case "if": {
 						const lblElse = `else_${++seq}`;
 						const lblEnd = `endif_${seq}`;
-						lines.push(`load_value ${fmtSignalKey(s.signal, s.scope)}`);
-						lines.push(`load_value ${fmtLiteral(s.operand)}`);
+						lines.push(`\tload_var ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`\tload_const ${fmtLiteral(s.operand)}`);
 						const cmpMap: Record<string, string> = {
 							"==": "eq",
 							"!=": "neq",
@@ -2067,42 +2453,42 @@ export class RoutineBytecode {
 							"<": "lt",
 							"<=": "lte",
 						};
-						lines.push(cmpMap[s.operator] ?? "eq");
-						lines.push(`jmp_if_false @${lblElse}`);
+						lines.push(`\t${cmpMap[s.operator] ?? "eq"}`);
+						lines.push(`\tjmp_if_false @${lblElse}`);
 						if (s.thenSteps) emitSteps(s.thenSteps);
-						if (s.thenRoutine) lines.push(`call_routine ${JSON.stringify(s.thenRoutine)}`);
-						lines.push(`jmp @${lblEnd}`);
+						if (s.thenRoutine) lines.push(`\tcall_sub ${JSON.stringify(s.thenRoutine)}`);
+						lines.push(`\tjmp @${lblEnd}`);
 						lines.push(`${lblElse}:`);
 						if (s.elseSteps) emitSteps(s.elseSteps);
-						if (s.elseRoutine) lines.push(`call_routine ${JSON.stringify(s.elseRoutine)}`);
+						if (s.elseRoutine) lines.push(`\tcall_sub ${JSON.stringify(s.elseRoutine)}`);
 						lines.push(`${lblEnd}:`);
 						break;
 					}
 					case "repeat": {
 						const idxKey = `@self.__rep_${++seq}`;
-						const lblTop = `rep_top_${seq}`;
-						const lblDone = `rep_done_${seq}`;
+						const lblTop = `repTop_${seq}`;
+						const lblDone = `repDone_${seq}`;
 						const maxCount = Math.max(0, Math.min(32, Math.round(s.count ?? 0)));
-						lines.push("load_value 0");
-						lines.push(`save_value ${idxKey}`);
+						lines.push("\tload_const 0");
+						lines.push(`\tsave_var ${idxKey}`);
 						lines.push(`${lblTop}:`);
-						lines.push(`load_value ${idxKey}`);
-						lines.push(`load_value ${maxCount}`);
-						lines.push("lt");
-						lines.push(`jmp_if_false @${lblDone}`);
+						lines.push(`\tload_var ${idxKey}`);
+						lines.push(`\tload_const ${maxCount}`);
+						lines.push("\tlt");
+						lines.push(`\tjmp_if_false @${lblDone}`);
 						if (s.steps) emitSteps(s.steps);
-						if (s.routineId) lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
-						lines.push(`load_value ${idxKey}`);
-						lines.push("load_value 1");
-						lines.push("add");
-						lines.push(`save_value ${idxKey}`);
-						lines.push(`jmp @${lblTop}`);
+						if (s.routineId) lines.push(`\tcall_sub ${JSON.stringify(s.routineId)}`);
+						lines.push(`\tload_var ${idxKey}`);
+						lines.push("\tload_const 1");
+						lines.push("\tadd");
+						lines.push(`\tsave_var ${idxKey}`);
+						lines.push(`\tjmp @${lblTop}`);
 						lines.push(`${lblDone}:`);
 						break;
 					}
 					case "while_loop": {
-						const lblTop = `while_top_${++seq}`;
-						const lblDone = `while_done_${seq}`;
+						const lblTop = `whileTop_${++seq}`;
+						const lblDone = `whileDone_${seq}`;
 						const guardKey = `@self.__wh_${seq}`;
 						const maxIter = Math.max(1, Math.min(128, Math.round(s.maxIterations ?? 32)));
 						const cmpMap: Record<string, string> = {
@@ -2113,44 +2499,44 @@ export class RoutineBytecode {
 							"<": "lt",
 							"<=": "lte",
 						};
-						lines.push("load_value 0");
-						lines.push(`save_value ${guardKey}`);
+						lines.push("\tload_const 0");
+						lines.push(`\tsave_var ${guardKey}`);
 						lines.push(`${lblTop}:`);
-						lines.push(`load_value ${guardKey}`);
-						lines.push(`load_value ${maxIter}`);
-						lines.push("lt");
-						lines.push(`jmp_if_false @${lblDone}`);
-						lines.push(`load_value ${fmtSignalKey(s.signal, s.scope)}`);
-						lines.push(`load_value ${fmtLiteral(s.operand)}`);
-						lines.push(cmpMap[s.operator] ?? "eq");
-						lines.push(`jmp_if_false @${lblDone}`);
+						lines.push(`\tload_var ${guardKey}`);
+						lines.push(`\tload_const ${maxIter}`);
+						lines.push("\tlt");
+						lines.push(`\tjmp_if_false @${lblDone}`);
+						lines.push(`\tload_var ${fmtSignalKey(s.signal, s.scope)}`);
+						lines.push(`\tload_const ${fmtLiteral(s.operand)}`);
+						lines.push(`\t${cmpMap[s.operator] ?? "eq"}`);
+						lines.push(`\tjmp_if_false @${lblDone}`);
 						if (s.steps) emitSteps(s.steps);
-						if (s.routineId) lines.push(`call_routine ${JSON.stringify(s.routineId)}`);
-						lines.push(`load_value ${guardKey}`);
-						lines.push("load_value 1");
-						lines.push("add");
-						lines.push(`save_value ${guardKey}`);
-						lines.push(`jmp @${lblTop}`);
+						if (s.routineId) lines.push(`\tcall_sub ${JSON.stringify(s.routineId)}`);
+						lines.push(`\tload_var ${guardKey}`);
+						lines.push("\tload_const 1");
+						lines.push("\tadd");
+						lines.push(`\tsave_var ${guardKey}`);
+						lines.push(`\tjmp @${lblTop}`);
 						lines.push(`${lblDone}:`);
 						break;
 					}
 					case "switch_case": {
-						const lblEnd = `switch_end_${++seq}`;
+						const lblEnd = `switchEnd_${++seq}`;
 						const keyExpr = fmtSignalKey(s.signal, s.scope);
 						for (let cIdx = 0; cIdx < s.cases.length; cIdx++) {
 							const br = s.cases[cIdx];
-							const lblNext = `case_next_${seq}_${cIdx}`;
-							lines.push(`load_value ${keyExpr}`);
-							lines.push(`load_value ${fmtLiteral(br.value)}`);
-							lines.push("eq");
-							lines.push(`jmp_if_false @${lblNext}`);
+							const lblNext = `caseNext_${seq}_${cIdx}`;
+							lines.push(`\tload_var ${keyExpr}`);
+							lines.push(`\tload_const ${fmtLiteral(br.value)}`);
+							lines.push("\teq");
+							lines.push(`\tjmp_if_false @${lblNext}`);
 							if (br.steps) emitSteps(br.steps);
-							if (br.routineId) lines.push(`call_routine ${JSON.stringify(br.routineId)}`);
-							lines.push(`jmp @${lblEnd}`);
+							if (br.routineId) lines.push(`\tcall_sub ${JSON.stringify(br.routineId)}`);
+							lines.push(`\tjmp @${lblEnd}`);
 							lines.push(`${lblNext}:`);
 						}
 						if (s.defaultSteps) emitSteps(s.defaultSteps);
-						if (s.defaultRoutine) lines.push(`call_routine ${JSON.stringify(s.defaultRoutine)}`);
+						if (s.defaultRoutine) lines.push(`\tcall_sub ${JSON.stringify(s.defaultRoutine)}`);
 						lines.push(`${lblEnd}:`);
 						break;
 					}
@@ -2159,7 +2545,8 @@ export class RoutineBytecode {
 		};
 
 		emitSteps(def.steps ?? []);
-		lines.push("return_value");
+		lines.push("\tret");
+		lines.push("#end");
 		return lines.join("\n");
 	}
 }

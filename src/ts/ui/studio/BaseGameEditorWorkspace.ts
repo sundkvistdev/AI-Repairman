@@ -66,7 +66,7 @@ export class BaseGameEditorWorkspace implements StudioUiTypes.StudioWorkspaceCon
 			text: this.statusMsg,
 		});
 		this.gridHost = DomBuilder.el("div", {
-			className: "grid min-h-0 flex-1 grid-cols-1 gap-1 overflow-y-auto md:grid-cols-3",
+			className: "grid min-h-0 flex-1 grid-cols-1 gap-1 overflow-y-auto md:grid-cols-3 md:grid-rows-[minmax(0,1fr)]",
 		});
 
 		this.root = DomBuilder.el(
@@ -83,7 +83,7 @@ export class BaseGameEditorWorkspace implements StudioUiTypes.StudioWorkspaceCon
 					{ className: "flex items-center gap-1.5" },
 					DomBuilder.el("span", {
 						className: "text-[11px] font-bold uppercase tracking-wider text-[#1b50b5]",
-						text: "Base Game Editor Overrides",
+						text: "Game Configuration & Overrides",
 					}),
 					this.modBadgeEl,
 				),

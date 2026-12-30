@@ -2,10 +2,13 @@
 #meta name "Porch Bench Work Log"
 #meta description "Reads progress and budget status when inspecting the front porch bench."
 
-#routine interact_garden_bench
-read_solver "tasks_completed" ""
-save_value completed_tasks
-read_solver "player_cash" ""
-save_value cash_balance
-hint "Field Log: {{completed_tasks}} task(s) verified · Petty cash: ${{cash_balance}}." 4
-return_value
+#entry interact_garden_bench
+
+#subroutine interact_garden_bench
+	call_ext "readSolver" "tasksCompleted" ""
+	save_var completedTasks
+	call_ext "readSolver" "playerCash" ""
+	save_var cashBalance
+	call_ext "hint" "$lang:routine.gardenBench.hint" 4
+	ret
+#end

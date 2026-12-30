@@ -1,90 +1,113 @@
 #meta id "hudRoutine"
 #meta name "In-Game HUD Controller"
-#meta description "Handles In-Game Aqua menubar, drawers, tools, headlamp, day/night, and inspection controls."
+#meta description "Handles HUD menubar actions, drawers, tools, headlamp, day/night toggle, and inspection controls."
 
-#routine hudRoutine
-return_value
+#entry hudRoutine
+
+#subroutine hudRoutine
+	ret
+#end
 
 #subroutine togglePause
-emit_event "ui_toggle_pause"
-return_value
+	call_ext "emitEvent" "ui_toggle_pause"
+	ret
+#end
 
 #subroutine toggleTasksDrawer
-load_value hud_tasks_open
-not
-save_value hud_tasks_open
-return_value
+	load_var hudTasksOpen
+	not
+	save_var hudTasksOpen
+	ret
+#end
 
 #subroutine toggleInventoryDrawer
-load_value hud_inventory_open
-not
-save_value hud_inventory_open
-return_value
+	load_var hudInventoryOpen
+	not
+	save_var hudInventoryOpen
+	ret
+#end
 
 #subroutine openShop
-open_ui "shop"
-return_value
+	call_ext "openUi" "shop"
+	ret
+#end
 
 #subroutine openSettings
-open_ui "settings"
-return_value
+	call_ext "openUi" "settings"
+	ret
+#end
 
 #subroutine openSaves
-open_ui "saves"
-return_value
+	call_ext "openUi" "saves"
+	ret
+#end
 
 #subroutine openDeveloper
-open_ui "developer"
-return_value
+	call_ext "openUi" "developer"
+	ret
+#end
 
 #subroutine returnToTitle
-emit_event "ui_return_title"
-return_value
+	call_ext "emitEvent" "ui_return_title"
+	ret
+#end
 
 #subroutine restartShift
-emit_event "ui_restart_shift"
-return_value
+	call_ext "emitEvent" "ui_restart_shift"
+	ret
+#end
 
 #subroutine skipCutscene
-emit_event "ui_skip_cutscene"
-return_value
+	call_ext "emitEvent" "ui_skip_cutscene"
+	ret
+#end
 
 #subroutine dismissContextMessage
-emit_event "ui_dismiss_context_message"
-return_value
+	call_ext "emitEvent" "ui_dismiss_context_message"
+	ret
+#end
 
 #subroutine selectToolSelect
-emit_event "ui_select_tool" "select"
-return_value
+	call_ext "emitEvent" "ui_select_tool" "select"
+	ret
+#end
 
 #subroutine selectToolWire
-emit_event "ui_select_tool" "wire"
-return_value
+	call_ext "emitEvent" "ui_select_tool" "wire"
+	ret
+#end
 
 #subroutine selectToolMultimeter
-emit_event "ui_select_tool" "multimeter"
-return_value
+	call_ext "emitEvent" "ui_select_tool" "multimeter"
+	ret
+#end
 
 #subroutine selectToolScrewdriver
-emit_event "ui_select_tool" "screwdriver"
-return_value
+	call_ext "emitEvent" "ui_select_tool" "screwdriver"
+	ret
+#end
 
 #subroutine selectToolToggle
-emit_event "ui_select_tool" "toggle"
-return_value
+	call_ext "emitEvent" "ui_select_tool" "toggle"
+	ret
+#end
 
 #subroutine toggleDayNight
-set_time_of_day "toggle"
-return_value
+	call_ext "setTimeOfDay" "toggle"
+	ret
+#end
 
 #subroutine toggleHeadlamp
-emit_event "ui_toggle_headlamp"
-return_value
+	call_ext "emitEvent" "ui_toggle_headlamp"
+	ret
+#end
 
 #subroutine startGrandmaWalk
-start_grandma_inspection
-return_value
+	call_ext "startGrandmaInspection"
+	ret
+#end
 
 #subroutine toggleMute
-emit_event "ui_toggle_mute"
-return_value
+	call_ext "emitEvent" "ui_toggle_mute"
+	ret
+#end

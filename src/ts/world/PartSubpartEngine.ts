@@ -341,7 +341,7 @@ export const PartSubpartEngine = {
 					rockerIndex: args.rockerIndex === 1 ? 1 : 0,
 					flipAxis: args.flipAxis ?? "x",
 					maxAngleRad: args.maxAngleRad ?? 0.24,
-					signalBindingOut: node.signalBindingOut ?? "is_on",
+					signalBindingOut: node.signalBindingOut ?? "isOn",
 					subpartIdPath: subIdPath,
 					dispose: ThreeResourceDisposer.createDisposeStub().dispose,
 				});
@@ -411,7 +411,7 @@ export const PartSubpartEngine = {
 					domeOpacity,
 					emissiveIntensity: args.emissiveIntensity ?? 2.0,
 					thresholdV: args.thresholdV ?? 25,
-					signalBindingIn: node.signalBindingIn ?? "is_on",
+					signalBindingIn: node.signalBindingIn ?? "isOn",
 					subpartIdPath: subIdPath,
 					microPointLight,
 					dispose: () => {
@@ -589,8 +589,8 @@ export const PartSubpartEngine = {
 			const active = typeof boundVal === "boolean"
 				? boundVal
 				: h.rockerIndex === 1
-					? bus.right_rocker
-					: bus.left_rocker;
+					? bus.rightRocker
+					: bus.leftRocker;
 			bus[h.signalBindingOut] = active;
 			if (h.subpartIdPath) {
 				bus[`${h.subpartIdPath}.${h.signalBindingOut}`] = active;
@@ -645,9 +645,9 @@ export const PartSubpartEngine = {
 				let outputFactor = 0;
 				if (!options.exploded) {
 					if (h.useInstalledBulb) {
-						outputFactor = bus.bulb_brightness;
-						if (bus.bulb_color) {
-							h.baseColor.set(bus.bulb_color);
+						outputFactor = bus.bulbBrightness;
+						if (bus.bulbColor) {
+							h.baseColor.set(bus.bulbColor);
 						}
 					} else {
 						const sig = resolveBusSignal(bus, h.signalBindingIn, h.subpartIdPath);
@@ -660,7 +660,7 @@ export const PartSubpartEngine = {
 				}
 
 				const wattScale = h.useInstalledBulb
-					? Math.sqrt(Math.max(5, bus.bulb_watts) / 60)
+					? Math.sqrt(Math.max(5, bus.bulbWatts) / 60)
 					: Math.sqrt(Math.max(5, h.watts) / 60);
 				const effectiveWattScale = Math.min(2.1, Math.max(0.4, wattScale));
 

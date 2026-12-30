@@ -455,7 +455,7 @@ function createDefaultSubpartNode(
 				role: "cover",
 				pos: [0, 0, 0.03],
 				rotDeg: [0, 0, 0],
-				signalBindingOut: "is_on",
+				signalBindingOut: "isOn",
 				templateArgs: {
 					color: "#f2eee6",
 					bezelColor: "#262b34",
@@ -472,7 +472,7 @@ function createDefaultSubpartNode(
 				template: "indicator_bulb",
 				pos: [0, 0.04, 0.035],
 				rotDeg: [0, 0, 0],
-				signalBindingIn: "is_on",
+				signalBindingIn: "isOn",
 				templateArgs: {
 					offColor: "#402016",
 					onColor: "#ff6622",
@@ -1178,7 +1178,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 				"label",
 				{ className: "aqua-checkbox-row" },
 				this.switchCheck,
-				DomBuilder.el("span", { text: "is_on [Space]" }),
+				DomBuilder.el("span", { text: "isOn [Space]" }),
 			),
 			DomBuilder.el(
 				"label",
@@ -2535,7 +2535,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 				const sigOutCombo = new AquaComboAutocomplete({
 					value: sub.signalBindingOut ?? "",
 					options: signalOpts,
-					placeholder: "is_on",
+					placeholder: "isOn",
 					onChange: (val) => {
 						this.setGeo((prev) => {
 							const next = structuredClone(prev);
@@ -4284,20 +4284,20 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 				ctx.handle.subpartHandles,
 				{
 					voltage: this.testSwitchOn ? this.testVoltageV : 0,
-					normalized_voltage: this.testSwitchOn ? Math.min(1.5, this.testVoltageV / 230) : 0,
+					normalizedVoltage: this.testSwitchOn ? Math.min(1.5, this.testVoltageV / 230) : 0,
 					current: 0,
-					is_energized: this.testSwitchOn && this.testVoltageV >= 100,
-					heating_active: false,
-					left_rocker: this.testSwitchOn,
-					right_rocker: false,
-					is_on: this.testSwitchOn,
-					cover_closed: true,
-					bulb_brightness: activeBrightness,
-					bulb_color: "#ffd182",
-					bulb_watts: 120,
-					street_light_on: this.testSwitchOn,
-					mains_on: this.testSwitchOn && this.testVoltageV >= 100,
-					door_open: this.testSwitchOn,
+					isEnergized: this.testSwitchOn && this.testVoltageV >= 100,
+					heatingActive: false,
+					leftRocker: this.testSwitchOn,
+					rightRocker: false,
+					isOn: this.testSwitchOn,
+					coverClosed: true,
+					bulbBrightness: activeBrightness,
+					bulbColor: "#ffd182",
+					bulbWatts: 120,
+					streetLightOn: this.testSwitchOn,
+					mainsOn: this.testSwitchOn && this.testVoltageV >= 100,
+					doorOpen: this.testSwitchOn,
 				},
 				{
 					allowShadowCast: false,

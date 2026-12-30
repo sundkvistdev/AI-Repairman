@@ -1,22 +1,22 @@
 #meta id "sample_door_toggle"
 #meta name "Sample Hinged Door Toggle"
-#meta description "Demonstrates if branching, rotate_object in 3-axis degrees, set_signal, and transient HUD hint."
+#meta description "Demonstrates branching, object rotation on subpart pivot, local signals, and transient HUD hint."
 #meta contextMode part_local
 
-#routine sample_door_toggle
-load_value @self.sample_door_open
-load_value true
-eq
-jmp_if_false @else_1
-load_value false
-save_value @self.sample_door_open
-rotate_object "@subpart:door_pivot" 0 0 0 set
-hint "Door closed (0°)." 2.5
-jmp @endif_1
-else_1:
-load_value true
-save_value @self.sample_door_open
-rotate_object "@subpart:door_pivot" 0 85 0 set
-hint "Door swung open 85° on Y axis." 3
-endif_1:
-return_value
+#entry sample_door_toggle
+
+#subroutine sample_door_toggle
+	load_var @self.sampleDoorOpen
+	jmp_if_false @openDoor
+	load_const false
+	save_var @self.sampleDoorOpen
+	call_ext "rotateObject" "@subpart:door_pivot" 0 0 0 "set"
+	call_ext "hint" "$lang:routine.sampleDoor.closedHint" 2.5
+	ret
+openDoor:
+	load_const true
+	save_var @self.sampleDoorOpen
+	call_ext "rotateObject" "@subpart:door_pivot" 0 85 0 "set"
+	call_ext "hint" "$lang:routine.sampleDoor.openHint" 3
+	ret
+#end

@@ -294,10 +294,11 @@ export class StudioMenuDialogHost {
 		const win = DomBuilder.createAquaWindow({
 			title: "Open Project Asset",
 			icon: "folder",
-			maxWidth: "740px",
+			width: "min(740px, calc(100vw - 32px))",
+			height: "min(500px, calc(100vh - 32px))",
 			onClose: () => this.close(),
 		});
-		win.bodyEl.className = "aqua-window-body flex h-[400px] min-h-0 flex-row overflow-hidden";
+		win.bodyEl.className = "aqua-window-body flex min-h-0 flex-row overflow-hidden";
 
 		const sidebar = DomBuilder.el("div", {
 			className: "aqua-sidebar w-40 shrink-0 space-y-0.5 overflow-y-auto p-1.5",
@@ -1116,22 +1117,22 @@ export class StudioMenuDialogHost {
 		const win = DomBuilder.createAquaWindow({
 			title: "Developer Studio Keyboard Shortcuts",
 			icon: "help",
-			maxWidth: "460px",
+			width: "min(460px, calc(100vw - 32px))",
 			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-1 p-3 text-[11px]";
 		const rows: Array<[string, string]> = [
-			["Ctrl/Cmd + Z", "Undo last global Studio action"],
-			["Ctrl/Cmd + Shift + Z / Ctrl + Y", "Redo last undone action"],
-			["Ctrl/Cmd + S", "Save active House / Part / Mission / Routine"],
+			["Ctrl + Z", "Undo last global Studio action"],
+			["Ctrl + Shift + Z / Ctrl + Y", "Redo last undone action"],
+			["Ctrl + S", "Save active House / Part / Mission / Routine"],
 			["Shift + D", "Duplicate selected scene items"],
-			["W / E / R", "Transform gizmo: Move / Rotate / Scale"],
-			["X / Y / Z / Free", "Constrain active axis transformation"],
+			["G / R / S", "Transform gizmo: Move / Rotate / Scale"],
+			["X / Y / Z / Esc", "Constrain or release active axis transformation"],
 			["B", "Toggle Pick vs Box Marquee selection"],
 			["\\", "Toggle Viewport Grid overlay"],
 			["N", "Toggle Grid Snap"],
 			["F", "Focus camera on current selection"],
-			["F10", "Toggle Developer Studio"],
+			["F10", "Toggle Editor Preferences"],
 		];
 		for (const [k, desc] of rows) {
 			win.bodyEl.appendChild(
@@ -1143,6 +1144,18 @@ export class StudioMenuDialogHost {
 				),
 			);
 		}
+		win.bodyEl.appendChild(
+			DomBuilder.el(
+				"div",
+				{ className: "flex justify-end pt-2" },
+				DomBuilder.createAquaButton({
+					label: "Close",
+					variant: "primary",
+					size: "sm",
+					onClick: () => this.close(),
+				}),
+			),
+		);
 		this.root.replaceChildren(win.root);
 	}
 
@@ -1150,15 +1163,15 @@ export class StudioMenuDialogHost {
 		const win = DomBuilder.createAquaWindow({
 			title: "About Repairman Studio",
 			icon: "wrench",
-			maxWidth: "420px",
+			width: "min(440px, calc(100vw - 32px))",
 			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-2 p-4 text-[11.5px]";
 		win.bodyEl.append(
-			DomBuilder.el("div", { className: "aqua-text-title", text: "Repairman Studio — Engine 2.0.0" }),
+			DomBuilder.el("div", { className: "aqua-text-title", text: "Repairman Studio — Engine 3.0.0" }),
 			DomBuilder.el("div", {
 				className: "aqua-text-body",
-				text: "Unified Mac OS X Aqua Developer Studio for Samsoft Repairman content packs (samsoft.ghr.Content), Three.js level & part modeling, JSON UI schemas (samsoft.ghr.UI), and GHRB v2 routines.",
+				text: "Samsoft Repairman Developer Studio for samsoft.ghr.Content packages, Three.js level and part modeling, JSON UI schemas (samsoft.ghr.UI), and GHRB v3 routines.",
 			}),
 			DomBuilder.el(
 				"div",

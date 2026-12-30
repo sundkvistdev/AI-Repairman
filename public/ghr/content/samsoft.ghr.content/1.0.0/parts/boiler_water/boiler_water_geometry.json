@@ -119,7 +119,7 @@
 				-0.18,
 				0.545
 			],
-			"signalBindingOut": "is_on",
+			"signalBindingOut": "isOn",
 			"templateArgs": {
 				"color": "#d94126",
 				"bezelColor": "#151920",
@@ -140,7 +140,7 @@
 				-0.18,
 				0.544
 			],
-			"signalBindingIn": "heating_active",
+			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"offColor": "#4a2218",
 				"onColor": "#ff5924",

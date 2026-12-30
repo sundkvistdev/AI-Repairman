@@ -246,9 +246,14 @@ export const UiLayoutEngine = {
 		return out;
 	},
 
-	interpolateTemplate(raw: string, lookup: SignalLookupFn): string {
-		if (!raw.includes("{{")) return raw;
-		return raw.replace(TEMPLATE_REGEX, (_match, rawExpr: string) => {
+	interpolateTemplate(
+		raw: string,
+		lookup: SignalLookupFn,
+		resolveLang?: (value: string) => string,
+	): string {
+		const resolved = resolveLang ? resolveLang(raw) : raw;
+		if (!resolved.includes("{{")) return resolved;
+		return resolved.replace(TEMPLATE_REGEX, (_match, rawExpr: string) => {
 			const expr = rawExpr.trim();
 			const colonIdx = expr.indexOf(":");
 			const key = colonIdx > 0 ? expr.slice(0, colonIdx) : expr;
@@ -344,18 +349,22 @@ export const UiLayoutEngine = {
 		return raw;
 	},
 
-	extractSignalDependencies(textOrExpr: string | undefined): string[] {
+	extractSignalDependencies(
+		textOrExpr: string | undefined,
+		resolveLang?: (value: string) => string,
+	): string[] {
 		if (!textOrExpr) return [];
+		const resolved = resolveLang ? resolveLang(textOrExpr) : textOrExpr;
 		const deps = new Set<string>();
 		let m: RegExpExecArray | null;
 		const re = /\{\{([@a-zA-Z0-9_.:-]+)\}\}/g;
-		while ((m = re.exec(textOrExpr)) !== null) {
+		while ((m = re.exec(resolved)) !== null) {
 			const expr = m[1].trim();
 			const colonIdx = expr.indexOf(":");
 			deps.add(colonIdx > 0 ? expr.slice(0, colonIdx) : expr);
 		}
-		if (!textOrExpr.includes("{{")) {
-			const clauses = textOrExpr.split(/&&|\|\|/);
+		if (!resolved.includes("{{")) {
+			const clauses = resolved.split(/&&|\|\|/);
 			for (const c of clauses) {
 				let clean = c.trim();
 				if (!clean) continue;

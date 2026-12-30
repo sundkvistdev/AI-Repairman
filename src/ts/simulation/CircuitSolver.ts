@@ -226,9 +226,9 @@ export const CircuitSolver = {
 					continue;
 				}
 				if (
-					(spec.signalBindingIn === "is_on" ||
-						spec.signalBindingIn === "heating_active" ||
-						spec.signalBindingIn === "left_rocker") &&
+					(spec.signalBindingIn === "isOn" ||
+						spec.signalBindingIn === "heatingActive" ||
+						spec.signalBindingIn === "leftRocker") &&
 					!f.leftRockerOn
 				) {
 					continue;

@@ -1,15 +1,17 @@
 #meta id "interact_pine_tree"
 #meta name "Inspect Nordic Pine"
-#meta description "Plays subtle foliage inspection feedback with randomized 3 AM observation."
+#meta description "Plays subtle foliage inspection feedback with overhead clearance observation."
 
-#routine interact_pine_tree
-load_value tree_note_roll
-load_value 0
-eq
-jmp_if_false @else_1
-hint "Cold night wind rustles the pine needles — drop line clears all branches." 3
-jmp @endif_1
-else_1:
-hint "Rough bark on the Nordic pine. Solid trunk clearance around the yard." 3
-endif_1:
-return_value
+#entry interact_pine_tree
+
+#subroutine interact_pine_tree
+	load_var treeNoteRoll
+	load_const 0
+	eq
+	jmp_if_false @noteB
+	call_ext "hint" "$lang:routine.pineTree.hintA" 3
+	ret
+noteB:
+	call_ext "hint" "$lang:routine.pineTree.hintB" 3
+	ret
+#end

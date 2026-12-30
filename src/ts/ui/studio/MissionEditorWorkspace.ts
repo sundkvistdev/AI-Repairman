@@ -161,7 +161,7 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 			this.statusEl,
 			DomBuilder.el(
 				"div",
-				{ className: "grid min-h-0 flex-1 grid-cols-1 gap-1.5 overflow-y-auto lg:grid-cols-12" },
+				{ className: "grid min-h-0 flex-1 grid-cols-1 gap-1.5 overflow-y-auto lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)]" },
 				this.leftPane,
 				this.rightPane,
 			),
