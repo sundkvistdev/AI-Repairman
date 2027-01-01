@@ -1,5 +1,6 @@
 import { ElectricalCatalog } from "../../simulation/ElectricalCatalog";
 import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface SupplyShopPanelOptions {
@@ -17,6 +18,7 @@ type ShopTab = "switches" | "lamps" | "bulbs" | "outlets" | "appliances" | "cabl
 
 export class SupplyShopPanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private currentCash: number;
 	private activeTab: ShopTab = "switches";
 	private budgetBadge: HTMLElement;
@@ -32,21 +34,24 @@ export class SupplyShopPanel {
 	private customStatsEl: HTMLElement | null = null;
 	private customBuyBtn: HTMLButtonElement | null = null;
 
-	private unbindBackdrop: () => void;
 	private readonly opts: SupplyShopPanelOptions;
 
 	constructor(opts: SupplyShopPanelOptions) {
 		this.opts = opts;
 		this.currentCash = opts.cash;
 
-		const win = DomBuilder.createAquaWindow({
+		this.dialog = new AquaDialog({
 			title: "Electrical Supply Catalog",
 			icon: "shop",
 			testId: "shop-modal-window",
+			ariaLabel: "Electrical Supply Catalog",
+			layer: "overlay",
 			onClose: opts.onClose,
 			closeTestId: "shop-close-btn",
 			width: "min(880px, calc(100vw - 32px))",
 			height: "min(620px, calc(100vh - 32px))",
+			maximizable: true,
+			cascadeOffsetPx: 14,
 			statusText: "Hardware, Fixtures & Cable Spool Catalog",
 		});
 
@@ -65,7 +70,7 @@ export class SupplyShopPanel {
 			{ id: "cables", label: "Cables" },
 		];
 
-		win.toolbarEl.classList.remove("hidden");
+		this.dialog.toolbarEl.classList.remove("hidden");
 		const tbFrag = document.createDocumentFragment();
 		for (const t of tabs) {
 			const btn = DomBuilder.createAquaButton({
@@ -83,26 +88,20 @@ export class SupplyShopPanel {
 			tbFrag.appendChild(btn);
 		}
 		tbFrag.appendChild(this.budgetBadge);
-		win.toolbarEl.replaceChildren(tbFrag);
+		this.dialog.toolbarEl.replaceChildren(tbFrag);
 
 		this.contentEl = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4" });
-		win.bodyEl.className = "aqua-window-body aqua-scroll";
-		win.bodyEl.appendChild(this.contentEl);
+		this.dialog.bodyEl.className = "aqua-window-body aqua-scroll";
+		this.dialog.bodyEl.appendChild(this.contentEl);
 
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-overlay-backdrop",
-				role: "dialog",
-				ariaLabel: "Electrical Supply Catalog",
-				attrs: { "aria-modal": "true" },
-			},
-			win.root,
-		);
-		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
+		this.root = this.dialog.root;
 
 		this.syncTabs();
 		this.renderActiveTab();
+	}
+
+	public bringToFront(): void {
+		this.dialog.bringToFront();
 	}
 
 	public setCash(cash: number): void {
@@ -400,7 +399,6 @@ export class SupplyShopPanel {
 	}
 
 	public dispose(): void {
-		this.unbindBackdrop();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

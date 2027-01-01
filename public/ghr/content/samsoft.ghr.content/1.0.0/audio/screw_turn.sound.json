@@ -1,8 +1,17 @@
 {
 	"type": "samsoft.ghr.Sound",
 	"id": "screw_turn",
-	"name": "Terminal Screw Turn",
+	"name": "Screwdriver / Ratchet Turn",
 	"source": "builtin",
 	"category": "Tools",
-	"mimeType": "audio/wav"
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/ratchet_tighten1.mp3",
+	"variationFilePaths": [
+		"mp3/ratchet_tighten1.mp3",
+		"mp3/ratchet_tighten2.mp3",
+		"mp3/ratchet_tighten3.mp3",
+		"mp3/ratchet_loosen1.mp3",
+		"mp3/ratchet_loosen2.mp3",
+		"mp3/ratchet_loosen3.mp3"
+	]
 }

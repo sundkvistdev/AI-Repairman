@@ -1,117 +1,186 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.24,
-		0.24,
-		0.34
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "linear",
+	"hitboxSize": [0.24, 0.24, 0.34],
 	"socketZ": 0.075,
 	"bulbOffsetZ": 0.11,
 	"lightOffsetZ": 0.255,
+	"screws": [
+		{ "id": "dome_thumb_l", "label": "Left Gilt Thumb Screw", "pos": [-0.16, 0, 0.065], "headType": "slotted", "turnsRequired": 2 },
+		{ "id": "dome_thumb_r", "label": "Right Gilt Thumb Screw", "pos": [0.16, 0, 0.065], "headType": "slotted", "turnsRequired": 2 }
+	],
 	"elements": [
 		{
+			"id": "gold_canopy",
+			"label": "Gilt Ceiling Canopy",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "lathe",
-			"points": [
-				[
-					0,
-					0
-				],
-				[
-					0.145,
-					0
-				],
-				[
-					0.135,
-					0.036
-				],
-				[
-					0.072,
-					0.052
-				],
-				[
-					0.044,
-					0.064
-				]
-			],
+			"points": [[0, 0], [0.145, 0], [0.135, 0.036], [0.072, 0.052], [0.044, 0.064]],
 			"segments": 28,
-			"pos": [
-				0,
-				0,
-				0.002
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.002],
+			"rotDeg": [90, 0, 0],
 			"material": "goldExquisite"
 		},
 		{
+			"id": "gold_socket_body",
+			"label": "Gilt Socket Barrel",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.038,
 			"radiusBottom": 0.044,
 			"height": 0.068,
 			"segments": 20,
-			"pos": [
-				0,
-				0,
-				0.075
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.075],
+			"rotDeg": [90, 0, 0],
 			"material": "goldExquisite"
 		},
 		{
+			"id": "e27_ceramic_core",
+			"label": "Porcelain E27 Socket Core",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.028,
+			"radiusBottom": 0.032,
+			"height": 0.042,
+			"segments": 16,
+			"pos": [0, 0, 0.062],
+			"rotDeg": [90, 0, 0],
+			"material": "#e5e0d5",
+			"roughness": 0.7
+		},
+		{
+			"id": "e27_brass_thread",
+			"label": "Threaded Brass Contact Sleeve",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.019,
+			"radiusBottom": 0.019,
+			"height": 0.028,
+			"segments": 14,
+			"pos": [0, 0, 0.088],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished"
+		},
+		{
+			"id": "terminal_l",
+			"label": "L Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [-0.018, -0.014, 0.056],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_n",
+			"label": "N Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [0.018, -0.014, 0.056],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_pe",
+			"label": "PE Ground Lug",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [0, 0.02, 0.056],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed"
+		},
+		{
+			"id": "cover_ring",
+			"label": "Gilt Retention Ring",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "torus",
 			"radius": 0.165,
 			"tube": 0.018,
 			"radialSegments": 12,
 			"tubularSegments": 32,
-			"pos": [
-				0,
-				0,
-				0.065
-			],
+			"pos": [0, 0, 0.065],
 			"material": "goldExquisite"
 		},
 		{
+			"id": "frosted_diffuser",
+			"label": "Frosted Glass Dome",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "dome",
 			"radius": 0.165,
 			"widthSegments": 22,
 			"heightSegments": 14,
 			"thetaLength": 1.728,
-			"pos": [
-				0,
-				0,
-				0.065
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.065],
+			"rotDeg": [90, 0, 0],
 			"material": "frostedDome",
 			"renderOrder": 2
+		},
+		{
+			"id": "dome_thumb_l",
+			"label": "Left Gilt Thumb Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [-0.168, 0, 0.065],
+			"rotDeg": [0, 0, 90],
+			"material": "goldExquisite",
+			"headType": "slotted",
+			"turnsRequired": 2
+		},
+		{
+			"id": "dome_thumb_r",
+			"label": "Right Gilt Thumb Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.168, 0, 0.065],
+			"rotDeg": [0, 0, 90],
+			"material": "goldExquisite",
+			"headType": "slotted",
+			"turnsRequired": 2
 		}
 	],
 	"subparts": [
 		{
 			"id": "main_emitter",
+			"label": "Socket Light Emitter",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "light_source",
-			"pos": [
-				0,
-				0,
-				0.255
-			],
+			"pos": [0, 0, 0.255],
 			"signalBindingIn": "voltage",
 			"templateArgs": {
 				"lightType": "point",

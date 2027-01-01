@@ -75,7 +75,10 @@ export namespace UiDefinitionTypes {
 		wrap?: boolean;
 		windowTitle?: string;
 		windowTitleSignal?: string;
+		icon?: string;
 		showTrafficLights?: boolean;
+		draggable?: boolean;
+		maximizable?: boolean;
 		closeSubroutine?: string;
 		children?: UiElement[];
 	}
@@ -208,7 +211,10 @@ export namespace UiDefinitionTypes {
 		chrome?: UiChromeStyle;
 		windowTitle?: string;
 		windowTitleSignal?: string;
+		icon?: string;
 		showTrafficLights?: boolean;
+		draggable?: boolean;
+		maximizable?: boolean;
 		closeSubroutine?: string;
 		visibleSignal?: string;
 		layerOrder?: number;

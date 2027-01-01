@@ -1,26 +1,27 @@
 import { DialogViewspaceStore } from "../DialogViewspaceStore";
 import { DialogViewspaceStoreTypes } from "../DialogViewspaceStoreTypes";
-import { AquaIcons } from "../core/AquaIcons";
-import { DomBuilder } from "../core/DomBuilder";
+import { AquaDialog } from "../core/AquaDialog";
+import { DomBuilder, DomChild } from "../core/DomBuilder";
 
-interface DragState {
-	id: string;
-	startMouseX: number;
-	startMouseY: number;
-	startDlgX: number;
-	startDlgY: number;
+interface ViewspaceCardRecord {
+	dialog: AquaDialog;
+	msgEl: HTMLParagraphElement;
+	detailsToggleBtn: HTMLButtonElement | null;
+	detailsPreEl: HTMLPreElement | null;
+	lastPosX: number;
+	lastPosY: number;
+	isSyncingMove: boolean;
+	isSyncingFocus: boolean;
 }
 
 export class DialogViewspacePanel {
 	public readonly root: HTMLElement;
-	private dismissBar: HTMLElement;
-	private countLabel: HTMLElement;
-	private listContainer: HTMLElement;
-	private expandedIds = new Set<string>();
-	private drag: DragState | null = null;
-	private unsub: () => void;
-	private readonly onPointerMove: (e: PointerEvent) => void;
-	private readonly onPointerUp: () => void;
+	private readonly dismissBar: HTMLElement;
+	private readonly countLabel: HTMLElement;
+	private readonly listContainer: HTMLElement;
+	private readonly expandedIds = new Set<string>();
+	private readonly cards = new Map<string, ViewspaceCardRecord>();
+	private readonly unsub: () => void;
 
 	constructor() {
 		DialogViewspaceStore.installGlobalHooks();
@@ -59,24 +60,20 @@ export class DialogViewspacePanel {
 			this.listContainer,
 		);
 
-		this.onPointerMove = (e: PointerEvent) => {
-			if (!this.drag) return;
-			const dx = e.clientX - this.drag.startMouseX;
-			const dy = e.clientY - this.drag.startMouseY;
-			DialogViewspaceStore.moveDialog(this.drag.id, this.drag.startDlgX + dx, this.drag.startDlgY + dy);
-		};
-		this.onPointerUp = () => {
-			this.drag = null;
-		};
-		window.addEventListener("pointermove", this.onPointerMove);
-		window.addEventListener("pointerup", this.onPointerUp);
-
 		this.unsub = DialogViewspaceStore.subscribe((dialogs) => this.render(dialogs));
+	}
+
+	private formatTitle(dlg: DialogViewspaceStoreTypes.ViewspaceDialogEntry): string {
+		return `${dlg.title} [${dlg.source}]${dlg.repeatCount > 1 ? ` ×${dlg.repeatCount}` : ""}`;
 	}
 
 	private render(dialogs: DialogViewspaceStoreTypes.ViewspaceDialogEntry[]): void {
 		if (dialogs.length === 0) {
 			this.root.hidden = true;
+			for (const entry of this.cards.values()) {
+				entry.dialog.dispose();
+			}
+			this.cards.clear();
 			this.listContainer.replaceChildren();
 			return;
 		}
@@ -84,49 +81,63 @@ export class DialogViewspacePanel {
 		this.dismissBar.hidden = dialogs.length <= 1;
 		DomBuilder.setText(this.countLabel, `${dialogs.length} active notices`);
 
-		const sorted = [...dialogs].sort((a, b) => a.zIndex - b.zIndex);
-		const f = document.createDocumentFragment();
-		for (const dlg of sorted) {
-			f.appendChild(this.buildDialogCard(dlg));
+		const activeIds = new Set(dialogs.map((d) => d.id));
+		for (const [id, entry] of this.cards) {
+			if (!activeIds.has(id)) {
+				entry.dialog.dispose();
+				this.cards.delete(id);
+			}
 		}
-		this.listContainer.replaceChildren(f);
+
+		const sorted = [...dialogs].sort((a, b) => a.zIndex - b.zIndex);
+		let needsAppend = false;
+		for (const dlg of sorted) {
+			const existing = this.cards.get(dlg.id);
+			if (existing) {
+				existing.dialog.setTitle(this.formatTitle(dlg));
+				DomBuilder.setText(existing.msgEl, dlg.message);
+				if (existing.detailsPreEl && dlg.details !== undefined) {
+					DomBuilder.setText(existing.detailsPreEl, dlg.details);
+				}
+				const targetX = Math.round(dlg.x);
+				const targetY = Math.round(dlg.y);
+				if (targetX !== existing.lastPosX || targetY !== existing.lastPosY) {
+					existing.isSyncingMove = true;
+					existing.dialog.setPosition(targetX, targetY);
+					existing.lastPosX = targetX;
+					existing.lastPosY = targetY;
+					existing.isSyncingMove = false;
+				}
+			} else {
+				needsAppend = true;
+			}
+		}
+
+		if (needsAppend) {
+			const frag = document.createDocumentFragment();
+			for (const dlg of sorted) {
+				if (!this.cards.has(dlg.id)) {
+					const created = this.createCardEntry(dlg);
+					this.cards.set(dlg.id, created);
+					frag.appendChild(created.dialog.root);
+				}
+			}
+			if (frag.childNodes.length > 0) {
+				this.listContainer.appendChild(frag);
+			}
+		}
 	}
 
-	private buildDialogCard(dlg: DialogViewspaceStoreTypes.ViewspaceDialogEntry): HTMLElement {
+	private createCardEntry(dlg: DialogViewspaceStoreTypes.ViewspaceDialogEntry): ViewspaceCardRecord {
 		const isExpanded = this.expandedIds.has(dlg.id);
-		const titleEl = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-titlebar cursor-move",
-				testId: "dialog-viewspace-drag-handle",
-			},
-			DomBuilder.createTrafficLights(() => DialogViewspaceStore.dismiss(dlg.id), `Close ${dlg.title}`),
-			DomBuilder.el(
-				"div",
-				{ className: "aqua-titlebar-title" },
-				AquaIcons.create(dlg.severity === "info" ? "settings" : "alert", "aqua-title-icon"),
-				DomBuilder.el("span", {
-					className: "aqua-titlebar-text",
-					text: `${dlg.title} [${dlg.source}]${dlg.repeatCount > 1 ? ` ×${dlg.repeatCount}` : ""}`,
-				}),
-			),
-			DomBuilder.el("span", { className: "w-6" }),
-		);
-
-		titleEl.addEventListener("pointerdown", (e) => {
-			if ((e.target as HTMLElement).closest("button")) return;
-			DialogViewspaceStore.bringToFront(dlg.id);
-			this.drag = {
-				id: dlg.id,
-				startMouseX: e.clientX,
-				startMouseY: e.clientY,
-				startDlgX: dlg.x,
-				startDlgY: dlg.y,
-			};
+		const msgEl = DomBuilder.el("p", {
+			className: "break-words leading-snug text-[#1c2026]",
+			text: dlg.message,
 		});
 
-		const body = DomBuilder.el("div", { className: "aqua-panel p-2.5 space-y-1.5 text-[11.5px]" });
-		body.appendChild(DomBuilder.el("p", { className: "break-words leading-snug text-[#1c2026]", text: dlg.message }));
+		let detailsToggleBtn: HTMLButtonElement | null = null;
+		let detailsPreEl: HTMLPreElement | null = null;
+		const bodyChildren: DomChild[] = [msgEl];
 
 		if (dlg.details) {
 			const preEl = DomBuilder.el("pre", {
@@ -150,8 +161,9 @@ export class DialogViewspacePanel {
 					if (lbl) DomBuilder.setText(lbl, nextExp ? "Hide Technical Details" : "Show Technical Details");
 				},
 			});
-			body.appendChild(toggleBtn);
-			body.appendChild(preEl);
+			detailsToggleBtn = toggleBtn;
+			detailsPreEl = preEl;
+			bodyChildren.push(toggleBtn, preEl);
 		}
 
 		const copyBtn = DomBuilder.createAquaButton({
@@ -159,7 +171,8 @@ export class DialogViewspacePanel {
 			variant: "silver",
 			size: "xs",
 			onClick: () => {
-				const text = `${dlg.title} [${dlg.source}]\n${dlg.message}${dlg.details ? `\n\n${dlg.details}` : ""}`;
+				const latest = DialogViewspaceStore.getDialogs().find((d) => d.id === dlg.id) ?? dlg;
+				const text = `${latest.title} [${latest.source}]\n${latest.message}${latest.details ? `\n\n${latest.details}` : ""}`;
 				void navigator.clipboard?.writeText(text);
 				const lbl = copyBtn.querySelector("span");
 				if (lbl) {
@@ -168,6 +181,7 @@ export class DialogViewspacePanel {
 				}
 			},
 		});
+
 		const okBtn = DomBuilder.createAquaButton({
 			label: "OK",
 			variant: "primary",
@@ -176,31 +190,53 @@ export class DialogViewspacePanel {
 			onClick: () => DialogViewspaceStore.dismiss(dlg.id),
 		});
 
-		const footer = DomBuilder.el("div", { className: "aqua-statusbar" }, copyBtn, okBtn);
+		const record: ViewspaceCardRecord = {
+			dialog: null as unknown as AquaDialog,
+			msgEl,
+			detailsToggleBtn,
+			detailsPreEl,
+			lastPosX: Math.round(dlg.x),
+			lastPosY: Math.round(dlg.y),
+			isSyncingMove: false,
+			isSyncingFocus: false,
+		};
 
-		const card = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-window pointer-events-auto fixed w-[440px] max-w-[calc(100vw-24px)]",
-				testId: "dialog-viewspace-item",
-				style: {
-					left: `${dlg.x}px`,
-					top: `${dlg.y}px`,
-					zIndex: String(125 + dlg.zIndex),
-				},
+		const dialog = new AquaDialog({
+			title: this.formatTitle(dlg),
+			icon: dlg.severity === "info" ? "settings" : "alert",
+			testId: "dialog-viewspace-item",
+			layer: "notice",
+			width: "min(440px, calc(100vw - 24px))",
+			initialPosition: { x: dlg.x, y: dlg.y },
+			showHeaderCloseTextButton: false,
+			bodyClassName: "aqua-panel p-2.5 space-y-1.5 text-[11.5px]",
+			bodyChildren,
+			statusChildren: [copyBtn, okBtn],
+			onClose: () => DialogViewspaceStore.dismiss(dlg.id),
+			onMove: (pos) => {
+				if (record.isSyncingMove) return;
+				record.lastPosX = Math.round(pos.x);
+				record.lastPosY = Math.round(pos.y);
+				DialogViewspaceStore.moveDialog(dlg.id, pos.x, pos.y);
 			},
-			titleEl,
-			body,
-			footer,
-		);
-		card.addEventListener("pointerdown", () => DialogViewspaceStore.bringToFront(dlg.id));
-		return card;
+			onFocus: () => {
+				if (record.isSyncingFocus) return;
+				record.isSyncingFocus = true;
+				DialogViewspaceStore.bringToFront(dlg.id);
+				record.isSyncingFocus = false;
+			},
+		});
+		dialog.titleBarEl.dataset.testid = "dialog-viewspace-drag-handle";
+		record.dialog = dialog;
+		return record;
 	}
 
 	public dispose(): void {
 		this.unsub();
-		window.removeEventListener("pointermove", this.onPointerMove);
-		window.removeEventListener("pointerup", this.onPointerUp);
+		for (const entry of this.cards.values()) {
+			entry.dialog.dispose();
+		}
+		this.cards.clear();
 		this.root.remove();
 	}
 }

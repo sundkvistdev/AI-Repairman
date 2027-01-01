@@ -1,107 +1,212 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.42,
-		0.32,
-		0.18
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "none",
+	"hitboxSize": [0.42, 0.32, 0.18],
 	"colliders": [
 		{
 			"id": "bank_col",
 			"label": "Rocker Bank Collider",
 			"enabled": true,
-			"pos": [
-				0,
-				0.15,
-				0
-			],
-			"size": [
-				0.38,
-				0.28,
-				0.14
-			]
+			"pos": [0, 0.15, 0],
+			"size": [0.38, 0.28, 0.14]
 		}
+	],
+	"screws": [
+		{ "id": "bank_bolt_tl", "label": "Top Left Hex Bolt", "pos": [-0.15, 0.25, 0.025], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "bank_bolt_tr", "label": "Top Right Hex Bolt", "pos": [0.15, 0.25, 0.025], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "bank_bolt_bl", "label": "Bottom Left Hex Bolt", "pos": [-0.15, 0.05, 0.025], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "bank_bolt_br", "label": "Bottom Right Hex Bolt", "pos": [0.15, 0.05, 0.025], "headType": "hex", "turnsRequired": 3 }
 	],
 	"elements": [
 		{
 			"id": "bank_housing",
 			"label": "Anodized Bank Chassis",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
 			"material": "ironRustic",
-			"pos": [
-				0,
-				0.15,
-				-0.02
-			],
-			"size": [
-				0.36,
-				0.26,
-				0.075
-			],
+			"pos": [0, 0.15, -0.028],
+			"size": [0.36, 0.26, 0.06],
 			"castShadow": true
+		},
+		{
+			"id": "internal_din_carrier",
+			"label": "Internal Ceramic Terminal Carrier",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"material": "#d8d3c8",
+			"pos": [0, 0.13, 0.005],
+			"size": [0.28, 0.12, 0.012]
+		},
+		{
+			"id": "terminal_com",
+			"label": "COM Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0, 0.16, 0.012],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_ch_a",
+			"label": "Channel A Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [-0.085, 0.1, 0.012],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_ch_b",
+			"label": "Channel B Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.085, 0.1, 0.012],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "bank_front_cover",
+			"label": "Brushed Front Control Plate",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"material": "steelBrushed",
+			"pos": [0, 0.15, 0.015],
+			"size": [0.355, 0.255, 0.016],
+			"castShadow": true
+		},
+		{
+			"id": "bank_bolt_tl",
+			"label": "Top Left Hex Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.008,
+			"segments": 6,
+			"pos": [-0.15, 0.25, 0.025],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "bank_bolt_tr",
+			"label": "Top Right Hex Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.008,
+			"segments": 6,
+			"pos": [0.15, 0.25, 0.025],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "bank_bolt_bl",
+			"label": "Bottom Left Hex Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.008,
+			"segments": 6,
+			"pos": [-0.15, 0.05, 0.025],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "bank_bolt_br",
+			"label": "Bottom Right Hex Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.008,
+			"segments": 6,
+			"pos": [0.15, 0.05, 0.025],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "rocker_a",
 			"label": "Channel A Rocker",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				-0.085,
-				0.12,
-				0.028
-			],
+			"pos": [-0.085, 0.12, 0.032],
 			"signalBindingOut": "leftRocker",
 			"templateArgs": {
 				"paddleColor": "#ef4444",
 				"paddleMaterial": "plasticCheap",
 				"bezelColor": "#3b4252",
 				"bezelMaterial": "steelBrushed",
-				"size": [
-					0.064,
-					0.086,
-					0.024
-				],
+				"size": [0.064, 0.086, 0.024],
 				"rockerIndex": 0
 			}
 		},
 		{
 			"id": "rocker_b",
 			"label": "Channel B Rocker",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				0.085,
-				0.12,
-				0.028
-			],
+			"pos": [0.085, 0.12, 0.032],
 			"signalBindingOut": "rightRocker",
 			"templateArgs": {
 				"paddleColor": "#10b981",
 				"paddleMaterial": "plasticCheap",
 				"bezelColor": "#3b4252",
 				"bezelMaterial": "steelBrushed",
-				"size": [
-					0.064,
-					0.086,
-					0.024
-				],
+				"size": [0.064, 0.086, 0.024],
 				"rockerIndex": 1
 			}
 		},
 		{
 			"id": "ind_a",
 			"label": "Channel A Pilot Dome",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				-0.085,
-				0.215,
-				0.026
-			],
+			"pos": [-0.085, 0.215, 0.028],
 			"signalBindingIn": "leftRocker",
 			"templateArgs": {
 				"radius": 0.02,
@@ -117,13 +222,11 @@
 		{
 			"id": "ind_b",
 			"label": "Channel B Pilot Dome",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				0.085,
-				0.215,
-				0.026
-			],
+			"pos": [0.085, 0.215, 0.028],
 			"signalBindingIn": "rightRocker",
 			"templateArgs": {
 				"radius": 0.02,

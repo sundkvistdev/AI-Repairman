@@ -1,0 +1,13 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "ratchet_tighten_final",
+	"name": "Ratchet Tighten (Final)",
+	"source": "builtin",
+	"category": "Tools",
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/ratchet_tighten_final1.mp3",
+	"variationFilePaths": [
+		"mp3/ratchet_tighten_final1.mp3",
+		"mp3/ratchet_tighten_final2.mp3"
+	]
+}

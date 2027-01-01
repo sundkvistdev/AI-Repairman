@@ -3,7 +3,24 @@ import { EditorCoreTypes } from "../editor/EditorCoreTypes";
 import { MeshModelerTypes } from "../modeling/MeshModelerTypes";
 
 export namespace PartCatalogLoaderTypes {
-	export type GeometryElementRole = "base" | "cover" | "leftRocker" | "rightRocker" | "heatIndicator";
+	export type GeometryElementRole =
+		| "base"
+		| "cover"
+		| "internal"
+		| "screw"
+		| "leftRocker"
+		| "rightRocker"
+		| "heatIndicator";
+
+	export type ScrewHeadType = "phillips" | "slotted" | "hex";
+
+	export interface PartScrewDef {
+		id: string;
+		label?: string;
+		pos: [number, number, number];
+		headType?: ScrewHeadType;
+		turnsRequired?: number;
+	}
 
 	export type GeometryShapeKind =
 		| "box"
@@ -164,6 +181,12 @@ export namespace PartCatalogLoaderTypes {
 		renderOrder?: number;
 		castShadow?: boolean;
 		receiveShadow?: boolean;
+		headType?: ScrewHeadType;
+		turnsRequired?: number;
+		onPosOffset?: [number, number, number];
+		offPosOffset?: [number, number, number];
+		onRotDegOffset?: [number, number, number];
+		offRotDegOffset?: [number, number, number];
 		/** Optional Wavefront OBJ text baked from mesh modeler / CSG */
 		objData?: string;
 		/** Optional procedural CSG boolean steps baked at startup */
@@ -173,11 +196,13 @@ export namespace PartCatalogLoaderTypes {
 	export interface FixtureGeometryDefinition {
 		layers?: EditorCoreTypes.EditorLayerDef[];
 		hitboxSize: [number, number, number];
-		terminalPostMode: "busbar" | "ring" | "linear" | "none";
+		/** @deprecated Legacy field; internal terminals must be authored on the internal layer */
+		terminalPostMode?: "busbar" | "ring" | "linear" | "none";
 		socketZ?: number;
 		bulbOffsetZ?: number;
 		lightOffsetZ?: number;
 		mount?: boolean;
+		screws?: PartScrewDef[];
 		colliders?: PartColliderComponentDef[];
 		elements: PartGeometryElement[];
 		subparts?: PartSubpartNode[];

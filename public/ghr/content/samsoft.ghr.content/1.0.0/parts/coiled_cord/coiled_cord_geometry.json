@@ -1,54 +1,36 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.24,
-		0.24,
-		0.56
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "linear",
+	"hitboxSize": [0.24, 0.24, 0.56],
 	"socketZ": 0.42,
 	"bulbOffsetZ": 0.455,
 	"lightOffsetZ": 0.6,
+	"screws": [
+		{ "id": "collar_screw_l", "label": "Left Collar Set Screw", "pos": [-0.048, 0, 0.395], "headType": "slotted", "turnsRequired": 2 },
+		{ "id": "collar_screw_r", "label": "Right Collar Set Screw", "pos": [0.048, 0, 0.395], "headType": "slotted", "turnsRequired": 2 }
+	],
 	"elements": [
 		{
+			"id": "ceiling_rose",
+			"label": "Plastic Ceiling Rose",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "lathe",
-			"points": [
-				[
-					0,
-					0
-				],
-				[
-					0.125,
-					0
-				],
-				[
-					0.115,
-					0.03
-				],
-				[
-					0.06,
-					0.045
-				],
-				[
-					0.036,
-					0.058
-				]
-			],
+			"points": [[0, 0], [0.125, 0], [0.115, 0.03], [0.06, 0.045], [0.036, 0.058]],
 			"segments": 24,
-			"pos": [
-				0,
-				0,
-				0.002
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.002],
+			"rotDeg": [90, 0, 0],
 			"material": "plasticCheap"
 		},
 		{
+			"id": "coiled_cord",
+			"label": "Helical Drop Cord",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "helix",
 			"radius": 0.024,
@@ -59,54 +41,131 @@
 			"material": "ironRustic"
 		},
 		{
+			"id": "socket_shell",
+			"label": "Socket Body Housing",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.036,
 			"radiusBottom": 0.042,
 			"height": 0.065,
 			"segments": 18,
-			"pos": [
-				0,
-				0,
-				0.42
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.42],
+			"rotDeg": [90, 0, 0],
 			"material": "plasticCheap"
 		},
 		{
+			"id": "e27_ceramic_core",
+			"label": "Porcelain E27 Socket Core",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.028,
+			"radiusBottom": 0.032,
+			"height": 0.042,
+			"segments": 16,
+			"pos": [0, 0, 0.406],
+			"rotDeg": [90, 0, 0],
+			"material": "#e5e0d5",
+			"roughness": 0.7
+		},
+		{
+			"id": "e27_brass_thread",
+			"label": "Threaded Brass Contact Sleeve",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.019,
+			"radiusBottom": 0.019,
+			"height": 0.028,
+			"segments": 14,
+			"pos": [0, 0, 0.432],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished"
+		},
+		{
+			"id": "terminal_l",
+			"label": "L Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [-0.018, -0.014, 0.4],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_n",
+			"label": "N Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [0.018, -0.014, 0.4],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "cover_collar",
+			"label": "Removable Socket Skirt",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "cylinder",
 			"radiusTop": 0.056,
 			"radiusBottom": 0.046,
 			"height": 0.025,
 			"segments": 18,
-			"pos": [
-				0,
-				0,
-				0.395
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
+			"pos": [0, 0, 0.395],
+			"rotDeg": [90, 0, 0],
 			"material": "plasticCheap"
+		},
+		{
+			"id": "collar_screw_l",
+			"label": "Left Collar Set Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.0045,
+			"radiusBottom": 0.0045,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [-0.052, 0, 0.395],
+			"rotDeg": [0, 0, 90],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 2
+		},
+		{
+			"id": "collar_screw_r",
+			"label": "Right Collar Set Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.0045,
+			"radiusBottom": 0.0045,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0.052, 0, 0.395],
+			"rotDeg": [0, 0, 90],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 2
 		}
 	],
 	"subparts": [
 		{
 			"id": "main_emitter",
+			"label": "Socket Light Emitter",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "light_source",
-			"pos": [
-				0,
-				0,
-				0.6
-			],
+			"pos": [0, 0, 0.6],
 			"signalBindingIn": "voltage",
 			"templateArgs": {
 				"lightType": "point",

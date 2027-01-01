@@ -19,13 +19,17 @@ import { RoutineSystem } from "./simulation/RoutineSystem";
 import { RoutineSystemTypes } from "./simulation/RoutineSystemTypes";
 import { SaveGameManager } from "./simulation/SaveGameManager";
 import { SaveGameManagerTypes } from "./simulation/SaveGameManagerTypes";
+import { ScrewMinigameEngine } from "./simulation/ScrewMinigameEngine";
+import { ScrewMinigameEngineTypes } from "./simulation/ScrewMinigameEngineTypes";
 import { WireColorConventions } from "./simulation/WireColorConventions";
+import { AquaDialog } from "./ui/core/AquaDialog";
 import { DomBuilder } from "./ui/core/DomBuilder";
 import { JsonUiManager } from "./ui/core/JsonUiManager";
 import { CableTaggerPanel } from "./ui/panels/CableTaggerPanel";
 import { CheatConsolePanel, CheatHistoryEntry } from "./ui/panels/CheatConsolePanel";
 import { DialogViewspacePanel } from "./ui/panels/DialogViewspacePanel";
 import { SaveLoadPanel } from "./ui/panels/SaveLoadPanel";
+import { ScrewMinigamePanel } from "./ui/panels/ScrewMinigamePanel";
 import { SettingsPanel } from "./ui/panels/SettingsPanel";
 import { SupplyShopPanel } from "./ui/panels/SupplyShopPanel";
 import { WiringCadPanel } from "./ui/panels/WiringCadPanel";
@@ -131,6 +135,10 @@ export class GameApplication {
 
 	private wiringFixtureId: string | null = null;
 	private taggerTarget: { cableId: string | null; fixtureId: string | null } | null = null;
+	private screwMinigameTarget: {
+		fixtureId: string;
+		mode: ScrewMinigameEngineTypes.ScrewOperationMode;
+	} | null = null;
 	private shopOpen = false;
 	private settingsOpen = false;
 	private saveLoadOpen = false;
@@ -193,6 +201,7 @@ export class GameApplication {
 	private shopPanel: SupplyShopPanel | null = null;
 	private wiringPanel: WiringCadPanel | null = null;
 	private taggerPanel: CableTaggerPanel | null = null;
+	private screwMinigamePanel: ScrewMinigamePanel | null = null;
 	private saveLoadPanel: SaveLoadPanel | null = null;
 	private cheatPanel: CheatConsolePanel | null = null;
 	private settingsPanel: SettingsPanel | null = null;
@@ -348,6 +357,7 @@ export class GameApplication {
 			this.shopOpen ||
 			this.wiringFixtureId !== null ||
 			this.taggerTarget !== null ||
+			this.screwMinigameTarget !== null ||
 			this.settingsOpen ||
 			this.saveLoadOpen ||
 			this.cheatConsoleOpen ||
@@ -454,7 +464,7 @@ export class GameApplication {
 				this.fixtures = this.fixtures.map((f) =>
 					f.kind === "breaker" ? { ...f, leftRockerOn: on } : f,
 				);
-				this.sound.playSwitchClick(on);
+				this.sound.playBreakerPop();
 				this.onWorldMutated();
 			},
 			setSubpartSignal: (targetId, signal, value, context) => {
@@ -539,7 +549,7 @@ export class GameApplication {
 					this.setTool(mapUiToolEventToViewportTool(payload));
 				} else if (eventName === "ui_toggle_headlamp") {
 					this.headlampOn = !this.headlampOn;
-					this.sound.playSwitchClick(true);
+					this.sound.playSwitchClick(this.headlampOn);
 					this.syncAllState();
 				} else if (eventName === "ui_toggle_mute") {
 					this.toggleMute();
@@ -638,12 +648,12 @@ export class GameApplication {
 				},
 				onToggleHeadlamp: () => {
 					this.headlampOn = !this.headlampOn;
-					this.sound.playSwitchClick(true);
+					this.sound.playSwitchClick(this.headlampOn);
 					this.syncAllState();
 				},
 				onToggleTimeOfDay: () => {
 					this.timeOfDay = this.timeOfDay === "night" ? "day" : "night";
-					this.sound.playSwitchClick(true);
+					this.sound.playSwitchClick(this.timeOfDay === "day");
 					this.syncAllState();
 				},
 				onCycleTool: (delta) => {
@@ -687,7 +697,11 @@ export class GameApplication {
 	}
 
 	private setTool(next: ElectricalCatalogTypes.ToolMode): void {
+		const changed = this.tool !== next;
 		this.tool = next;
+		if (changed && this.gameState === "playing") {
+			this.sound.playRatchetAdjustMode();
+		}
 		this.syncAllState();
 	}
 
@@ -1048,6 +1062,7 @@ export class GameApplication {
 		if (this.simResult.shortCircuitDetected) {
 			const breaker = this.fixtures.find((f) => f.kind === "breaker");
 			if (breaker && breaker.leftRockerOn) {
+				this.sound.playBreakerPop();
 				this.sound.playExplosion();
 				this.viewport?.triggerExplosionFx(breaker.position);
 				this.showWarningToast("SHORT CIRCUIT! Main Breaker Tripped!");
@@ -1117,7 +1132,7 @@ export class GameApplication {
 		} else if ((this.tool === "tagger" || this.tool === "wire") && button === "right") {
 			this.cables = this.cables.filter((c) => c.id !== cableId);
 			this.showWarningToast("Removed cable run.");
-			this.sound.playWireSnap();
+			this.sound.playPliersCut();
 			this.onWorldMutated();
 		} else if (this.tool === "multimeter") {
 			this.sound.playMultimeterBeep();
@@ -1207,37 +1222,17 @@ export class GameApplication {
 		if (!fx) return;
 
 		if (this.tool === "screwdriver") {
+			const geoDef = ElectricalCatalog.getGeometryForFixture(fx);
+			if (!ScrewMinigameEngine.hasRemovableCover(geoDef)) {
+				this.showWarningToast("This part has no removable screw cover.");
+				return;
+			}
 			if (button === "right") {
 				if (fx.coverRemoved) {
 					this.showWarningToast("Cover is already removed.");
 					return;
 				}
-				const lidLabel =
-					fx.kind === "breaker"
-						? "Breaker Door"
-						: fx.kind === "switch"
-							? ElectricalCatalog.SWITCHES[fx.subType as ElectricalCatalogTypes.SwitchTypeId]?.lidName ?? "Switch Lid"
-							: fx.kind === "outlet"
-								? ElectricalCatalog.OUTLETS[fx.subType as ElectricalCatalogTypes.OutletTypeId]?.lidName ?? "Outlet Faceplate"
-								: fx.kind === "appliance"
-									? ElectricalCatalog.APPLIANCES[fx.subType as ElectricalCatalogTypes.ApplianceTypeId]?.lidName ?? "Appliance Cover"
-									: ElectricalCatalog.LAMP_BASES[fx.subType as ElectricalCatalogTypes.LampBaseTypeId]?.lidName ?? "Lamp Cover";
-
-				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, coverRemoved: true } : f));
-				this.inventory = InventoryManager.addItem(
-					this.inventory,
-					{
-						kind: "lid",
-						itemId: fx.subType,
-						label: lidLabel,
-						quantity: 1,
-						wear: 0,
-						lidFixtureId: fx.id,
-					},
-					() => this.nextUid("lid"),
-				);
-				this.sound.playScrewTurn();
-				this.onWorldMutated();
+				this.openScrewMinigame(fx, "loosen");
 			} else {
 				if (!fx.coverRemoved) {
 					this.showWarningToast("Use RMB to unscrew the lid.");
@@ -1250,11 +1245,7 @@ export class GameApplication {
 					this.showWarningToast("No matching lid in inventory!");
 					return;
 				}
-				const { items: nextInv } = InventoryManager.consumeOne(this.inventory, lidItem.uid);
-				this.inventory = nextInv;
-				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, coverRemoved: false } : f));
-				this.sound.playScrewTurn();
-				this.onWorldMutated();
+				this.openScrewMinigame(fx, "tighten");
 			}
 			return;
 		}
@@ -1322,7 +1313,7 @@ export class GameApplication {
 					if (attached) {
 						this.cables = this.cables.filter((c) => c.id !== attached.id);
 						this.showWarningToast("Removed attached cable.");
-						this.sound.playWireSnap();
+						this.sound.playPliersCut();
 						this.onWorldMutated();
 					}
 				}
@@ -1435,7 +1426,7 @@ export class GameApplication {
 			if (fx.kind === "breaker") {
 				const nextOn = !fx.leftRockerOn;
 				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, leftRockerOn: nextOn } : f));
-				this.sound.playSwitchClick(nextOn);
+				this.sound.playBreakerPop();
 				this.routineSystem.setSignal("mainsOn", nextOn);
 				this.routineSystem.executeRoutine("on_breaker_toggle");
 				this.onWorldMutated();
@@ -1465,7 +1456,7 @@ export class GameApplication {
 				return;
 			}
 			if (fx.kind === "outlet") {
-				this.showWarningToast("Use Screwdriver [2] RMB to remove faceplate & wire L/N/PE.");
+				this.showWarningToast("Use Screwdriver (RMB) to remove faceplate & wire L/N/PE.");
 				return;
 			}
 			if (fx.kind === "lamp") {
@@ -1484,7 +1475,7 @@ export class GameApplication {
 						},
 						() => this.nextUid("bulb"),
 					);
-					this.sound.playScrewTurn();
+					this.sound.playRatchetLoosen(false);
 					this.onWorldMutated();
 				} else {
 					const selBulb =
@@ -1510,7 +1501,7 @@ export class GameApplication {
 								}
 							: f,
 					);
-					this.sound.playScrewTurn();
+					this.sound.playRatchetTighten(false);
 					this.onWorldMutated();
 				}
 			}
@@ -1636,7 +1627,7 @@ export class GameApplication {
 				),
 			};
 		});
-		this.sound.playWireSnap();
+		this.sound.playPliersCut();
 		this.onWorldMutated();
 	};
 
@@ -1754,12 +1745,13 @@ export class GameApplication {
 		}
 
 		if (this.gameState === "title") {
-			if (this.saveLoadOpen || this.settingsOpen) {
-				if (act === "modal_close" || e.code === "Escape") {
+			if (act === "modal_close" || e.code === "Escape") {
+				if (AquaDialog.closeTopmostOnEscape(["notice", "overlay"])) {
 					e.preventDefault();
-					this.closeSaveLoad();
-					this.closeSettings();
+					return;
 				}
+			}
+			if (this.saveLoadOpen || this.settingsOpen) {
 				return;
 			}
 			if (e.code === "Enter" || e.code === "Space") {
@@ -1782,24 +1774,10 @@ export class GameApplication {
 				if (this.gameState === "playing") {
 					window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
 				}
-			} else if (this.cheatConsoleOpen) {
-				this.closeCheats();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
-			} else if (this.saveLoadOpen) {
-				this.closeSaveLoad();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
-			} else if (this.settingsOpen) {
-				this.closeSettings();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
-			} else if (this.taggerTarget) {
-				this.closeTagger();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
-			} else if (this.wiringFixtureId) {
-				this.closeWiringCad();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
-			} else if (this.shopOpen) {
-				this.closeShop();
-				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
+			} else if (AquaDialog.closeTopmostOnEscape(["notice", "overlay"])) {
+				if (!this.hasAnyModalOpen() && this.gameState === "playing") {
+					window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
+				}
 			} else {
 				this.togglePause();
 			}
@@ -1813,7 +1791,7 @@ export class GameApplication {
 			return;
 		}
 
-		if (this.taggerTarget || this.cheatConsoleOpen || this.saveLoadOpen) return;
+		if (this.taggerTarget || this.screwMinigameTarget || this.cheatConsoleOpen || this.saveLoadOpen) return;
 
 		if (act === "toggle_settings" && !this.wiringFixtureId) {
 			e.preventDefault();
@@ -1876,6 +1854,7 @@ export class GameApplication {
 		this.closeShop();
 		this.closeWiringCad();
 		this.closeTagger();
+		this.closeScrewMinigame();
 		this.closeSaveLoad();
 		this.closeCheats();
 		this.closeSettings();
@@ -1884,11 +1863,6 @@ export class GameApplication {
 
 	private openShop(): void {
 		if (this.gameState !== "playing") return;
-		this.closeWiringCad();
-		this.closeTagger();
-		this.closeSettings();
-		this.closeSaveLoad();
-		this.closeCheats();
 		this.shopOpen = true;
 		if (!this.shopPanel) {
 			this.shopPanel = new SupplyShopPanel({
@@ -1992,6 +1966,7 @@ export class GameApplication {
 			this.modalLayer.appendChild(this.shopPanel.root);
 		} else {
 			this.shopPanel.setCash(this.cash);
+			this.shopPanel.bringToFront();
 		}
 		this.syncAllState();
 	}
@@ -2035,6 +2010,7 @@ export class GameApplication {
 				simResult: this.simResult,
 				wireColorConvention: this.wireColorConvention,
 			});
+			this.wiringPanel.bringToFront();
 		}
 		this.syncAllState();
 	}
@@ -2075,10 +2051,128 @@ export class GameApplication {
 		this.syncAllState();
 	}
 
+	private resolveFixtureLabels(fx: ElectricalCatalogTypes.PlacedFixture): {
+		fixtureLabel: string;
+		lidLabel: string;
+	} {
+		const meta = ElectricalCatalog.getMetaForFixture(fx);
+		const fixtureLabel =
+			meta?.name ??
+			(fx.kind === "breaker"
+				? "Main Breaker Panel"
+				: fx.kind === "switch"
+					? ElectricalCatalog.SWITCHES[fx.subType as ElectricalCatalogTypes.SwitchTypeId]?.name ?? fx.subType
+					: fx.kind === "outlet"
+						? ElectricalCatalog.OUTLETS[fx.subType as ElectricalCatalogTypes.OutletTypeId]?.name ?? fx.subType
+						: fx.kind === "appliance"
+							? ElectricalCatalog.APPLIANCES[fx.subType as ElectricalCatalogTypes.ApplianceTypeId]?.name ?? fx.subType
+							: ElectricalCatalog.LAMP_BASES[fx.subType as ElectricalCatalogTypes.LampBaseTypeId]?.name ?? fx.subType);
+
+		const lidLabel =
+			meta?.lidName ??
+			(fx.kind === "breaker"
+				? "Breaker Door"
+				: fx.kind === "switch"
+					? ElectricalCatalog.SWITCHES[fx.subType as ElectricalCatalogTypes.SwitchTypeId]?.lidName ?? "Switch Lid"
+					: fx.kind === "outlet"
+						? ElectricalCatalog.OUTLETS[fx.subType as ElectricalCatalogTypes.OutletTypeId]?.lidName ?? "Outlet Faceplate"
+						: fx.kind === "appliance"
+							? ElectricalCatalog.APPLIANCES[fx.subType as ElectricalCatalogTypes.ApplianceTypeId]?.lidName ?? "Appliance Cover"
+							: ElectricalCatalog.LAMP_BASES[fx.subType as ElectricalCatalogTypes.LampBaseTypeId]?.lidName ?? "Lamp Cover");
+
+		return { fixtureLabel, lidLabel };
+	}
+
+	private openScrewMinigame(
+		fx: ElectricalCatalogTypes.PlacedFixture,
+		mode: ScrewMinigameEngineTypes.ScrewOperationMode,
+	): void {
+		const geoDef = ElectricalCatalog.getGeometryForFixture(fx);
+		const { fixtureLabel, lidLabel } = this.resolveFixtureLabels(fx);
+
+		this.screwMinigameTarget = { fixtureId: fx.id, mode };
+		this.screwMinigamePanel?.dispose();
+		this.sound.playRatchetAdjustMode();
+
+		this.screwMinigamePanel = new ScrewMinigamePanel({
+			fixtureId: fx.id,
+			fixtureLabel,
+			lidLabel,
+			mode,
+			geoDef,
+			onRatchetTurn: (opMode, isFinalSound) => {
+				if (opMode === "loosen") {
+					this.sound.playRatchetLoosen(isFinalSound);
+				} else {
+					this.sound.playRatchetTighten(isFinalSound);
+				}
+			},
+			onComplete: (opMode) => {
+				this.completeScrewMinigame(fx.id, opMode, lidLabel);
+				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
+			},
+			onClose: () => {
+				this.closeScrewMinigame();
+				window.setTimeout(() => this.viewport?.requestPointerLockSafe(), 30);
+			},
+		});
+		this.modalLayer.appendChild(this.screwMinigamePanel.root);
+		this.syncAllState();
+	}
+
+	private completeScrewMinigame(
+		fixtureId: string,
+		mode: ScrewMinigameEngineTypes.ScrewOperationMode,
+		lidLabel: string,
+	): void {
+		const fx = this.fixtures.find((f) => f.id === fixtureId);
+		this.closeScrewMinigame();
+		if (!fx) return;
+
+		if (mode === "loosen") {
+			if (!fx.coverRemoved) {
+				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, coverRemoved: true } : f));
+				this.inventory = InventoryManager.addItem(
+					this.inventory,
+					{
+						kind: "lid",
+						itemId: fx.subType,
+						label: lidLabel,
+						quantity: 1,
+						wear: 0,
+						lidFixtureId: fx.id,
+					},
+					() => this.nextUid("lid"),
+				);
+				this.onWorldMutated();
+			}
+		} else {
+			if (fx.coverRemoved) {
+				const lidItem =
+					this.inventory.find((i) => i.kind === "lid" && i.lidFixtureId === fx.id) ??
+					this.inventory.find((i) => i.kind === "lid" && i.itemId === fx.subType);
+				if (!lidItem) {
+					this.showWarningToast("No matching lid in inventory!");
+					return;
+				}
+				const { items: nextInv } = InventoryManager.consumeOne(this.inventory, lidItem.uid);
+				this.inventory = nextInv;
+				this.fixtures = this.fixtures.map((f) => (f.id === fx.id ? { ...f, coverRemoved: false } : f));
+				this.onWorldMutated();
+			}
+		}
+	}
+
+	private closeScrewMinigame(): void {
+		this.screwMinigameTarget = null;
+		if (this.screwMinigamePanel) {
+			this.screwMinigamePanel.dispose();
+			this.screwMinigamePanel = null;
+		}
+		this.syncAllState();
+	}
+
 	private openSaveLoad(): void {
-		this.closeShop();
-		this.closeSettings();
-		this.closeCheats();
 		this.saveNotice = null;
 		this.saveLoadOpen = true;
 		if (!this.saveLoadPanel) {
@@ -2109,6 +2203,7 @@ export class GameApplication {
 				slots: SaveGameManager.listSlots(),
 				statusNotice: this.saveNotice,
 			});
+			this.saveLoadPanel.bringToFront();
 		}
 		this.syncAllState();
 	}
@@ -2124,11 +2219,6 @@ export class GameApplication {
 
 	private openCheats(): void {
 		if (this.gameState === "title" || this.gameState === "gameover") return;
-		this.closeShop();
-		this.closeSettings();
-		this.closeSaveLoad();
-		this.closeWiringCad();
-		this.closeTagger();
 		this.cheatConsoleOpen = true;
 		if (!this.cheatPanel) {
 			this.cheatPanel = new CheatConsolePanel({
@@ -2143,6 +2233,7 @@ export class GameApplication {
 			this.modalLayer.appendChild(this.cheatPanel.root);
 		} else {
 			this.cheatPanel.update(this.godMode, this.cheatHistory);
+			this.cheatPanel.bringToFront();
 		}
 		this.syncAllState();
 	}
@@ -2157,9 +2248,6 @@ export class GameApplication {
 	}
 
 	private openSettings(): void {
-		this.closeShop();
-		this.closeSaveLoad();
-		this.closeCheats();
 		this.settingsOpen = true;
 		if (!this.settingsPanel) {
 			this.settingsPanel = new SettingsPanel({
@@ -2186,6 +2274,7 @@ export class GameApplication {
 				wireColorConvention: this.wireColorConvention,
 				graphicsSettings: this.graphicsSettings,
 			});
+			this.settingsPanel.bringToFront();
 		}
 		this.syncAllState();
 	}

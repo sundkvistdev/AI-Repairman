@@ -18,6 +18,7 @@ import { RuntimeZipPackageTypes } from "../../storage/RuntimeZipPackageTypes";
 import { ZipArchiveCodec } from "../../storage/ZipArchiveCodec";
 import { BitmapPixelFont } from "../BitmapPixelFont";
 import { DialogViewspaceStore } from "../DialogViewspaceStore";
+import { AquaDialog } from "../core/AquaDialog";
 import { AquaIcons } from "../core/AquaIcons";
 import { DomBuilder } from "../core/DomBuilder";
 import { AssetLibraryWorkspace } from "./AssetLibraryWorkspace";
@@ -170,6 +171,7 @@ function resolveExpectedCategory(
 
 export class DeveloperStudioWindow {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 
 	private readonly opts: DeveloperStudioWindowOptions;
 	private readonly historyManager = new EditorHistoryManager(120, 450);
@@ -436,7 +438,7 @@ export class DeveloperStudioWindow {
 			{
 				hidden: true,
 				testId: "dev-history-stack-popover",
-				className: "aqua-window absolute right-0 top-full z-50 mt-0.5 w-64 p-1.5 text-[10px]",
+				className: "aqua-menu-dropdown absolute right-0 top-full z-50 mt-0.5 w-64 p-1.5 text-[10px]",
 			},
 			DomBuilder.el(
 				"div",
@@ -784,34 +786,27 @@ export class DeveloperStudioWindow {
 			title: "IndexedDB persistence footprint",
 		});
 
-		const statusBar = DomBuilder.el(
+		const statusLeft = DomBuilder.el(
 			"div",
-			{
-				testId: "studio-status-bar",
-				className: "aqua-statusbar font-mono text-[10px]",
-			},
-			DomBuilder.el(
-				"div",
-				{ className: "flex flex-wrap items-center gap-1.5" },
-				this.statusCategoryEl,
-				DomBuilder.el("span", { className: "text-[#8a92a0]", text: "·" }),
-				this.statusTargetEl,
-				DomBuilder.el("span", { className: "text-[#8a92a0]", text: "·" }),
-				this.statusSelEl,
-				this.statusCoordsSepEl,
-				this.statusCoordsEl,
-				this.statusAnglesSepEl,
-				this.statusAnglesEl,
-				this.statusProgressSepEl,
-				this.statusProgressEl,
-			),
-			DomBuilder.el(
-				"div",
-				{ className: "flex flex-wrap items-center gap-2" },
-				this.statusZipEl,
-				this.statusMemoryEl,
-				this.statusIdbEl,
-			),
+			{ className: "flex flex-wrap items-center gap-1.5" },
+			this.statusCategoryEl,
+			DomBuilder.el("span", { className: "text-[#8a92a0]", text: "·" }),
+			this.statusTargetEl,
+			DomBuilder.el("span", { className: "text-[#8a92a0]", text: "·" }),
+			this.statusSelEl,
+			this.statusCoordsSepEl,
+			this.statusCoordsEl,
+			this.statusAnglesSepEl,
+			this.statusAnglesEl,
+			this.statusProgressSepEl,
+			this.statusProgressEl,
+		);
+		const statusRight = DomBuilder.el(
+			"div",
+			{ className: "flex flex-wrap items-center gap-2" },
+			this.statusZipEl,
+			this.statusMemoryEl,
+			this.statusIdbEl,
 		);
 
 		// 8. Studio Modal Dialogs (Open, Save As, Asset Wizard, Import, Export, Shortcuts, About)
@@ -833,26 +828,39 @@ export class DeveloperStudioWindow {
 			},
 		});
 
-		this.root = DomBuilder.el(
-			"div",
-			{
-				hidden: true,
-				testId: "developer-editor-modal",
-				role: "dialog",
-				ariaLabel: "Developer Studio",
-				attrs: { "aria-modal": "true" },
-				className: "studio-shell pointer-events-auto fixed inset-0 z-50 flex flex-col",
-			},
-			this.menuBarEl,
-			topDockBar,
-			this.toolStripEl,
-			this.replaceWarningBannerEl,
-			this.zipStatusBannerEl,
-			this.settingsPopoverEl,
-			workspaceHost,
-			statusBar,
-			this.dialogHost.root,
-		);
+		this.dialog = new AquaDialog({
+			title: "Repairman Studio",
+			icon: "brand",
+			testId: "developer-editor-modal",
+			role: "dialog",
+			ariaLabel: "Developer Studio",
+			visible: false,
+			layer: "studio",
+			draggable: true,
+			maximizable: true,
+			maximized: true,
+			showHeaderCloseTextButton: false,
+			closeOnEscape: false,
+			width: "min(1260px, calc(100vw - 32px))",
+			height: "min(820px, calc(100vh - 36px))",
+			className: "studio-shell flex flex-col",
+			topChromeChildren: [
+				this.menuBarEl,
+				topDockBar,
+				this.toolStripEl,
+				this.replaceWarningBannerEl,
+				this.zipStatusBannerEl,
+				this.settingsPopoverEl,
+			],
+			bodyClassName: "flex min-h-0 flex-1 flex-col p-1",
+			bodyChildren: [workspaceHost],
+			statusChildren: [statusLeft, statusRight],
+			extraRootChildren: [this.dialogHost.root],
+			onClose: () => this.opts.onClose(),
+		});
+		this.dialog.statusEl.dataset.testid = "studio-status-bar";
+		this.dialog.statusEl.classList.add("font-mono", "text-[10px]");
+		this.root = this.dialog.root;
 
 		// Subscriptions
 		this.unsubs.push(
@@ -910,10 +918,9 @@ export class DeveloperStudioWindow {
 					this.closeTopMenu();
 					return;
 				}
-				if (!this.dialogHost.root.hidden) {
+				if (AquaDialog.closeTopmostOnEscape(["notice", "studioSub"])) {
 					ev.preventDefault();
 					ev.stopImmediatePropagation();
-					this.dialogHost.close();
 					return;
 				}
 				if (this.showHistoryStack) {
@@ -1059,7 +1066,7 @@ export class DeveloperStudioWindow {
 	public setOpen(open: boolean, activeHouseId?: string): void {
 		if (this.disposed) return;
 		this.isOpen = open;
-		this.root.hidden = !open;
+		this.dialog.setVisible(open);
 		if (open) {
 			if (activeHouseId && activeHouseId !== this.lastSyncedGameHouseId) {
 				this.lastSyncedGameHouseId = activeHouseId;
@@ -2279,12 +2286,13 @@ export class DeveloperStudioWindow {
 			u();
 		}
 		this.unsubs.length = 0;
+		this.dialogHost.dispose();
 		this.houseWorkspace.dispose();
 		this.partsWorkspace.dispose();
 		this.assetsWorkspace.dispose();
 		this.missionsWorkspace.dispose();
 		this.routinesWorkspace.dispose();
 		this.baseGameWorkspace.dispose();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

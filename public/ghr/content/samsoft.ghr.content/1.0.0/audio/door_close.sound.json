@@ -1,0 +1,9 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "door_close",
+	"name": "Door Close",
+	"source": "builtin",
+	"category": "World",
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/door_close.mp3"
+}

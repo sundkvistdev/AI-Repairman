@@ -18,7 +18,7 @@ export const BaseGameOverrides = {
 			defaultBasementFloorKey: "concreteBasement",
 			defaultGlassMaterialKey: "windowGlass",
 			defaultSwitchClickSoundId: "switch_on",
-			defaultBreakerTripSoundId: "explosion",
+			defaultBreakerTripSoundId: "breaker_pop",
 			defaultDoorOpenSoundId: "door_open",
 			defaultAmbientHumVolume: 0.45,
 			customNotes: "",

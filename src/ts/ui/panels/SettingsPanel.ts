@@ -4,6 +4,7 @@ import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes"
 import { GraphicsSettings } from "../../simulation/GraphicsSettings";
 import { GraphicsSettingsTypes } from "../../simulation/GraphicsSettingsTypes";
 import { WireColorConventions } from "../../simulation/WireColorConventions";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface SettingsPanelOptions {
@@ -18,6 +19,7 @@ type SettingsTab = "wiring" | "graphics" | "keybinds";
 
 export class SettingsPanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private activeTab: SettingsTab = "wiring";
 	private previewGroupId: KeybindManagerTypes.KeybindGroupId = "gameplay";
 	private listeningBindingId: string | null = null;
@@ -28,7 +30,6 @@ export class SettingsPanel {
 	private contentEl: HTMLElement;
 	private unsubKeybinds: () => void;
 	private captureListener: ((e: KeyboardEvent) => void) | null = null;
-	private unbindBackdrop: () => void;
 	private readonly opts: SettingsPanelOptions;
 
 	constructor(opts: SettingsPanelOptions) {
@@ -36,14 +37,17 @@ export class SettingsPanel {
 		this.wireColorConvention = opts.wireColorConvention;
 		this.graphicsSettings = opts.graphicsSettings;
 
-		const win = DomBuilder.createAquaWindow({
+		this.dialog = new AquaDialog({
 			title: "Preferences",
 			icon: "settings",
 			testId: "settings-modal-window",
+			ariaLabel: "Preferences",
+			layer: "overlay",
 			onClose: opts.onClose,
 			closeTestId: "settings-close-btn",
 			width: "min(820px, calc(100vw - 32px))",
 			height: "min(600px, calc(100vh - 32px))",
+			maximizable: true,
 			statusText: "Configure wiring standards, rendering quality, and shortcuts",
 		});
 
@@ -52,7 +56,7 @@ export class SettingsPanel {
 			{ id: "graphics", label: "Lighting, Bloom & Performance", testId: "settings-tab-graphics" },
 			{ id: "keybinds", label: "Keybinds (Groups & Layers)", testId: "settings-tab-keybinds" },
 		];
-		win.toolbarEl.classList.remove("hidden");
+		this.dialog.toolbarEl.classList.remove("hidden");
 		const tbFrag = document.createDocumentFragment();
 		for (const t of tabs) {
 			const btn = DomBuilder.createAquaButton({
@@ -69,23 +73,13 @@ export class SettingsPanel {
 			this.tabButtons.set(t.id, btn);
 			tbFrag.appendChild(btn);
 		}
-		win.toolbarEl.replaceChildren(tbFrag);
+		this.dialog.toolbarEl.replaceChildren(tbFrag);
 
 		this.contentEl = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4 space-y-4" });
-		win.bodyEl.className = "aqua-window-body aqua-scroll";
-		win.bodyEl.appendChild(this.contentEl);
+		this.dialog.bodyEl.className = "aqua-window-body aqua-scroll";
+		this.dialog.bodyEl.appendChild(this.contentEl);
 
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-overlay-backdrop",
-				role: "dialog",
-				ariaLabel: "Preferences",
-				attrs: { "aria-modal": "true" },
-			},
-			win.root,
-		);
-		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
+		this.root = this.dialog.root;
 
 		this.unsubKeybinds = KeybindManager.subscribe(() => {
 			if (this.activeTab === "keybinds") {
@@ -95,6 +89,10 @@ export class SettingsPanel {
 
 		this.syncTabs();
 		this.renderActiveTab();
+	}
+
+	public bringToFront(): void {
+		this.dialog.bringToFront();
 	}
 
 	public update(params: {
@@ -691,8 +689,7 @@ export class SettingsPanel {
 
 	public dispose(): void {
 		this.stopListening();
-		this.unbindBackdrop();
 		this.unsubKeybinds();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

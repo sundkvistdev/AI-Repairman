@@ -24,6 +24,7 @@ import { HouseBuilder, HouseBuildResult } from "../../world/HouseBuilder";
 import { HouseMaterials, HouseMaterialPalette } from "../../world/HouseMaterials";
 import { TerrainRuntimeEntry, TerrainVegetationBuilder } from "../../world/TerrainVegetationBuilder";
 import { ThreeResourceDisposer } from "../../world/ThreeResourceDisposer";
+import { AquaDialog } from "../core/AquaDialog";
 import { AquaIcons } from "../core/AquaIcons";
 import { DomBuilder } from "../core/DomBuilder";
 import { ComponentInspectorView } from "./ComponentInspectorView";
@@ -191,7 +192,7 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 	private readonly detailsInspectorHost: HTMLElement;
 	private readonly detailsInspectorView: HouseDetailsInspectorView;
 
-	private readonly jsonDialogEl: HTMLElement;
+	private readonly jsonDialog: AquaDialog;
 	private readonly jsonTitleEl: HTMLElement;
 	private readonly jsonTextareaEl: HTMLTextAreaElement;
 
@@ -864,18 +865,19 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 			attrs: { readonly: "true" },
 			className: "studio-code-area h-80 w-full",
 		});
-		this.jsonDialogEl = DomBuilder.el("div", { hidden: true, className: "aqua-overlay-backdrop" });
-		const jsonWin = DomBuilder.createAquaWindow({
+		this.jsonDialog = new AquaDialog({
 			title: "Exported House JSON",
 			icon: "code",
-			maxWidth: "680px",
+			layer: "studioSub",
+			visible: false,
+			maximizable: true,
+			width: "min(680px, calc(100vw - 32px))",
+			bodyClassName: "aqua-window-body space-y-2 p-3",
+			bodyChildren: [this.jsonTitleEl, this.jsonTextareaEl],
 			onClose: () => {
-				this.jsonDialogEl.hidden = true;
+				this.jsonDialog.setVisible(false);
 			},
 		});
-		jsonWin.bodyEl.className = "aqua-window-body space-y-2 p-3";
-		jsonWin.bodyEl.append(this.jsonTitleEl, this.jsonTextareaEl);
-		this.jsonDialogEl.appendChild(jsonWin.root);
 
 		const mainRow = DomBuilder.el(
 			"div",
@@ -891,7 +893,7 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 			topBar,
 			this.gridCameraBar.root,
 			mainRow,
-			this.jsonDialogEl,
+			this.jsonDialog.root,
 		);
 
 		// Subscriptions & Three.js init
@@ -1006,7 +1008,7 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 	private openJsonModal(text: string): void {
 		DomBuilder.setText(this.jsonTitleEl, `Map: ${this.bundle.meta.id}`);
 		this.jsonTextareaEl.value = text;
-		this.jsonDialogEl.hidden = false;
+		this.jsonDialog.setVisible(true);
 	}
 
 	public setMode(nextMode: "house" | "navmesh"): void {
@@ -3675,6 +3677,7 @@ export class HouseGeometryWorkspace implements StudioUiTypes.StudioWorkspaceCont
 		window.removeEventListener("keydown", this.onKeyDownHandler, true);
 		KeybindManager.clearRuntimeLayerOverride("editor_fly_cam");
 		this.detailsInspectorView.dispose();
+		this.jsonDialog.dispose();
 		this.threeCtx?.cleanup();
 		this.threeCtx = null;
 	}

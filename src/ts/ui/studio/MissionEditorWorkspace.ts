@@ -9,6 +9,7 @@ import { HouseLoader } from "../../simulation/HouseLoader";
 import { HouseLoaderTypes } from "../../simulation/HouseLoaderTypes";
 import { MissionCatalog } from "../../simulation/MissionCatalog";
 import { MissionCatalogTypes } from "../../simulation/MissionCatalogTypes";
+import { AquaDialog } from "../core/AquaDialog";
 import { AquaIcons } from "../core/AquaIcons";
 import { DomBuilder } from "../core/DomBuilder";
 import { AquaComboAutocomplete } from "./AquaComboAutocomplete";
@@ -46,7 +47,7 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 	private readonly statusEl: HTMLElement;
 	private readonly leftPane: HTMLElement;
 	private readonly rightPane: HTMLElement;
-	private readonly jsonDialog: HTMLElement;
+	private readonly jsonDialog: AquaDialog;
 	private readonly jsonPre: HTMLTextAreaElement;
 	private readonly jsonTitle: HTMLElement;
 	private readonly combos: AquaComboAutocomplete[] = [];
@@ -90,21 +91,19 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 			attrs: { readonly: "true" },
 			className: "studio-code-area h-80 w-full",
 		});
-		this.jsonDialog = DomBuilder.el("div", {
-			hidden: true,
-			className: "aqua-overlay-backdrop",
-		});
-		const jsonWin = DomBuilder.createAquaWindow({
+		this.jsonDialog = new AquaDialog({
 			title: "Exported Mission JSON",
 			icon: "code",
-			maxWidth: "680px",
+			layer: "studioSub",
+			visible: false,
+			maximizable: true,
+			width: "min(680px, calc(100vw - 32px))",
+			bodyClassName: "aqua-window-body space-y-2 p-3",
+			bodyChildren: [this.jsonTitle, this.jsonPre],
 			onClose: () => {
-				this.jsonDialog.hidden = true;
+				this.jsonDialog.setVisible(false);
 			},
 		});
-		jsonWin.bodyEl.className = "aqua-window-body space-y-2 p-3";
-		jsonWin.bodyEl.append(this.jsonTitle, this.jsonPre);
-		this.jsonDialog.appendChild(jsonWin.root);
 
 		this.root = DomBuilder.el(
 			"div",
@@ -153,7 +152,7 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 						onClick: () => {
 							DomBuilder.setText(this.jsonTitle, `Exported Mission JSON (${this.mission.missionId})`);
 							this.jsonPre.value = JSON.stringify(this.mission, null, "\t");
-							this.jsonDialog.hidden = false;
+							this.jsonDialog.setVisible(true);
 						},
 					}),
 				),
@@ -165,7 +164,7 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 				this.leftPane,
 				this.rightPane,
 			),
-			this.jsonDialog,
+			this.jsonDialog.root,
 		);
 
 		this.handle = {
@@ -729,6 +728,7 @@ export class MissionEditorWorkspace implements StudioUiTypes.StudioWorkspaceCont
 	}
 
 	public dispose(): void {
+		this.jsonDialog.dispose();
 		this.clearCombos();
 	}
 }

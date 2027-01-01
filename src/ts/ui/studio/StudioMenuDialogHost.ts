@@ -17,6 +17,8 @@ import { RoutineBytecode } from "../../simulation/RoutineBytecode";
 import { RoutineSourceCodec } from "../../simulation/RoutineSourceCodec";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { DialogViewspaceStore } from "../DialogViewspaceStore";
+import { AquaDialog } from "../core/AquaDialog";
+import { AquaDialogTypes } from "../core/AquaDialogTypes";
 import { AquaIcons } from "../core/AquaIcons";
 import { DomBuilder } from "../core/DomBuilder";
 import { StudioUiTypes } from "./StudioUiTypes";
@@ -56,6 +58,7 @@ export class StudioMenuDialogHost {
 	public readonly root: HTMLElement;
 	private readonly cb: StudioUiTypes.StudioMenuDialogCallbacks;
 	private currentDialog: StudioUiTypes.StudioMenuDialogRequest | null = null;
+	private activeDialog: AquaDialog | null = null;
 
 	private openFolder: ContentManifestTypes.PackageCategory = "Maps";
 	private openSearch = "";
@@ -64,12 +67,7 @@ export class StudioMenuDialogHost {
 		this.cb = callbacks;
 		this.root = DomBuilder.el("div", {
 			hidden: true,
-			className: "aqua-overlay-backdrop",
-		});
-		this.root.addEventListener("mousedown", (ev) => {
-			if (ev.target === this.root) {
-				this.close();
-			}
+			className: "contents",
 		});
 	}
 
@@ -86,16 +84,48 @@ export class StudioMenuDialogHost {
 	public close(): void {
 		this.currentDialog = null;
 		this.root.hidden = true;
+		if (this.activeDialog) {
+			this.activeDialog.dispose();
+			this.activeDialog = null;
+		}
 		this.root.replaceChildren();
+	}
+
+	public dispose(): void {
+		this.close();
+		this.root.remove();
+	}
+
+	private mountDialog(
+		options: Omit<AquaDialogTypes.AquaDialogOptions, "onClose" | "layer" | "testId">,
+	): AquaDialog {
+		if (this.activeDialog) {
+			this.activeDialog.dispose();
+			this.activeDialog = null;
+		}
+		const kind = this.currentDialog?.kind ?? "dialog";
+		const dlg = new AquaDialog({
+			...options,
+			layer: "studioSub",
+			testId: `studio-dialog-${kind}`,
+			closeOnEscape: true,
+			onClose: () => this.close(),
+		});
+		this.activeDialog = dlg;
+		this.root.replaceChildren(dlg.root);
+		return dlg;
 	}
 
 	private render(): void {
 		const dialog = this.currentDialog;
 		if (!dialog) {
+			if (this.activeDialog) {
+				this.activeDialog.dispose();
+				this.activeDialog = null;
+			}
 			this.root.replaceChildren();
 			return;
 		}
-		this.root.dataset.testid = `studio-dialog-${dialog.kind}`;
 
 		if (dialog.kind === "open") {
 			this.renderOpenDialog();
@@ -291,12 +321,12 @@ export class StudioMenuDialogHost {
 	}
 
 	private renderOpenDialog(): void {
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "Open Project Asset",
 			icon: "folder",
+			maximizable: true,
 			width: "min(740px, calc(100vw - 32px))",
 			height: "min(500px, calc(100vh - 32px))",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body flex min-h-0 flex-row overflow-hidden";
 
@@ -430,15 +460,13 @@ export class StudioMenuDialogHost {
 			listHost,
 		);
 		win.bodyEl.append(sidebar, rightPane);
-		this.root.replaceChildren(win.root);
 	}
 
 	private renderSaveAsDialog(dialog: Extract<StudioUiTypes.StudioMenuDialogRequest, { kind: "save_as" }>): void {
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: `Save As (${dialog.expectedCategory}/)`,
 			icon: "save",
 			maxWidth: "460px",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body p-3 text-[11px]";
 
@@ -542,7 +570,6 @@ export class StudioMenuDialogHost {
 		});
 
 		win.bodyEl.appendChild(form);
-		this.root.replaceChildren(win.root);
 		window.setTimeout(() => pathInput.focus(), 20);
 	}
 
@@ -551,11 +578,10 @@ export class StudioMenuDialogHost {
 		let wizardPreset = "stone";
 		let wizardColor = "#c7a265";
 
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "Asset Creator Wizard",
 			icon: "plus",
 			maxWidth: "460px",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-2 p-3 text-[11px]";
 
@@ -773,7 +799,6 @@ export class StudioMenuDialogHost {
 				}),
 			),
 		);
-		this.root.replaceChildren(win.root);
 	}
 
 	private renderImportFileDialog(): void {
@@ -782,11 +807,10 @@ export class StudioMenuDialogHost {
 		let importScale = prefs.preferredObjScale;
 		let importCenter = true;
 
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "Import File to Content Package",
 			icon: "upload",
 			maxWidth: "460px",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-2 p-3 text-[11px]";
 
@@ -1048,15 +1072,14 @@ export class StudioMenuDialogHost {
 				}),
 			),
 		);
-		this.root.replaceChildren(win.root);
 	}
 
 	private renderExportFileDialog(dialog: Extract<StudioUiTypes.StudioMenuDialogRequest, { kind: "export_file" }>): void {
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "Export Active Tab",
 			icon: "download",
+			maximizable: true,
 			maxWidth: "460px",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-2 p-3 text-[11px]";
 
@@ -1110,15 +1133,14 @@ export class StudioMenuDialogHost {
 				}),
 			),
 		);
-		this.root.replaceChildren(win.root);
 	}
 
 	private renderShortcutsDialog(): void {
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "Developer Studio Keyboard Shortcuts",
 			icon: "help",
+			maximizable: true,
 			width: "min(460px, calc(100vw - 32px))",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-1 p-3 text-[11px]";
 		const rows: Array<[string, string]> = [
@@ -1156,15 +1178,13 @@ export class StudioMenuDialogHost {
 				}),
 			),
 		);
-		this.root.replaceChildren(win.root);
 	}
 
 	private renderAboutDialog(): void {
-		const win = DomBuilder.createAquaWindow({
+		const win = this.mountDialog({
 			title: "About Repairman Studio",
 			icon: "wrench",
 			width: "min(440px, calc(100vw - 32px))",
-			onClose: () => this.close(),
 		});
 		win.bodyEl.className = "aqua-window-body space-y-2 p-4 text-[11.5px]";
 		win.bodyEl.append(
@@ -1184,6 +1204,5 @@ export class StudioMenuDialogHost {
 				}),
 			),
 		);
-		this.root.replaceChildren(win.root);
 	}
 }

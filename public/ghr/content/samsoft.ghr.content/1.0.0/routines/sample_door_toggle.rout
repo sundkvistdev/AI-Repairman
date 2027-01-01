@@ -10,12 +10,14 @@
 	jmp_if_false @openDoor
 	load_const false
 	save_var @self.sampleDoorOpen
+	call_ext "playSound" "door_close"
 	call_ext "rotateObject" "@subpart:door_pivot" 0 0 0 "set"
 	call_ext "hint" "$lang:routine.sampleDoor.closedHint" 2.5
 	ret
 openDoor:
 	load_const true
 	save_var @self.sampleDoorOpen
+	call_ext "playSound" "door_open"
 	call_ext "rotateObject" "@subpart:door_pivot" 0 85 0 "set"
 	call_ext "hint" "$lang:routine.sampleDoor.openHint" 3
 	ret

@@ -10,7 +10,8 @@ export const DEFAULT_HOUSE_LAYERS: EditorCoreTypes.EditorLayerDef[] = [
 
 export const DEFAULT_PART_LAYERS: EditorCoreTypes.EditorLayerDef[] = [
 	{ id: "housing", label: "Housing & Base", color: "#f59e0b", visible: true, locked: false },
-	{ id: "covers", label: "Removable Cover", color: "#38bdf8", visible: true, locked: false },
+	{ id: "cover", label: "Cover & Screws", color: "#38bdf8", visible: true, locked: false },
+	{ id: "internal", label: "Internal Parts", color: "#2dd4bf", visible: true, locked: false },
 	{ id: "subparts", label: "Signals & Subparts", color: "#a3e635", visible: true, locked: false },
 ];
 
@@ -36,6 +37,16 @@ function sanitizeLayerId(raw: string): string {
 export const EditorLayerUtils = {
 	sanitizeLayerId,
 
+	isCoverLayerId(layerId?: string): boolean {
+		const clean = layerId?.trim().toLowerCase();
+		return clean === "cover" || clean === "covers";
+	},
+
+	isInternalLayerId(layerId?: string): boolean {
+		const clean = layerId?.trim().toLowerCase();
+		return clean === "internal" || clean === "internals";
+	},
+
 	ensureHouseLayers(existing?: EditorCoreTypes.EditorLayerDef[]): EditorCoreTypes.EditorLayerDef[] {
 		if (existing && existing.length > 0) {
 			return existing.map((l) => ({ ...l }));
@@ -59,8 +70,11 @@ export const EditorLayerUtils = {
 	},
 
 	defaultPartLayerForKind(kind: "element" | "subpart", role?: string): string {
+		if (role === "internal") return "internal";
+		if (role === "cover" || role === "screw" || role === "leftRocker" || role === "rightRocker") {
+			return "cover";
+		}
 		if (kind === "subpart") return "subparts";
-		if (role === "cover" || role === "leftRocker" || role === "rightRocker") return "covers";
 		return "housing";
 	},
 

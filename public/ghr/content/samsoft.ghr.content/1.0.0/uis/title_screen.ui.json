@@ -165,6 +165,7 @@
 									"flowDirection": "right",
 									"alignItems": "center",
 									"gap": "6px",
+									"styleClass": "flex-wrap",
 									"children": [
 										{
 											"type": "samsoft.ghr.UIButton",

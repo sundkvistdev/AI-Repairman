@@ -143,18 +143,6 @@
 }
 
 /* Windows & Chrome */
-.aqua-overlay-backdrop {
-	position: fixed;
-	inset: 0;
-	z-index: 60;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	padding: 16px;
-	background: rgba(15, 20, 28, 0.56);
-	pointer-events: auto;
-}
-
 .aqua-window {
 	display: flex;
 	flex-direction: column;
@@ -164,6 +152,12 @@
 	border-radius: 7px;
 	box-shadow: 0 18px 48px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 	overflow: hidden;
+}
+
+.aqua-window.is-maximized {
+	border-radius: 0;
+	border: 0;
+	box-shadow: none;
 }
 
 .aqua-titlebar {
@@ -178,6 +172,14 @@
 	border-bottom: 1px solid #b5b7bc;
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 	user-select: none;
+}
+
+.aqua-titlebar.is-draggable {
+	cursor: grab;
+}
+
+.aqua-window.is-dragging .aqua-titlebar.is-draggable {
+	cursor: grabbing;
 }
 
 .aqua-titlebar-title {
@@ -791,6 +793,9 @@
 	}
 	[data-ui-id="titleBarStatusText"] {
 		display: none !important;
+	}
+	.aqua-title-window {
+		height: auto !important;
 	}
 	.aqua-split-horizontal {
 		flex-direction: column !important;

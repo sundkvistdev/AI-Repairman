@@ -3,6 +3,7 @@ import { UiDefinitionTypes } from "../../../ghr/ui/UiDefinitionTypes";
 import { UiLayoutEngine } from "../../../ghr/ui/UiLayoutEngine";
 import { RoutineSystem } from "../../simulation/RoutineSystem";
 import { RoutineSystemTypes } from "../../simulation/RoutineSystemTypes";
+import { AquaDialog } from "./AquaDialog";
 import { AquaIcons } from "./AquaIcons";
 import { DomBuilder } from "./DomBuilder";
 
@@ -26,6 +27,7 @@ interface ElementRegistryEntry {
 	badgeNode?: HTMLElement;
 	barFillNode?: HTMLElement;
 	titleNode?: HTMLElement;
+	dialogInstance?: AquaDialog;
 	overrideVisible?: boolean;
 	overrideText?: string;
 }
@@ -113,6 +115,7 @@ export const JsonUiRenderer = {
 		const unsubs: Array<() => void> = [];
 		const updaters: Array<() => void> = [];
 		const registry = new Map<string, ElementRegistryEntry>();
+		const mountedDialogs: AquaDialog[] = [];
 
 		const lookupSignal = (key: string) => routineSystem.getSignal(key);
 		const resolveLang = (raw: string) => ContentRuntimeStore.resolveLanguageTemplate(raw);
@@ -142,15 +145,19 @@ export const JsonUiRenderer = {
 			dom: HTMLElement,
 			visibleExpr: string | undefined,
 			entry?: ElementRegistryEntry,
+			dialogRef?: AquaDialog,
 		) => {
 			if (!visibleExpr && entry === undefined) return;
 			const syncVis = () => {
-				if (entry && entry.overrideVisible !== undefined) {
-					dom.hidden = !entry.overrideVisible;
-					return;
+				const nextVisible =
+					entry && entry.overrideVisible !== undefined
+						? Boolean(entry.overrideVisible)
+						: UiLayoutEngine.evaluateSignalExpression(visibleExpr, lookupSignal);
+				if (dialogRef) {
+					dialogRef.setVisible(nextVisible);
+				} else {
+					dom.hidden = !nextVisible;
 				}
-				const visible = UiLayoutEngine.evaluateSignalExpression(visibleExpr, lookupSignal);
-				dom.hidden = !visible;
 			};
 			if (visibleExpr) {
 				subscribeDeps(UiLayoutEngine.extractSignalDependencies(visibleExpr), syncVis);
@@ -166,6 +173,85 @@ export const JsonUiRenderer = {
 			const entry: ElementRegistryEntry = { dom: document.createElement("div") };
 
 			if (elDef.type === "samsoft.ghr.UIContainer") {
+				if (elDef.chrome === "aquaWindow") {
+					const rawW = elDef.size?.[0];
+					const rawH = elDef.size?.[1];
+					const widthCss =
+						typeof rawW === "number"
+							? `${rawW}px`
+							: typeof rawW === "string" && rawW !== "auto" && rawW !== "fit"
+								? rawW
+								: undefined;
+					const heightCss =
+						typeof rawH === "number"
+							? `${rawH}px`
+							: typeof rawH === "string" && rawH !== "auto" && rawH !== "fit"
+								? rawH
+								: undefined;
+					const resolvedWindowTitle = elDef.windowTitle ? resolveLang(elDef.windowTitle) : "Window";
+					const dlg = new AquaDialog({
+						title: UiLayoutEngine.interpolateTemplate(
+							elDef.windowTitle ?? "Window",
+							lookupSignal,
+							resolveLang,
+						),
+						icon: elDef.icon,
+						testId: elDef.testId,
+						layer: def.id === "titleScreen" ? "title" : "hud",
+						showTrafficLights: elDef.showTrafficLights !== false,
+						showCloseButton: Boolean(elDef.closeSubroutine),
+						showHeaderCloseTextButton: false,
+						closeOnEscape: false,
+						draggable: elDef.draggable !== false,
+						maximizable: Boolean(elDef.maximizable),
+						width: widthCss,
+						height: heightCss,
+						centerTopOffsetPx: def.id === "titleScreen" ? 13 : 0,
+						className: [elDef.styleClass, elDef.className].filter(Boolean).join(" "),
+						onClose: elDef.closeSubroutine ? () => dispatchSubroutine(elDef.closeSubroutine) : undefined,
+					});
+					mountedDialogs.push(dlg);
+					entry.dom = dlg.root;
+					entry.titleNode = dlg.titleText;
+					entry.dialogInstance = dlg;
+
+					if (elDef.id) dlg.root.dataset.uiId = elDef.id;
+					if (elDef.dataAttributes) {
+						for (const [k, v] of Object.entries(elDef.dataAttributes)) {
+							dlg.root.setAttribute(k, v);
+						}
+					}
+
+					const bodyLayoutStyles = UiLayoutEngine.resolveContainerStyles(elDef, "flow");
+					delete bodyLayoutStyles.position;
+					delete bodyLayoutStyles.width;
+					delete bodyLayoutStyles.height;
+					applyStyles(dlg.bodyEl, bodyLayoutStyles);
+
+					if (elDef.windowTitle && resolvedWindowTitle.includes("{{")) {
+						subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.windowTitle, resolveLang), () => {
+							dlg.setTitle(
+								UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "", lookupSignal, resolveLang),
+							);
+						});
+					} else if (elDef.windowTitleSignal) {
+						subscribeDeps([elDef.windowTitleSignal], () => {
+							const raw = String(lookupSignal(elDef.windowTitleSignal!) ?? "");
+							dlg.setTitle(UiLayoutEngine.interpolateTemplate(raw, lookupSignal, resolveLang));
+						});
+					}
+
+					const childFrag = document.createDocumentFragment();
+					const childLayout = elDef.layoutMode ?? "flow";
+					for (const ch of elDef.children ?? []) {
+						childFrag.appendChild(buildNode(ch, childLayout));
+					}
+					dlg.bodyEl.appendChild(childFrag);
+					if (elDef.id) registry.set(elDef.id, entry);
+					applyVisibilityBinding(dlg.root, elDef.visibleSignal, entry, dlg);
+					return dlg.root;
+				}
+
 				const dom = document.createElement("div");
 				entry.dom = dom;
 				dom.className = [
@@ -191,46 +277,6 @@ export const JsonUiRenderer = {
 					elDef.anchor,
 				);
 				applyStyles(dom, layoutStyles);
-
-				// Window header support when chrome === "aquaWindow"
-				if (elDef.chrome === "aquaWindow" && (elDef.windowTitle || elDef.windowTitleSignal || elDef.showTrafficLights !== false)) {
-					const resolvedWindowTitle = elDef.windowTitle ? resolveLang(elDef.windowTitle) : "Window";
-					const titleSpan = DomBuilder.el("span", {
-						className: "aqua-titlebar-text",
-						text: UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "Window", lookupSignal, resolveLang),
-					});
-					entry.titleNode = titleSpan;
-					const lights =
-						elDef.showTrafficLights !== false
-							? DomBuilder.createTrafficLights(
-									elDef.closeSubroutine ? () => dispatchSubroutine(elDef.closeSubroutine) : undefined,
-								)
-							: DomBuilder.el("span", { className: "w-10" });
-					const titleBar = DomBuilder.el(
-						"div",
-						{ className: "aqua-titlebar" },
-						lights,
-						DomBuilder.el("div", { className: "aqua-titlebar-title" }, titleSpan),
-						DomBuilder.el("span", { className: "w-10" }),
-					);
-					dom.appendChild(titleBar);
-					if (elDef.windowTitle && resolvedWindowTitle.includes("{{")) {
-						subscribeDeps(UiLayoutEngine.extractSignalDependencies(elDef.windowTitle, resolveLang), () => {
-							DomBuilder.setText(
-								titleSpan,
-								UiLayoutEngine.interpolateTemplate(elDef.windowTitle ?? "", lookupSignal, resolveLang),
-							);
-						});
-					} else if (elDef.windowTitleSignal) {
-						subscribeDeps([elDef.windowTitleSignal], () => {
-							const raw = String(lookupSignal(elDef.windowTitleSignal!) ?? "");
-							DomBuilder.setText(
-								titleSpan,
-								UiLayoutEngine.interpolateTemplate(raw, lookupSignal, resolveLang),
-							);
-						});
-					}
-				}
 
 				const childFrag = document.createDocumentFragment();
 				const childLayout = elDef.layoutMode ?? "flow";
@@ -632,34 +678,91 @@ export const JsonUiRenderer = {
 			return spacer;
 		};
 
-		const rootEl = document.createElement("div");
-		rootEl.className = ["aqua-ui-root", `mode-${def.mode}`, def.chrome ? CHROME_CLASS_MAP[def.chrome] : ""]
-			.filter(Boolean)
-			.join(" ");
-		rootEl.dataset.uiRoot = def.id;
-		applyStyles(rootEl, UiLayoutEngine.resolveRootPlacementStyles(def));
-		applyStyles(
-			rootEl,
-			UiLayoutEngine.resolveContainerStyles(
-				{
-					layoutMode: def.layoutMode ?? "flow",
-					flowDirection: def.flowDirection ?? "down",
-					alignItems: def.alignItems,
-					justifyContent: def.justifyContent,
-					gap: def.gap,
-					padding: def.padding,
-				},
-				"flow",
-			),
-		);
-
-		const frag = document.createDocumentFragment();
 		const rootLayout = def.layoutMode ?? "flow";
-		for (const child of def.children) {
-			frag.appendChild(buildNode(child, rootLayout));
+		let rootEl: HTMLElement;
+
+		if (def.chrome === "aquaWindow" || def.mode === "dialog") {
+			const rawW = def.size?.[0];
+			const rawH = def.size?.[1];
+			const widthCss =
+				typeof rawW === "number"
+					? `${rawW}px`
+					: typeof rawW === "string" && rawW !== "auto" && rawW !== "fit"
+						? rawW
+						: undefined;
+			const heightCss =
+				typeof rawH === "number"
+					? `${rawH}px`
+					: typeof rawH === "string" && rawH !== "auto" && rawH !== "fit"
+						? rawH
+						: undefined;
+			const dlg = new AquaDialog({
+				title: UiLayoutEngine.interpolateTemplate(def.windowTitle ?? def.name ?? def.id, lookupSignal, resolveLang),
+				icon: def.icon,
+				layer: def.id === "titleScreen" ? "title" : "hud",
+				showTrafficLights: def.showTrafficLights !== false,
+				showCloseButton: Boolean(def.closeSubroutine),
+				showHeaderCloseTextButton: false,
+				closeOnEscape: false,
+				draggable: def.draggable !== false,
+				maximizable: Boolean(def.maximizable),
+				width: widthCss,
+				height: heightCss,
+				className: ["aqua-ui-root", `mode-${def.mode}`].join(" "),
+				onClose: def.closeSubroutine ? () => dispatchSubroutine(def.closeSubroutine) : undefined,
+			});
+			mountedDialogs.push(dlg);
+			dlg.root.dataset.uiRoot = def.id;
+			applyStyles(
+				dlg.bodyEl,
+				UiLayoutEngine.resolveContainerStyles(
+					{
+						layoutMode: rootLayout,
+						flowDirection: def.flowDirection ?? "down",
+						alignItems: def.alignItems,
+						justifyContent: def.justifyContent,
+						gap: def.gap,
+						padding: def.padding,
+					},
+					"flow",
+				),
+			);
+			const frag = document.createDocumentFragment();
+			for (const child of def.children) {
+				frag.appendChild(buildNode(child, rootLayout));
+			}
+			dlg.bodyEl.appendChild(frag);
+			applyVisibilityBinding(dlg.root, def.visibleSignal, undefined, dlg);
+			rootEl = dlg.root;
+		} else {
+			rootEl = document.createElement("div");
+			rootEl.className = ["aqua-ui-root", `mode-${def.mode}`, def.chrome ? CHROME_CLASS_MAP[def.chrome] : ""]
+				.filter(Boolean)
+				.join(" ");
+			rootEl.dataset.uiRoot = def.id;
+			applyStyles(rootEl, UiLayoutEngine.resolveRootPlacementStyles(def));
+			applyStyles(
+				rootEl,
+				UiLayoutEngine.resolveContainerStyles(
+					{
+						layoutMode: rootLayout,
+						flowDirection: def.flowDirection ?? "down",
+						alignItems: def.alignItems,
+						justifyContent: def.justifyContent,
+						gap: def.gap,
+						padding: def.padding,
+					},
+					"flow",
+				),
+			);
+
+			const frag = document.createDocumentFragment();
+			for (const child of def.children) {
+				frag.appendChild(buildNode(child, rootLayout));
+			}
+			rootEl.appendChild(frag);
+			applyVisibilityBinding(rootEl, def.visibleSignal);
 		}
-		rootEl.appendChild(frag);
-		applyVisibilityBinding(rootEl, def.visibleSignal);
 
 		return {
 			uiId: def.id,
@@ -669,7 +772,11 @@ export const JsonUiRenderer = {
 				if (!target) return;
 				if (property === "visible") {
 					target.overrideVisible = Boolean(value);
-					target.dom.hidden = !Boolean(value);
+					if (target.dialogInstance) {
+						target.dialogInstance.setVisible(Boolean(value));
+					} else {
+						target.dom.hidden = !Boolean(value);
+					}
 				} else if (property === "text" || property === "label") {
 					target.overrideText = String(value);
 					if (target.textNode) {
@@ -695,6 +802,8 @@ export const JsonUiRenderer = {
 				unsubs.length = 0;
 				updaters.length = 0;
 				registry.clear();
+				for (const dlg of mountedDialogs) dlg.dispose();
+				mountedDialogs.length = 0;
 				rootEl.remove();
 			},
 		};

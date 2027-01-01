@@ -1,145 +1,214 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.75,
-		1.15,
-		0.58
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "linear",
+	"hitboxSize": [0.75, 1.15, 0.58],
+	"screws": [
+		{ "id": "junction_screw_tl", "label": "Top Left Junction Screw", "pos": [-0.088, -0.118, 0.54], "headType": "slotted", "turnsRequired": 3 },
+		{ "id": "junction_screw_br", "label": "Bottom Right Junction Screw", "pos": [0.088, -0.242, 0.54], "headType": "slotted", "turnsRequired": 3 }
+	],
 	"elements": [
 		{
+			"id": "wall_bracket",
+			"label": "Boiler Wall Bracket",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.46,
-				0.62,
-				0.04
-			],
-			"pos": [
-				0,
-				0.05,
-				0.02
-			],
+			"size": [0.46, 0.62, 0.04],
+			"pos": [0, 0.05, 0.02],
 			"material": "ironRustic"
 		},
 		{
+			"id": "boiler_tank",
+			"label": "Insulated Water Tank",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.24,
 			"radiusBottom": 0.24,
 			"height": 0.84,
 			"segments": 22,
-			"pos": [
-				0,
-				0.05,
-				0.28
-			],
+			"pos": [0, 0.05, 0.28],
 			"material": "#e4e2da",
 			"roughness": 0.35
 		},
 		{
+			"id": "tank_top_cap",
+			"label": "Tank Upper Trim Ring",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.245,
 			"radiusBottom": 0.245,
 			"height": 0.07,
 			"segments": 22,
-			"pos": [
-				0,
-				0.45,
-				0.28
-			],
+			"pos": [0, 0.45, 0.28],
 			"material": "#2f3540"
 		},
 		{
+			"id": "tank_bot_cap",
+			"label": "Tank Lower Trim Ring",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.245,
 			"radiusBottom": 0.245,
 			"height": 0.08,
 			"segments": 22,
-			"pos": [
-				0,
-				-0.35,
-				0.28
-			],
+			"pos": [0, -0.35, 0.28],
 			"material": "#2f3540"
 		},
 		{
+			"id": "cold_water_pipe",
+			"label": "Copper Cold Inlet Pipe",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.02,
 			"radiusBottom": 0.02,
 			"height": 0.34,
 			"segments": 10,
-			"pos": [
-				-0.1,
-				-0.52,
-				0.24
-			],
+			"pos": [-0.1, -0.52, 0.24],
 			"material": "copperBare"
 		},
 		{
+			"id": "hot_water_pipe",
+			"label": "Copper Hot Outlet Pipe",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"radiusTop": 0.02,
 			"radiusBottom": 0.02,
 			"height": 0.34,
 			"segments": 10,
-			"pos": [
-				0.1,
-				-0.52,
-				0.24
-			],
+			"pos": [0.1, -0.52, 0.24],
 			"material": "copperBare"
 		},
 		{
+			"id": "internal_terminal_strip",
+			"label": "High-Amp Ceramic Terminal Block",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"size": [0.15, 0.09, 0.02],
+			"pos": [0, -0.18, 0.488],
+			"material": "#d8d3c8",
+			"roughness": 0.72
+		},
+		{
+			"id": "terminal_l",
+			"label": "L Heater Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.016,
+			"segments": 10,
+			"pos": [-0.042, -0.18, 0.498],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_n",
+			"label": "N Heater Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.016,
+			"segments": 10,
+			"pos": [0, -0.18, 0.498],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_pe",
+			"label": "PE Ground Stud",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.016,
+			"segments": 10,
+			"pos": [0.042, -0.18, 0.498],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed"
+		},
+		{
+			"id": "junction_cover",
+			"label": "Control Junction Cover",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "box",
-			"size": [
-				0.22,
-				0.16,
-				0.045
-			],
-			"pos": [
-				0,
-				-0.18,
-				0.515
-			],
+			"size": [0.22, 0.16, 0.045],
+			"pos": [0, -0.18, 0.515],
 			"material": "#20242c"
+		},
+		{
+			"id": "junction_screw_tl",
+			"label": "Top Left Junction Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [-0.088, -0.118, 0.539],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
+		},
+		{
+			"id": "junction_screw_br",
+			"label": "Bottom Right Junction Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0.088, -0.242, 0.539],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "boiler_rocker",
+			"label": "Boiler Power Rocker",
+			"layerId": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				-0.045,
-				-0.18,
-				0.545
-			],
+			"role": "cover",
+			"pos": [-0.045, -0.18, 0.545],
 			"signalBindingOut": "isOn",
 			"templateArgs": {
 				"color": "#d94126",
 				"bezelColor": "#151920",
-				"size": [
-					0.058,
-					0.075,
-					0.03
-				],
+				"size": [0.058, 0.075, 0.03],
 				"rockerIndex": 0
 			}
 		},
 		{
 			"id": "heating_pilot_lamp",
+			"label": "Heating Status Lamp",
+			"layerId": "cover",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				0.055,
-				-0.18,
-				0.544
-			],
+			"role": "cover",
+			"pos": [0.055, -0.18, 0.544],
 			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"offColor": "#4a2218",

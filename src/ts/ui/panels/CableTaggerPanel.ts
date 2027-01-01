@@ -1,5 +1,6 @@
 import { ElectricalCatalog } from "../../simulation/ElectricalCatalog";
 import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface CableTaggerPanelOptions {
@@ -31,9 +32,9 @@ function getFixtureLabel(fx: ElectricalCatalogTypes.PlacedFixture | undefined): 
 
 export class CableTaggerPanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private selectedCableId: string | null;
 	private candidateCables: ElectricalCatalogTypes.PlacedCable[];
-	private unbindBackdrop: () => void;
 
 	constructor(opts: CableTaggerPanelOptions) {
 		this.candidateCables = opts.fixtureId
@@ -45,10 +46,12 @@ export class CableTaggerPanel {
 			this.candidateCables[0]?.id ??
 			null;
 
-		const win = DomBuilder.createAquaWindow({
+		this.dialog = new AquaDialog({
 			title: "Label Cable Run",
 			icon: "wrench",
 			testId: "tagger-modal-window",
+			ariaLabel: "Cable Tagger",
+			layer: "overlay",
 			onClose: opts.onClose,
 			closeTestId: "tagger-close-btn",
 			maxWidth: "460px",
@@ -189,22 +192,15 @@ export class CableTaggerPanel {
 			window.setTimeout(() => input.focus(), 10);
 		}
 
-		win.bodyEl.appendChild(body);
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-overlay-backdrop",
-				role: "dialog",
-				ariaLabel: "Cable Tagger",
-				attrs: { "aria-modal": "true" },
-			},
-			win.root,
-		);
-		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
+		this.dialog.bodyEl.appendChild(body);
+		this.root = this.dialog.root;
+	}
+
+	public bringToFront(): void {
+		this.dialog.bringToFront();
 	}
 
 	public dispose(): void {
-		this.unbindBackdrop();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

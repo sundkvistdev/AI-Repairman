@@ -1,4 +1,5 @@
 import { CheatCodeEngine } from "../../simulation/CheatCodeEngine";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface CheatHistoryEntry {
@@ -28,19 +29,22 @@ const PRESET_CODES = [
 
 export class CheatConsolePanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private godBadge: HTMLElement;
 	private historyBox: HTMLElement;
 	private inputEl: HTMLInputElement;
-	private unbindBackdrop: () => void;
 
 	constructor(opts: CheatConsolePanelOptions) {
-		const win = DomBuilder.createAquaWindow({
+		this.dialog = new AquaDialog({
 			title: "Command Console",
 			icon: "wrench",
 			testId: "cheat-modal-window",
+			ariaLabel: "Command Console",
+			layer: "overlay",
 			onClose: opts.onClose,
 			closeTestId: "cheat-close-btn",
 			width: "min(660px, calc(100vw - 32px))",
+			cascadeOffsetPx: 18,
 			statusText: "Press [~] or [Esc] to close console",
 		});
 
@@ -49,11 +53,11 @@ export class CheatConsolePanel {
 			text: "INSULATED PPE",
 			hidden: !opts.godMode,
 		});
-		win.toolbarEl.classList.remove("hidden");
-		win.toolbarEl.appendChild(
+		this.dialog.toolbarEl.classList.remove("hidden");
+		this.dialog.toolbarEl.appendChild(
 			DomBuilder.el("span", { className: "aqua-text-caption font-semibold", text: "Command Console" }),
 		);
-		win.toolbarEl.appendChild(this.godBadge);
+		this.dialog.toolbarEl.appendChild(this.godBadge);
 
 		this.inputEl = DomBuilder.el("input", {
 			id: "cheat-code-input",
@@ -124,22 +128,16 @@ export class CheatConsolePanel {
 			this.historyBox,
 			refGrid,
 		);
-		win.bodyEl.appendChild(body);
-
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-overlay-backdrop",
-				role: "dialog",
-				ariaLabel: "Command Console",
-				attrs: { "aria-modal": "true" },
-			},
-			win.root,
-		);
-		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
+		this.dialog.bodyEl.appendChild(body);
+		this.root = this.dialog.root;
 
 		this.update(opts.godMode, opts.history);
 		window.setTimeout(() => this.inputEl.focus(), 10);
+	}
+
+	public bringToFront(): void {
+		this.dialog.bringToFront();
+		this.inputEl.focus();
 	}
 
 	public update(godMode: boolean, history: CheatHistoryEntry[]): void {
@@ -160,7 +158,6 @@ export class CheatConsolePanel {
 	}
 
 	public dispose(): void {
-		this.unbindBackdrop();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

@@ -14,10 +14,65 @@ import { GraphicsSettingsTypes } from "../simulation/GraphicsSettingsTypes";
 import { PartSubpartUtils } from "../simulation/PartSubpartUtils";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { MeshBakeCache } from "../modeling/MeshBakeCache";
+import { EditorLayerUtils } from "../editor/EditorLayerUtils";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { DisposableResource, ThreeResourceDisposer } from "./ThreeResourceDisposer";
 
 const _encBox = new THREE.Box3();
+
+function classifyElementContainer(
+	el: PartCatalogLoaderTypes.PartGeometryElement,
+): "cover" | "internal" | "base" {
+	if (
+		EditorLayerUtils.isCoverLayerId(el.layerId) ||
+		el.role === "cover" ||
+		el.role === "screw"
+	) {
+		return "cover";
+	}
+	if (EditorLayerUtils.isInternalLayerId(el.layerId) || el.role === "internal") {
+		return "internal";
+	}
+	if (el.role === "leftRocker" || el.role === "rightRocker") {
+		if (el.layerId === "housing" || el.layerId === "base") {
+			return "base";
+		}
+		return "cover";
+	}
+	return "base";
+}
+
+function applyRockerElementPose(mesh: THREE.Mesh, isOn: boolean): void {
+	const restPos = (mesh.userData.restPos as [number, number, number] | undefined) ?? [
+		mesh.position.x,
+		mesh.position.y,
+		mesh.position.z,
+	];
+	const restRot = (mesh.userData.restRot as [number, number, number] | undefined) ?? [
+		mesh.rotation.x,
+		mesh.rotation.y,
+		mesh.rotation.z,
+	];
+	const elDef = mesh.userData.rockerElDef as PartCatalogLoaderTypes.PartGeometryElement | undefined;
+	const posOff = isOn ? elDef?.onPosOffset : elDef?.offPosOffset;
+	if (posOff) {
+		mesh.position.set(restPos[0] + posOff[0], restPos[1] + posOff[1], restPos[2] + posOff[2]);
+	} else {
+		mesh.position.set(restPos[0], restPos[1], restPos[2]);
+	}
+	const rotOffDeg = isOn ? elDef?.onRotDegOffset : elDef?.offRotDegOffset;
+	if (rotOffDeg) {
+		mesh.rotation.set(
+			restRot[0] + THREE.MathUtils.degToRad(rotOffDeg[0]),
+			restRot[1] + THREE.MathUtils.degToRad(rotOffDeg[1]),
+			restRot[2] + THREE.MathUtils.degToRad(rotOffDeg[2]),
+		);
+	} else if (!posOff) {
+		mesh.rotation.set(isOn ? -0.24 : 0.24, restRot[1], restRot[2]);
+	} else {
+		mesh.rotation.set(restRot[0], restRot[1], restRot[2]);
+	}
+}
 
 function collectTransparentEnclosures(meshes: THREE.Mesh[]): LightingPhysicsTypes.TransparentEnclosure[] {
 	const out: LightingPhysicsTypes.TransparentEnclosure[] = [];
@@ -57,6 +112,7 @@ export interface FixtureVisualHandle extends DisposableResource {
 	fixtureId: string;
 	group: THREE.Group;
 	coverGroup: THREE.Group;
+	internalGroup: THREE.Group;
 	leftRockerMesh?: THREE.Mesh;
 	rightRockerMesh?: THREE.Mesh;
 	bulbGroup: THREE.Group;
@@ -74,6 +130,8 @@ export interface PropVisualHandle extends DisposableResource {
 	propId: string;
 	partId: string;
 	group: THREE.Group;
+	coverGroup: THREE.Group;
+	internalGroup: THREE.Group;
 	subpartHandles: PartSubpartEngineTypes.SubpartRuntimeHandle[];
 	signalOverrides?: Record<string, number | boolean | string>;
 	partMeshes: THREE.Mesh[];
@@ -283,8 +341,13 @@ export const FixtureMeshes = {
 		orientGroupToNormal(group, fixture.normal);
 
 		const coverGroup = new THREE.Group();
+		coverGroup.name = "coverGroup";
+		const internalGroup = new THREE.Group();
+		internalGroup.name = "internalGroup";
 		const bulbGroup = new THREE.Group();
+		bulbGroup.name = "bulbGroup";
 		group.add(coverGroup);
+		group.add(internalGroup);
 		group.add(bulbGroup);
 
 		let leftRockerMesh: THREE.Mesh | undefined;
@@ -298,6 +361,10 @@ export const FixtureMeshes = {
 
 		if (geoDef) {
 			geoDef.elements.forEach((el, elIdx) => {
+				const bucket = classifyElementContainer(el);
+				const targetContainer =
+					bucket === "cover" ? coverGroup : bucket === "internal" ? internalGroup : group;
+
 				if (el.shape === "chain") {
 					const links = el.links ?? 6;
 					const startZ = el.startZ ?? 0.08;
@@ -309,7 +376,7 @@ export const FixtureMeshes = {
 						link.position.z = startZ + l * stepZ;
 						if (l % 2 === 1) link.rotation.y = Math.PI / 2;
 						link.userData.partElIndex = elIdx;
-						group.add(link);
+						targetContainer.add(link);
 						partMeshes.push(link);
 					}
 					return;
@@ -320,25 +387,22 @@ export const FixtureMeshes = {
 				mesh.userData.partElIndex = elIdx;
 				partMeshes.push(mesh);
 
-				if (el.role === "cover") {
-					coverGroup.add(mesh);
-				} else if (el.role === "leftRocker") {
+				if (el.role === "leftRocker") {
 					leftRockerMesh = mesh;
-					if (fixture.kind === "breaker" || fixture.kind === "appliance") {
-						group.add(mesh);
-					} else {
-						coverGroup.add(mesh);
-					}
+					mesh.userData.restPos = [mesh.position.x, mesh.position.y, mesh.position.z];
+					mesh.userData.restRot = [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z];
+					mesh.userData.rockerElDef = el;
 				} else if (el.role === "rightRocker") {
 					rightRockerMesh = mesh;
-					coverGroup.add(mesh);
+					mesh.userData.restPos = [mesh.position.x, mesh.position.y, mesh.position.z];
+					mesh.userData.restRot = [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z];
+					mesh.userData.rockerElDef = el;
 				} else if (el.role === "heatIndicator") {
 					const mat = mesh.material as THREE.MeshStandardMaterial;
 					heatIndicatorMats.push(mat);
-					group.add(mesh);
-				} else {
-					group.add(mesh);
 				}
+
+				targetContainer.add(mesh);
 			});
 
 			// Build modular JSON subpart hierarchy (rocker_switch, indicator_bulb, light_source, etc.)
@@ -349,34 +413,8 @@ export const FixtureMeshes = {
 				palette,
 				allowLights,
 				partMeshes,
+				internalGroup,
 			);
-
-			// Render terminal posts for switches / lamps driven by part JSON metadata
-			const defs = ElectricalCatalog.getTerminalsForFixture(fixture);
-			if (geoDef.terminalPostMode === "ring") {
-				defs.forEach((d, idx) => {
-					const angle = (idx / Math.max(1, defs.length)) * Math.PI * 2;
-					const post = new THREE.Mesh(
-						new THREE.CylinderGeometry(0.009, 0.009, 0.02, 8),
-						d.id === "PE" ? palette.steelBrushed : palette.copperTerminal,
-					);
-					post.rotation.x = Math.PI / 2;
-					post.position.set(Math.cos(angle) * 0.024, Math.sin(angle) * 0.024, 0.038);
-					group.add(post);
-					partMeshes.push(post);
-				});
-			} else if (geoDef.terminalPostMode === "linear") {
-				defs.forEach((d, idx) => {
-					const post = new THREE.Mesh(
-						new THREE.CylinderGeometry(0.01, 0.01, 0.024, 8),
-						d.id === "PE" ? palette.steelBrushed : palette.copperTerminal,
-					);
-					post.rotation.x = Math.PI / 2;
-					post.position.set(-0.028 + idx * 0.028, 0, 0.058);
-					group.add(post);
-					partMeshes.push(post);
-				});
-			}
 		}
 
 		coverGroup.visible = !fixture.coverRemoved;
@@ -474,7 +512,7 @@ export const FixtureMeshes = {
 		}
 		if (leftRockerMesh) {
 			leftRockerMesh.userData.fixtureId = fixture.id;
-			if (!interactableSubMeshes.includes(leftRockerMesh) && (fixture.kind === "switch" || fixture.kind === "breaker" || fixture.kind === "appliance")) {
+			if (!interactableSubMeshes.includes(leftRockerMesh)) {
 				interactableSubMeshes.push(leftRockerMesh);
 			}
 		}
@@ -498,6 +536,7 @@ export const FixtureMeshes = {
 			fixtureId: fixture.id,
 			group,
 			coverGroup,
+			internalGroup,
 			leftRockerMesh,
 			rightRockerMesh,
 			bulbGroup,
@@ -542,7 +581,7 @@ export const FixtureMeshes = {
 				const invGroupMat = new THREE.Matrix4().copy(handle.group.matrixWorld).invert();
 				const subBox = new THREE.Box3();
 				focusSubObject.traverse((child) => {
-					if (child instanceof THREE.Mesh && !child.userData.isEditorOnlyProxy && child.geometry) {
+					if (child instanceof THREE.Mesh && child.visible && !child.userData.isEditorOnlyProxy && child.geometry) {
 						child.geometry.computeBoundingBox();
 						if (child.geometry.boundingBox) {
 							const b = child.geometry.boundingBox
@@ -594,17 +633,13 @@ export const FixtureMeshes = {
 		handle.coverGroup.visible = !fixture.coverRemoved && !exploded;
 
 		if (handle.leftRockerMesh) {
-			if (fixture.kind === "breaker") {
-				handle.leftRockerMesh.position.y = fixture.leftRockerOn ? 0.115 : 0.075;
-			} else {
-				handle.leftRockerMesh.rotation.x = fixture.leftRockerOn ? -0.24 : 0.24;
-			}
+			applyRockerElementPose(handle.leftRockerMesh, fixture.leftRockerOn);
 		}
 		if (handle.rightRockerMesh) {
-			handle.rightRockerMesh.rotation.x = fixture.rightRockerOn ? -0.24 : 0.24;
+			applyRockerElementPose(handle.rightRockerMesh, fixture.rightRockerOn);
 		}
 
-		if (fixture.kind === "appliance" && handle.heatIndicatorMats.length > 0) {
+		if (handle.heatIndicatorMats.length > 0) {
 			const heating = signalData.heatingActive && !exploded;
 			for (const mat of handle.heatIndicatorMats) {
 				if (heating) {
@@ -700,7 +735,11 @@ export const FixtureMeshes = {
 		}
 
 		const coverGroup = new THREE.Group();
+		coverGroup.name = "coverGroup";
+		const internalGroup = new THREE.Group();
+		internalGroup.name = "internalGroup";
 		group.add(coverGroup);
+		group.add(internalGroup);
 		const partMeshes: THREE.Mesh[] = [];
 		const geoDef = ElectricalCatalog.getGeometryForProp(prop.partId);
 		const meta = ElectricalCatalog.getMetaForProp(prop.partId);
@@ -715,7 +754,10 @@ export const FixtureMeshes = {
 				}
 				mesh.userData.partElIndex = elIdx;
 				partMeshes.push(mesh);
-				group.add(mesh);
+				const bucket = classifyElementContainer(el);
+				const targetContainer =
+					bucket === "cover" ? coverGroup : bucket === "internal" ? internalGroup : group;
+				targetContainer.add(mesh);
 			});
 
 			subpartHandles = PartSubpartEngine.buildSubpartTree(
@@ -725,6 +767,7 @@ export const FixtureMeshes = {
 				palette,
 				allowLights,
 				partMeshes,
+				internalGroup,
 			);
 		}
 
@@ -757,6 +800,8 @@ export const FixtureMeshes = {
 			propId: prop.id,
 			partId: prop.partId,
 			group,
+			coverGroup,
+			internalGroup,
 			subpartHandles,
 			signalOverrides: prop.signalOverrides,
 			partMeshes,

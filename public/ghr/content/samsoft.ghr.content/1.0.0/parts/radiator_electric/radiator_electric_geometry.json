@@ -1,185 +1,219 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.95,
-		0.62,
-		0.36
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "linear",
+	"hitboxSize": [0.95, 0.62, 0.36],
+	"screws": [
+		{ "id": "ctrl_screw_top", "label": "Upper Control Cover Screw", "pos": [0.35, 0.106, 0.146], "headType": "slotted", "turnsRequired": 3 },
+		{ "id": "ctrl_screw_bot", "label": "Lower Control Cover Screw", "pos": [0.35, -0.106, 0.146], "headType": "slotted", "turnsRequired": 3 }
+	],
 	"elements": [
 		{
+			"id": "wall_mount_plate",
+			"label": "Wall Mounting Plate",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.76,
-				0.44,
-				0.03
-			],
-			"pos": [
-				0,
-				0,
-				0.018
-			],
+			"size": [0.76, 0.44, 0.03],
+			"pos": [0, 0, 0.018],
 			"material": "ironRustic"
 		},
 		{
+			"id": "radiator_chassis",
+			"label": "Convection Chassis",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.84,
-				0.5,
-				0.095
-			],
-			"pos": [
-				0,
-				0,
-				0.075
-			],
+			"size": [0.84, 0.5, 0.095],
+			"pos": [0, 0, 0.075],
 			"material": "#d8d6cf",
 			"roughness": 0.42
 		},
 		{
+			"id": "top_grille",
+			"label": "Upper Vent Grille",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.72,
-				0.04,
-				0.098
-			],
-			"pos": [
-				0,
-				0.21,
-				0.08
-			],
+			"size": [0.72, 0.04, 0.098],
+			"pos": [0, 0.21, 0.08],
 			"material": "#2f343d"
 		},
 		{
+			"id": "fin_1",
+			"label": "Radiator Fin 1",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.06,
-				0.36,
-				0.11
-			],
-			"pos": [
-				-0.31,
-				0,
-				0.08
-			],
+			"size": [0.06, 0.36, 0.11],
+			"pos": [-0.31, 0, 0.08],
 			"material": "#e5e3dc"
 		},
 		{
+			"id": "fin_2",
+			"label": "Radiator Fin 2",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.06,
-				0.36,
-				0.11
-			],
-			"pos": [
-				-0.18,
-				0,
-				0.08
-			],
+			"size": [0.06, 0.36, 0.11],
+			"pos": [-0.18, 0, 0.08],
 			"material": "#e5e3dc"
 		},
 		{
+			"id": "fin_3",
+			"label": "Radiator Fin 3",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.06,
-				0.36,
-				0.11
-			],
-			"pos": [
-				-0.05,
-				0,
-				0.08
-			],
+			"size": [0.06, 0.36, 0.11],
+			"pos": [-0.05, 0, 0.08],
 			"material": "#e5e3dc"
 		},
 		{
+			"id": "fin_4",
+			"label": "Radiator Fin 4",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.06,
-				0.36,
-				0.11
-			],
-			"pos": [
-				0.08,
-				0,
-				0.08
-			],
+			"size": [0.06, 0.36, 0.11],
+			"pos": [0.08, 0, 0.08],
 			"material": "#e5e3dc"
 		},
 		{
+			"id": "fin_5",
+			"label": "Radiator Fin 5",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.06,
-				0.36,
-				0.11
-			],
-			"pos": [
-				0.21,
-				0,
-				0.08
-			],
+			"size": [0.06, 0.36, 0.11],
+			"pos": [0.21, 0, 0.08],
 			"material": "#e5e3dc"
 		},
 		{
+			"id": "internal_terminal_strip",
+			"label": "Internal Ceramic Terminal Strip",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"size": [0.08, 0.16, 0.014],
+			"pos": [0.35, -0.02, 0.123],
+			"material": "#d8d3c8",
+			"roughness": 0.72
+		},
+		{
+			"id": "terminal_l",
+			"label": "L Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.35, 0.02, 0.128],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_n",
+			"label": "N Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.35, -0.02, 0.128],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_pe",
+			"label": "PE Ground Stud",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.35, -0.06, 0.128],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed"
+		},
+		{
+			"id": "control_cover",
+			"label": "Side Control Cover",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "box",
-			"size": [
-				0.14,
-				0.26,
-				0.025
-			],
-			"pos": [
-				0.35,
-				0,
-				0.132
-			],
+			"size": [0.14, 0.26, 0.025],
+			"pos": [0.35, 0, 0.132],
 			"material": "#252932"
+		},
+		{
+			"id": "ctrl_screw_top",
+			"label": "Upper Control Cover Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0.35, 0.106, 0.146],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
+		},
+		{
+			"id": "ctrl_screw_bot",
+			"label": "Lower Control Cover Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0.35, -0.106, 0.146],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "power_rocker",
+			"label": "Radiator Power Rocker",
+			"layerId": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				0.35,
-				0.05,
-				0.148
-			],
+			"role": "cover",
+			"pos": [0.35, 0.05, 0.148],
 			"signalBindingOut": "isOn",
 			"templateArgs": {
 				"color": "#d94126",
 				"bezelColor": "#1b1f26",
-				"size": [
-					0.048,
-					0.068,
-					0.024
-				],
+				"size": [0.048, 0.068, 0.024],
 				"rockerIndex": 0
 			}
 		},
 		{
 			"id": "element_glow_bar",
+			"label": "Heating Element Indicator",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				-0.03,
-				0.195,
-				0.128
-			],
-			"scale": [
-				3.8,
-				0.9,
-				0.8
-			],
+			"pos": [-0.03, 0.195, 0.128],
+			"scale": [3.8, 0.9, 0.8],
 			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"offColor": "#4a2218",
@@ -190,13 +224,11 @@
 		},
 		{
 			"id": "heater_warm_glow",
+			"label": "Convection Warm Light",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "light_source",
-			"pos": [
-				0,
-				0.16,
-				0.22
-			],
+			"pos": [0, 0.16, 0.22],
 			"signalBindingIn": "heatingActive",
 			"templateArgs": {
 				"lightType": "point",

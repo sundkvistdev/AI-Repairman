@@ -103,6 +103,8 @@ export namespace AssetLibraryTypes {
 		source: "builtin" | "uploaded";
 		category: string;
 		mimeType: string;
+		audioFilePath?: string;
+		variationFilePaths?: string[];
 		dataUrl?: string;
 		durationSec?: number;
 		isCustom?: boolean;

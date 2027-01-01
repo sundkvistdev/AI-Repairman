@@ -8,13 +8,14 @@
 	load_var frontDoorOpen
 	not
 	save_var frontDoorOpen
-	call_ext "playSound" "door"
 	load_var frontDoorOpen
 	jmp_if_false @closeDoor
+	call_ext "playSound" "door_open"
 	call_ext "rotateObject" "frontDoor" 0 -82 0 "set"
 	call_ext "hint" "$lang:routine.frontDoor.openHint" 2.6
 	ret
 closeDoor:
+	call_ext "playSound" "door_close"
 	call_ext "rotateObject" "frontDoor" 0 0 0 "set"
 	call_ext "hint" "$lang:routine.frontDoor.closedHint" 2.2
 	ret

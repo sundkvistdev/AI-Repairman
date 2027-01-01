@@ -1,8 +1,9 @@
 {
 	"type": "samsoft.ghr.Sound",
 	"id": "switch_off",
-	"name": "Switch Click Off",
+	"name": "Light Switch Off",
 	"source": "builtin",
 	"category": "Electrical",
-	"mimeType": "audio/wav"
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/light_switch_off.mp3"
 }

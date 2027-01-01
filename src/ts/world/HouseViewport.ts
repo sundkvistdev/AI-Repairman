@@ -1594,6 +1594,15 @@ export class HouseViewport {
 		}
 	};
 
+	private isObjectChainVisible(obj: THREE.Object3D): boolean {
+		let cur: THREE.Object3D | null = obj;
+		while (cur) {
+			if (!cur.visible) return false;
+			cur = cur.parent;
+		}
+		return true;
+	}
+
 	private performCrosshairRaycast(): {
 		fixtureId: string | null;
 		fixtureSubObject: THREE.Object3D | null;
@@ -1628,7 +1637,9 @@ export class HouseViewport {
 		const fixtureSubTargets: THREE.Object3D[] = [];
 		for (const h of this.fixtureHandles.values()) {
 			for (const sub of h.interactableSubMeshes) {
-				fixtureSubTargets.push(sub);
+				if (this.isObjectChainVisible(sub)) {
+					fixtureSubTargets.push(sub);
+				}
 			}
 		}
 		const hitFixtureSub =
@@ -2384,6 +2395,7 @@ export class HouseViewport {
 		);
 		_euler.set(this.pitch, this.yaw, 0, "YXZ");
 		this.camera.quaternion.setFromEuler(_euler);
+		this.camera.updateMatrixWorld();
 	}
 
 	private tick = (): void => {

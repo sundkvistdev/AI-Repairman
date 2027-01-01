@@ -1,0 +1,14 @@
+{
+	"type": "samsoft.ghr.Sound",
+	"id": "breaker_pop",
+	"name": "Circuit Breaker Pop",
+	"source": "builtin",
+	"category": "Electrical",
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/cb_pop1.mp3",
+	"variationFilePaths": [
+		"mp3/cb_pop1.mp3",
+		"mp3/cb_pop2.mp3",
+		"mp3/cb_pop3.mp3"
+	]
+}

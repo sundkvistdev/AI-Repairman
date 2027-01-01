@@ -1,77 +1,187 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.36,
-		0.44,
-		0.24
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "none",
+	"hitboxSize": [0.36, 0.44, 0.24],
 	"colliders": [
 		{
 			"id": "armor_station_col",
 			"label": "Armored Enclosure Collider",
 			"enabled": true,
-			"pos": [
-				0,
-				0.22,
-				0
-			],
-			"size": [
-				0.32,
-				0.4,
-				0.18
-			]
+			"pos": [0, 0.22, 0],
+			"size": [0.32, 0.4, 0.18]
 		}
+	],
+	"screws": [
+		{ "id": "armor_bolt_tl", "label": "Top Left Armor Bolt", "pos": [-0.115, 0.37, 0.032], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "armor_bolt_tr", "label": "Top Right Armor Bolt", "pos": [0.115, 0.37, 0.032], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "armor_bolt_bl", "label": "Bottom Left Armor Bolt", "pos": [-0.115, 0.07, 0.032], "headType": "hex", "turnsRequired": 3 },
+		{ "id": "armor_bolt_br", "label": "Bottom Right Armor Bolt", "pos": [0.115, 0.07, 0.032], "headType": "hex", "turnsRequired": 3 }
 	],
 	"elements": [
 		{
 			"id": "steel_body",
 			"label": "Cast Steel Housing",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
 			"material": "steelBrushed",
-			"pos": [
-				0,
-				0.22,
-				-0.025
-			],
-			"size": [
-				0.3,
-				0.38,
-				0.1
-			],
+			"pos": [0, 0.22, -0.035],
+			"size": [0.3, 0.38, 0.08],
+			"castShadow": true
+		},
+		{
+			"id": "contactor_base",
+			"label": "Phenolic Contactor Block",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"material": "#26201b",
+			"pos": [0, 0.21, 0.008],
+			"size": [0.22, 0.24, 0.014]
+		},
+		{
+			"id": "terminal_l_in",
+			"label": "Line In Lug",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.01,
+			"radiusBottom": 0.01,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [-0.06, 0.26, 0.015],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_load_out",
+			"label": "Load Out Lug",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.01,
+			"radiusBottom": 0.01,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [0.06, 0.26, 0.015],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_pe",
+			"label": "Armor Ground Lug",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.009,
+			"radiusBottom": 0.009,
+			"height": 0.014,
+			"segments": 10,
+			"pos": [0, 0.13, 0.015],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed"
+		},
+		{
+			"id": "armor_front_hatch",
+			"label": "Armored Steel Front Plate",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"material": "ironRustic",
+			"pos": [0, 0.22, 0.018],
+			"size": [0.295, 0.375, 0.018],
 			"castShadow": true
 		},
 		{
 			"id": "top_flange",
 			"label": "Brass Escutcheon",
-			"role": "base",
+			"layerId": "cover",
+			"role": "cover",
 			"shape": "box",
 			"material": "brassPolished",
-			"pos": [
-				0,
-				0.35,
-				0.03
-			],
-			"size": [
-				0.22,
-				0.08,
-				0.014
-			],
+			"pos": [0, 0.35, 0.03],
+			"size": [0.22, 0.08, 0.014],
 			"castShadow": true
+		},
+		{
+			"id": "armor_bolt_tl",
+			"label": "Top Left Armor Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.01,
+			"segments": 6,
+			"pos": [-0.115, 0.37, 0.031],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "armor_bolt_tr",
+			"label": "Top Right Armor Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.01,
+			"segments": 6,
+			"pos": [0.115, 0.37, 0.031],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "armor_bolt_bl",
+			"label": "Bottom Left Armor Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.01,
+			"segments": 6,
+			"pos": [-0.115, 0.07, 0.031],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
+		},
+		{
+			"id": "armor_bolt_br",
+			"label": "Bottom Right Armor Bolt",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.01,
+			"segments": 6,
+			"pos": [0.115, 0.07, 0.031],
+			"rotDeg": [90, 0, 0],
+			"material": "brassPolished",
+			"headType": "hex",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "jewel_lamp",
 			"label": "Cyan Status Jewel",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				0,
-				0.35,
-				0.044
-			],
+			"pos": [0, 0.35, 0.044],
 			"signalBindingIn": "isOn",
 			"templateArgs": {
 				"radius": 0.026,
@@ -87,24 +197,18 @@
 		{
 			"id": "master_rocker",
 			"label": "Brass Master Rocker",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				0,
-				0.16,
-				0.04
-			],
+			"pos": [0, 0.16, 0.04],
 			"signalBindingOut": "isOn",
 			"templateArgs": {
 				"paddleColor": "#f59e0b",
 				"paddleMaterial": "brassPolished",
 				"bezelColor": "#1e293b",
 				"bezelMaterial": "ironRustic",
-				"size": [
-					0.078,
-					0.105,
-					0.03
-				],
+				"size": [0.078, 0.105, 0.03],
 				"rockerIndex": 0
 			}
 		}

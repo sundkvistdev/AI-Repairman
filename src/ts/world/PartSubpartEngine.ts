@@ -6,11 +6,21 @@ import { PartSubpartUtils } from "../simulation/PartSubpartUtils";
 import { RotationDegreesUtils } from "../simulation/RotationDegreesUtils";
 import { MeshBakeCache } from "../modeling/MeshBakeCache";
 import { AssetMaterialFactory } from "./AssetMaterialFactory";
+import { EditorLayerUtils } from "../editor/EditorLayerUtils";
 import { HouseMaterialPalette } from "./HouseMaterials";
 import { LightingPhysics } from "./LightingPhysics";
 import { LightingPhysicsTypes } from "./LightingPhysicsTypes";
 import { PartSubpartEngineTypes } from "./PartSubpartEngineTypes";
 import { ThreeResourceDisposer } from "./ThreeResourceDisposer";
+
+function isObjectChainVisible(obj?: THREE.Object3D): boolean {
+	let cur: THREE.Object3D | null | undefined = obj;
+	while (cur) {
+		if (!cur.visible) return false;
+		cur = cur.parent;
+	}
+	return true;
+}
 
 let cachedFlareTexture: THREE.CanvasTexture | null = null;
 
@@ -162,6 +172,7 @@ export const PartSubpartEngine = {
 		palette: HouseMaterialPalette,
 		allowLights: boolean,
 		collectMeshes: THREE.Mesh[],
+		internalGroup?: THREE.Group,
 	): PartSubpartEngineTypes.SubpartRuntimeHandle[] {
 		const handles: PartSubpartEngineTypes.SubpartRuntimeHandle[] = [];
 		if (!subparts || subparts.length === 0) {
@@ -216,8 +227,25 @@ export const PartSubpartEngine = {
 					(typeof args.routineId === "string" ? args.routineId : undefined);
 			}
 
-			// Decide attachment container at top level
-			const targetParent = parent === rootGroup && node.role === "cover" ? coverGroup : parent;
+			// Decide attachment container at top level from layerId and role
+			let targetParent: THREE.Object3D = parent;
+			if (parent === rootGroup) {
+				const isCover =
+					EditorLayerUtils.isCoverLayerId(node.layerId) ||
+					node.role === "cover" ||
+					node.role === "screw" ||
+					((node.role === "leftRocker" || node.role === "rightRocker") &&
+						!EditorLayerUtils.isInternalLayerId(node.layerId) &&
+						node.layerId !== "housing");
+				const isInternal =
+					!isCover &&
+					(EditorLayerUtils.isInternalLayerId(node.layerId) || node.role === "internal");
+				if (isCover) {
+					targetParent = coverGroup;
+				} else if (isInternal && internalGroup) {
+					targetParent = internalGroup;
+				}
+			}
 			targetParent.add(nodeGroup);
 
 			const tagSubMesh = (m: THREE.Mesh) => {
@@ -337,6 +365,7 @@ export const PartSubpartEngine = {
 
 				handles.push({
 					kind: "rocker_switch",
+					rootGroup: nodeGroup,
 					pivot: paddle,
 					rockerIndex: args.rockerIndex === 1 ? 1 : 0,
 					flipAxis: args.flipAxis ?? "x",
@@ -405,6 +434,7 @@ export const PartSubpartEngine = {
 
 				handles.push({
 					kind: "indicator_bulb",
+					rootGroup: nodeGroup,
 					lensMat,
 					offColor: offCol,
 					onColor: onCol,
@@ -527,6 +557,7 @@ export const PartSubpartEngine = {
 
 				handles.push({
 					kind: "light_source",
+					rootGroup: nodeGroup,
 					lightType,
 					light,
 					flareSprite,
@@ -608,10 +639,11 @@ export const PartSubpartEngine = {
 
 		// Pass 2: Process indicators and light emitters driven by the signal bus
 		for (const h of handles) {
+			const chainVisible = isObjectChainVisible(h.rootGroup);
 			if (h.kind === "indicator_bulb") {
 				const rawVal = resolveBusSignal(bus, h.signalBindingIn, h.subpartIdPath);
 				let activeRatio = 0;
-				if (!options.exploded) {
+				if (!options.exploded && chainVisible) {
 					if (typeof rawVal === "boolean") {
 						activeRatio = rawVal ? 1 : 0;
 					} else if (typeof rawVal === "number") {
@@ -643,7 +675,7 @@ export const PartSubpartEngine = {
 				}
 			} else if (h.kind === "light_source") {
 				let outputFactor = 0;
-				if (!options.exploded) {
+				if (!options.exploded && chainVisible) {
 					if (h.useInstalledBulb) {
 						outputFactor = bus.bulbBrightness;
 						if (bus.bulbColor) {

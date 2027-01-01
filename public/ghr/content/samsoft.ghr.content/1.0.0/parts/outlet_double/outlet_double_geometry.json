@@ -1,138 +1,315 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.34,
-		0.24,
-		0.34
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "ring",
+	"hitboxSize": [0.34, 0.24, 0.34],
+	"screws": [
+		{
+			"id": "left_cover_screw",
+			"label": "Left Socket Screw",
+			"pos": [-0.062, 0, 0.05],
+			"headType": "slotted",
+			"turnsRequired": 3
+		},
+		{
+			"id": "right_cover_screw",
+			"label": "Right Socket Screw",
+			"pos": [0.062, 0, 0.05],
+			"headType": "slotted",
+			"turnsRequired": 3
+		}
+	],
 	"elements": [
 		{
+			"id": "double_wall_box",
+			"label": "Dual Flush Wall Box",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.22,
-				0.11,
-				0.034
-			],
-			"pos": [
-				0,
-				0,
-				0.014
-			],
+			"size": [0.22, 0.11, 0.034],
+			"pos": [0, 0, 0.014],
 			"material": "ironRustic"
 		},
 		{
+			"id": "double_yoke",
+			"label": "Steel Mounting Frame",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
-			"size": [
-				0.23,
-				0.115,
-				0.008
-			],
-			"pos": [
-				0,
-				0,
-				0.03
-			],
+			"size": [0.232, 0.116, 0.008],
+			"pos": [0, 0, 0.03],
 			"material": "steelBrushed"
 		},
 		{
+			"id": "ceramic_bridge",
+			"label": "Dual Ceramic Carrier",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"size": [0.204, 0.084, 0.012],
+			"pos": [0, 0, 0.035],
+			"material": "#d8d3c8",
+			"roughness": 0.72
+		},
+		{
+			"id": "copper_bus_jumper",
+			"label": "Internal Brass Jumper Rail",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"size": [0.165, 0.012, 0.005],
+			"pos": [0, -0.022, 0.041],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "pe_rail",
+			"label": "PE Ground Bus Bar",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"size": [0.16, 0.012, 0.005],
+			"pos": [0, 0.03, 0.041],
+			"material": "brassPolished"
+		},
+		{
+			"id": "l_terminal_lug",
+			"label": "L Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [-0.085, -0.022, 0.042],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "n_terminal_lug",
+			"label": "N Copper Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.085, -0.022, 0.042],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "pe_terminal_lug",
+			"label": "PE Ground Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.007,
+			"radiusBottom": 0.007,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0, 0.03, 0.042],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed"
+		},
+		{
+			"id": "double_faceplate_carved",
+			"label": "Dual Recessed Schuko Faceplate (CSG)",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "box",
-			"size": [
-				0.26,
-				0.135,
-				0.018
-			],
-			"pos": [
-				0,
-				0,
-				0.04
-			],
+			"size": [0.264, 0.142, 0.024],
+			"pos": [0, 0, 0.048],
 			"material": "#ebe6dc",
-			"roughness": 0.45
+			"roughness": 0.42,
+			"csgRecipe": [
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [-0.062, 0, 0.006],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.04,
+						"radiusBottom": 0.04,
+						"height": 0.018,
+						"segments": 16
+					}
+				},
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [0.062, 0, 0.006],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.04,
+						"radiusBottom": 0.04,
+						"height": 0.018,
+						"segments": 16
+					}
+				}
+			]
 		},
 		{
-			"role": "cover",
-			"shape": "cylinder",
-			"radiusTop": 0.042,
-			"radiusBottom": 0.042,
-			"height": 0.014,
-			"segments": 20,
-			"pos": [
-				-0.062,
-				0,
-				0.047
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
-			"material": "#262a33"
-		},
-		{
-			"role": "cover",
-			"shape": "cylinder",
-			"radiusTop": 0.042,
-			"radiusBottom": 0.042,
-			"height": 0.014,
-			"segments": 20,
-			"pos": [
-				0.062,
-				0,
-				0.047
-			],
-			"rot": [
-				1.5708,
-				0,
-				0
-			],
-			"material": "#262a33"
-		},
-		{
+			"id": "left_well_floor",
+			"label": "Left Perforated Socket Insert (CSG)",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "box",
-			"size": [
-				0.009,
-				0.012,
-				0.014
-			],
-			"pos": [
-				-0.062,
-				0.036,
-				0.052
-			],
+			"size": [0.088, 0.088, 0.008],
+			"pos": [-0.062, 0, 0.046],
+			"material": "#dcd6c8",
+			"roughness": 0.48,
+			"csgRecipe": [
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [-0.018, 0, 0],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.0046,
+						"radiusBottom": 0.0046,
+						"height": 0.018,
+						"segments": 10
+					}
+				},
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [0.018, 0, 0],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.0046,
+						"radiusBottom": 0.0046,
+						"height": 0.018,
+						"segments": 10
+					}
+				}
+			]
+		},
+		{
+			"id": "right_well_floor",
+			"label": "Right Perforated Socket Insert (CSG)",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"size": [0.088, 0.088, 0.008],
+			"pos": [0.062, 0, 0.046],
+			"material": "#dcd6c8",
+			"roughness": 0.48,
+			"csgRecipe": [
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [-0.018, 0, 0],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.0046,
+						"radiusBottom": 0.0046,
+						"height": 0.018,
+						"segments": 10
+					}
+				},
+				{
+					"op": "subtract",
+					"operand": {
+						"kind": "cylinder",
+						"pos": [0.018, 0, 0],
+						"rotDeg": [90, 0, 0],
+						"radiusTop": 0.0046,
+						"radiusBottom": 0.0046,
+						"height": 0.018,
+						"segments": 10
+					}
+				}
+			]
+		},
+		{
+			"id": "left_pin_shadow",
+			"label": "Left Pin Cavity Backdrop",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"size": [0.056, 0.02, 0.003],
+			"pos": [-0.062, 0, 0.041],
+			"material": "#0b0d12"
+		},
+		{
+			"id": "right_pin_shadow",
+			"label": "Right Pin Cavity Backdrop",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"size": [0.056, 0.02, 0.003],
+			"pos": [0.062, 0, 0.041],
+			"material": "#0b0d12"
+		},
+		{
+			"id": "left_ground_top",
+			"label": "Left Upper Ground Clip",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"size": [0.009, 0.012, 0.014],
+			"pos": [-0.062, 0.036, 0.054],
 			"material": "brassPolished"
 		},
 		{
+			"id": "right_ground_top",
+			"label": "Right Upper Ground Clip",
+			"layerId": "cover",
 			"role": "cover",
 			"shape": "box",
-			"size": [
-				0.009,
-				0.012,
-				0.014
-			],
-			"pos": [
-				0.062,
-				0.036,
-				0.052
-			],
+			"size": [0.009, 0.012, 0.014],
+			"pos": [0.062, 0.036, 0.054],
 			"material": "brassPolished"
+		},
+		{
+			"id": "left_cover_screw",
+			"label": "Left Socket Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.006,
+			"segments": 10,
+			"pos": [-0.062, 0, 0.051],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
+		},
+		{
+			"id": "right_cover_screw",
+			"label": "Right Socket Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.0055,
+			"radiusBottom": 0.0055,
+			"height": 0.006,
+			"segments": 10,
+			"pos": [0.062, 0, 0.051],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "neon_power_pilot",
+			"label": "Cover Neon Power Pilot",
+			"layerId": "cover",
 			"type": "subpart",
 			"template": "indicator_bulb",
 			"role": "cover",
-			"pos": [
-				0,
-				0.044,
-				0.049
-			],
+			"pos": [0, 0.044, 0.059],
 			"signalBindingIn": "voltage",
 			"templateArgs": {
 				"offColor": "#281a18",

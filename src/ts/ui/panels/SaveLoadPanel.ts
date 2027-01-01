@@ -1,5 +1,6 @@
 import { MissionCatalog } from "../../simulation/MissionCatalog";
 import { SaveGameManagerTypes } from "../../simulation/SaveGameManagerTypes";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface SaveLoadPanelOptions {
@@ -14,24 +15,28 @@ export interface SaveLoadPanelOptions {
 
 export class SaveLoadPanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private noticeBanner: HTMLElement;
 	private listWrap: HTMLElement;
 	private canSave: boolean;
-	private unbindBackdrop: () => void;
 	private readonly opts: SaveLoadPanelOptions;
 
 	constructor(opts: SaveLoadPanelOptions) {
 		this.opts = opts;
 		this.canSave = opts.canSave;
 
-		const win = DomBuilder.createAquaWindow({
+		this.dialog = new AquaDialog({
 			title: "Save & Load Shift",
 			icon: "save",
 			testId: "saves-modal-window",
+			ariaLabel: "Save and Load Shift",
+			layer: "overlay",
 			onClose: opts.onClose,
 			closeTestId: "saves-close-btn",
 			width: "min(680px, calc(100vw - 32px))",
 			height: "min(540px, calc(100vh - 32px))",
+			maximizable: true,
+			cascadeOffsetPx: 22,
 			statusText: "F5 Quick Save (Slot 1) · F9 Quick Load (Slot 1) · Autosave before 3 AM inspection",
 		});
 
@@ -44,22 +49,16 @@ export class SaveLoadPanel {
 
 		this.listWrap = DomBuilder.el("div", { className: "space-y-2" });
 		const body = DomBuilder.el("div", { className: "aqua-panel min-h-full p-4" }, this.noticeBanner, this.listWrap);
-		win.bodyEl.className = "aqua-window-body aqua-scroll";
-		win.bodyEl.appendChild(body);
+		this.dialog.bodyEl.className = "aqua-window-body aqua-scroll";
+		this.dialog.bodyEl.appendChild(body);
 
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-overlay-backdrop",
-				role: "dialog",
-				ariaLabel: "Save and Load Shift",
-				attrs: { "aria-modal": "true" },
-			},
-			win.root,
-		);
-		this.unbindBackdrop = DomBuilder.bindBackdropClose(this.root, opts.onClose);
+		this.root = this.dialog.root;
 
 		this.renderSlots(opts.slots);
+	}
+
+	public bringToFront(): void {
+		this.dialog.bringToFront();
 	}
 
 	public update(params: {
@@ -152,7 +151,6 @@ export class SaveLoadPanel {
 	}
 
 	public dispose(): void {
-		this.unbindBackdrop();
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

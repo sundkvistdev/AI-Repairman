@@ -1,8 +1,18 @@
 {
 	"type": "samsoft.ghr.Sound",
 	"id": "hammer_thud",
-	"name": "Chisel / Hammer Thud",
+	"name": "Hammer Strike",
 	"source": "builtin",
 	"category": "Tools",
-	"mimeType": "audio/wav"
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/hammer1.mp3",
+	"variationFilePaths": [
+		"mp3/hammer1.mp3",
+		"mp3/hammer2.mp3",
+		"mp3/hammer3.mp3",
+		"mp3/hammer4.mp3",
+		"mp3/hammer5.mp3",
+		"mp3/hammer6.mp3",
+		"mp3/hammer7.mp3"
+	]
 }

@@ -15,6 +15,7 @@ import { MeshModelerCore } from "../../modeling/MeshModelerCore";
 import { MeshModelerTypes } from "../../modeling/MeshModelerTypes";
 import { ObjCodec } from "../../modeling/ObjCodec";
 import { DeveloperContentStore } from "../../simulation/DeveloperContentStore";
+import { AquaDialog } from "../core/AquaDialog";
 import { AquaIcons } from "../core/AquaIcons";
 import { DomBuilder } from "../core/DomBuilder";
 import { AquaComboAutocomplete } from "./AquaComboAutocomplete";
@@ -114,7 +115,8 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 	private readonly statusBadgeEl: HTMLSpanElement;
 	private readonly listHost: HTMLElement;
 	private readonly inspectorHost: HTMLElement;
-	private readonly objDialogEl: HTMLElement;
+	private readonly objDialogHost: HTMLElement;
+	private objDialog: AquaDialog | null = null;
 	private readonly texUploadInput: HTMLInputElement;
 	private readonly objUploadInput: HTMLInputElement;
 	private readonly soundUploadInput: HTMLInputElement;
@@ -271,9 +273,8 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 		this.inspectorHost = DomBuilder.el("div", {
 			className: "studio-card min-h-0 overflow-y-auto lg:col-span-7",
 		});
-		this.objDialogEl = DomBuilder.el("div", {
-			hidden: true,
-			className: "aqua-overlay-backdrop",
+		this.objDialogHost = DomBuilder.el("div", {
+			className: "contents",
 		});
 
 		const splitGrid = DomBuilder.el(
@@ -292,7 +293,7 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 			this.otherUploadInput,
 			topBar,
 			splitGrid,
-			this.objDialogEl,
+			this.objDialogHost,
 		);
 
 		this.handle = this.createHandle();
@@ -314,6 +315,8 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 	}
 
 	public dispose(): void {
+		this.objDialog?.dispose();
+		this.objDialog = null;
 		this.clearCombos();
 		this.previewCanvas.dispose();
 	}
@@ -403,7 +406,7 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 		if (!this.soundEngine) {
 			this.soundEngine = new SoundEngine();
 		}
-		this.soundEngine.playSoundById(id, 0.8, 0);
+		this.soundEngine.playSoundById(id, 0.8, 0.04);
 	}
 
 	private async handleUploadTexture(file: File | null): Promise<void> {
@@ -1680,23 +1683,13 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 	}
 
 	private renderObjImportDialog(): void {
+		this.objDialog?.dispose();
+		this.objDialog = null;
 		if (!this.pendingObjImport) {
-			this.objDialogEl.hidden = true;
-			this.objDialogEl.replaceChildren();
+			this.objDialogHost.replaceChildren();
 			return;
 		}
-		this.objDialogEl.hidden = false;
 		const p = this.pendingObjImport;
-		const win = DomBuilder.createAquaWindow({
-			title: "OBJ Import Coordinate & Scale Correction",
-			icon: "box",
-			testId: "obj-import-dialog",
-			maxWidth: "460px",
-			onClose: () => {
-				this.pendingObjImport = null;
-				this.renderObjImportDialog();
-			},
-		});
 		const idIn = DomBuilder.el("input", {
 			type: "text",
 			value: p.id,
@@ -1745,42 +1738,54 @@ export class AssetLibraryWorkspace implements StudioUiTypes.StudioWorkspaceContr
 			},
 		});
 
-		win.bodyEl.className = "aqua-window-body space-y-2 p-3";
-		win.bodyEl.append(
-			DomBuilder.el(
-				"div",
-				{ className: "grid grid-cols-2 gap-2" },
-				DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Mesh Asset ID", idIn),
-				DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Source Up-Axis", upSel),
-				DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Scale Multiplier", scaleIn),
+		const dlg = new AquaDialog({
+			title: "OBJ Import Coordinate & Scale Correction",
+			icon: "box",
+			testId: "obj-import-dialog",
+			layer: "studioSub",
+			maxWidth: "460px",
+			bodyClassName: "aqua-window-body space-y-2 p-3",
+			bodyChildren: [
 				DomBuilder.el(
 					"div",
-					{ className: "flex flex-col justify-end gap-1" },
-					DomBuilder.el("label", { className: "flex items-center gap-1 text-[10px]" }, centerChk, "Center Origin"),
-					DomBuilder.el("label", { className: "flex items-center gap-1 text-[10px]" }, flipChk, "Flip Winding"),
+					{ className: "grid grid-cols-2 gap-2" },
+					DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Mesh Asset ID", idIn),
+					DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Source Up-Axis", upSel),
+					DomBuilder.el("label", { className: "text-[9.5px] text-[#4b5563]" }, "Scale Multiplier", scaleIn),
+					DomBuilder.el(
+						"div",
+						{ className: "flex flex-col justify-end gap-1" },
+						DomBuilder.el("label", { className: "flex items-center gap-1 text-[10px]" }, centerChk, "Center Origin"),
+						DomBuilder.el("label", { className: "flex items-center gap-1 text-[10px]" }, flipChk, "Flip Winding"),
+					),
 				),
-			),
-			DomBuilder.el(
-				"div",
-				{ className: "flex justify-end gap-1.5 border-t border-[#d8dce3] pt-2" },
-				DomBuilder.createAquaButton({
-					label: "Cancel",
-					size: "sm",
-					onClick: () => {
-						this.pendingObjImport = null;
-						this.renderObjImportDialog();
-					},
-				}),
-				DomBuilder.createAquaButton({
-					label: "Import Corrected OBJ",
-					variant: "primary",
-					size: "sm",
-					testId: "obj-import-confirm-btn",
-					onClick: () => this.commitPendingObjImport(),
-				}),
-			),
-		);
-		this.objDialogEl.replaceChildren(win.root);
+				DomBuilder.el(
+					"div",
+					{ className: "flex justify-end gap-1.5 border-t border-[#d8dce3] pt-2" },
+					DomBuilder.createAquaButton({
+						label: "Cancel",
+						size: "sm",
+						onClick: () => {
+							this.pendingObjImport = null;
+							this.renderObjImportDialog();
+						},
+					}),
+					DomBuilder.createAquaButton({
+						label: "Import Corrected OBJ",
+						variant: "primary",
+						size: "sm",
+						testId: "obj-import-confirm-btn",
+						onClick: () => this.commitPendingObjImport(),
+					}),
+				),
+			],
+			onClose: () => {
+				this.pendingObjImport = null;
+				this.renderObjImportDialog();
+			},
+		});
+		this.objDialog = dlg;
+		this.objDialogHost.replaceChildren(dlg.root);
 	}
 
 	private createHandle(): StudioBridgeTypes.StudioWorkspaceHandle {

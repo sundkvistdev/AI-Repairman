@@ -1,40 +1,30 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.7,
-		4.2,
-		0.7
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "none",
+	"hitboxSize": [0.7, 4.2, 0.7],
 	"colliders": [
 		{
 			"id": "lamp_post_col",
 			"label": "Lamp Post Collider",
 			"enabled": true,
-			"pos": [
-				0,
-				1.6,
-				0
-			],
-			"size": [
-				0.42,
-				3.2,
-				0.42
-			]
+			"pos": [0, 1.6, 0],
+			"size": [0.42, 3.2, 0.42]
 		}
 	],
 	"elements": [
 		{
 			"id": "plinth_base",
 			"label": "Cast Plinth Base",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"material": "ironRustic",
-			"pos": [
-				0,
-				0.16,
-				0
-			],
+			"pos": [0, 0.16, 0],
 			"radiusTop": 0.17,
 			"radiusBottom": 0.25,
 			"height": 0.32,
@@ -44,14 +34,11 @@
 		{
 			"id": "post_shaft",
 			"label": "Fluted Post Column",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"material": "ironRustic",
-			"pos": [
-				0,
-				1.9,
-				0
-			],
+			"pos": [0, 1.9, 0],
 			"radiusTop": 0.065,
 			"radiusBottom": 0.105,
 			"height": 3.4,
@@ -61,14 +48,11 @@
 		{
 			"id": "collar_ring",
 			"label": "Post Collar",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cylinder",
 			"material": "brassPolished",
-			"pos": [
-				0,
-				3.55,
-				0
-			],
+			"pos": [0, 3.55, 0],
 			"radiusTop": 0.12,
 			"radiusBottom": 0.09,
 			"height": 0.09,
@@ -78,40 +62,25 @@
 		{
 			"id": "lantern_cage",
 			"label": "Carved Lantern Cage (CSG)",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
 			"material": "ironRustic",
-			"pos": [
-				0,
-				3.84,
-				0
-			],
-			"size": [
-				0.38,
-				0.46,
-				0.38
-			],
+			"pos": [0, 3.84, 0],
+			"size": [0.38, 0.46, 0.38],
 			"csgRecipe": [
 				{
 					"op": "subtract",
 					"operand": {
 						"kind": "box",
-						"size": [
-							0.28,
-							0.36,
-							0.44
-						]
+						"size": [0.28, 0.36, 0.44]
 					}
 				},
 				{
 					"op": "subtract",
 					"operand": {
 						"kind": "box",
-						"size": [
-							0.44,
-							0.36,
-							0.28
-						]
+						"size": [0.44, 0.36, 0.28]
 					}
 				}
 			],
@@ -120,14 +89,11 @@
 		{
 			"id": "lantern_cap",
 			"label": "Lantern Finial Roof",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "cone",
 			"material": "ironRustic",
-			"pos": [
-				0,
-				4.19,
-				0
-			],
+			"pos": [0, 4.19, 0],
 			"radiusBottom": 0.28,
 			"height": 0.26,
 			"segments": 8,
@@ -138,13 +104,10 @@
 		{
 			"id": "street_lamp_bulb",
 			"label": "Lantern Mantle Bulb",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "indicator_bulb",
-			"pos": [
-				0,
-				3.84,
-				0
-			],
+			"pos": [0, 3.84, 0],
 			"signalBindingIn": "streetLightOn",
 			"templateArgs": {
 				"radius": 0.11,
@@ -157,13 +120,10 @@
 		{
 			"id": "street_lamp_emitter",
 			"label": "Streetlight Emitter",
+			"layerId": "subparts",
 			"type": "subpart",
 			"template": "light_source",
-			"pos": [
-				0,
-				3.74,
-				0
-			],
+			"pos": [0, 3.74, 0],
 			"signalBindingIn": "streetLightOn",
 			"templateArgs": {
 				"lightType": "point",

@@ -1,46 +1,32 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		1,
-		0.1,
-		1
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "none",
+	"hitboxSize": [1, 0.1, 1],
 	"mount": true,
 	"colliders": [
 		{
 			"id": "lawn_slab_col",
 			"label": "Lawn Ground Collider",
 			"enabled": true,
-			"pos": [
-				0,
-				-0.5,
-				0
-			],
-			"size": [
-				1,
-				1,
-				1
-			]
+			"pos": [0, -0.5, 0],
+			"size": [1, 1, 1]
 		}
 	],
 	"elements": [
 		{
 			"id": "lawn_surface",
 			"label": "Lawn Turf Slab",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
 			"material": "nightLawn",
-			"pos": [
-				0,
-				-0.5,
-				0
-			],
-			"size": [
-				1,
-				1,
-				1
-			],
+			"pos": [0, -0.5, 0],
+			"size": [1, 1, 1],
 			"castShadow": false
 		}
 	]

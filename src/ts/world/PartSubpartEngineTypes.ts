@@ -21,6 +21,7 @@ export namespace PartSubpartEngineTypes {
 
 	export interface RockerSubpartHandle extends DisposableResource {
 		kind: "rocker_switch";
+		rootGroup?: THREE.Object3D;
 		pivot: THREE.Object3D;
 		rockerIndex: 0 | 1;
 		flipAxis: "x" | "y" | "z";
@@ -31,6 +32,7 @@ export namespace PartSubpartEngineTypes {
 
 	export interface IndicatorSubpartHandle extends DisposableResource {
 		kind: "indicator_bulb";
+		rootGroup?: THREE.Object3D;
 		lensMat: THREE.MeshStandardMaterial;
 		offColor: THREE.Color;
 		onColor: THREE.Color;
@@ -44,6 +46,7 @@ export namespace PartSubpartEngineTypes {
 
 	export interface LightSourceSubpartHandle extends DisposableResource {
 		kind: "light_source";
+		rootGroup?: THREE.Object3D;
 		lightType: PartCatalogLoaderTypes.LightEmitterKind;
 		light: THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight;
 		flareSprite: THREE.Sprite | null;

@@ -4,6 +4,7 @@ import { CircuitSolverTypes } from "../../simulation/CircuitSolverTypes";
 import { ElectricalCatalog } from "../../simulation/ElectricalCatalog";
 import { ElectricalCatalogTypes } from "../../simulation/ElectricalCatalogTypes";
 import { WireColorConventions } from "../../simulation/WireColorConventions";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 
 export interface WiringCadPanelOptions {
@@ -110,6 +111,7 @@ function getFixtureTitle(fixture: ElectricalCatalogTypes.PlacedFixture): string 
 
 export class WiringCadPanel {
 	public readonly root: HTMLElement;
+	private readonly dialog: AquaDialog;
 	private opts: WiringCadPanelOptions;
 	private cadTool: "wire" | "probe" = "wire";
 	private zoom = 1;
@@ -120,7 +122,6 @@ export class WiringCadPanel {
 	private editingTagCableId: string | null = null;
 	private tagDraft = "";
 
-	private titleEl: HTMLElement;
 	private safetyBadgeEl: HTMLElement;
 	private wireToolBtn: HTMLButtonElement;
 	private probeToolBtn: HTMLButtonElement;
@@ -140,11 +141,6 @@ export class WiringCadPanel {
 
 	constructor(opts: WiringCadPanelOptions) {
 		this.opts = opts;
-
-		this.titleEl = DomBuilder.el("span", {
-			className: "aqua-titlebar-text",
-			text: `CAD Schematic — ${getFixtureTitle(opts.fixture)} (${opts.fixture.room})`,
-		});
 
 		this.wireToolBtn = DomBuilder.createAquaButton({
 			label: "Wire / Splice [W]",
@@ -194,51 +190,6 @@ export class WiringCadPanel {
 		this.cancelPendingBtn.hidden = true;
 
 		this.safetyBadgeEl = DomBuilder.el("span", { className: "aqua-text-badge ml-auto" });
-
-		const titleBar = DomBuilder.el(
-			"div",
-			{ className: "aqua-titlebar" },
-			DomBuilder.createTrafficLights(opts.onClose, "Close CAD Editor"),
-			DomBuilder.el("div", { className: "aqua-titlebar-title" }, this.titleEl),
-			DomBuilder.createAquaButton({
-				label: "Done [Esc]",
-				variant: "primary",
-				size: "xs",
-				testId: "cad-done-btn",
-				onClick: opts.onClose,
-			}),
-		);
-
-		const toolbar = DomBuilder.el(
-			"div",
-			{ className: "aqua-toolbar" },
-			this.wireToolBtn,
-			this.probeToolBtn,
-			DomBuilder.el("div", { className: "aqua-divider-v" }),
-			DomBuilder.createAquaButton({
-				label: "-",
-				variant: "silver",
-				size: "sm",
-				title: "Zoom Out",
-				onClick: () => {
-					this.zoom = Math.max(0.75, Number((this.zoom - 0.15).toFixed(2)));
-					this.applyZoom();
-				},
-			}),
-			this.zoomResetBtn,
-			DomBuilder.createAquaButton({
-				label: "+",
-				variant: "silver",
-				size: "sm",
-				title: "Zoom In",
-				onClick: () => {
-					this.zoom = Math.min(1.6, Number((this.zoom + 0.15).toFixed(2)));
-					this.applyZoom();
-				},
-			}),
-			this.cancelPendingBtn,
-			this.safetyBadgeEl,
-		);
 
 		this.emptyBannerEl = DomBuilder.el("div", {
 			className: "aqua-inset mb-2 px-3 py-1.5 text-[11px] font-medium text-[#b45309]",
@@ -294,39 +245,60 @@ export class WiringCadPanel {
 			className: "aqua-sidebar flex w-[360px] shrink-0 flex-col gap-2.5 overflow-y-auto p-3 aqua-scroll",
 		});
 
-		const workspace = DomBuilder.el(
-			"div",
-			{ className: "flex min-h-0 flex-1 overflow-hidden" },
-			this.canvasHost,
-			this.asideEl,
-		);
-
-		const statusBar = DomBuilder.el("div", {
-			className: "aqua-statusbar",
-			text: `${WireColorConventions.getPreset(opts.wireColorConvention).summary} · Click any two pins to link or splice`,
+		this.dialog = new AquaDialog({
+			title: `CAD Schematic — ${getFixtureTitle(opts.fixture)} (${opts.fixture.room})`,
+			icon: "cpu",
+			testId: "cad-modal-window",
+			layer: "overlay",
+			ariaLabel: "Full-Screen CAD Connection Editor",
+			maximizable: true,
+			width: "min(1160px, calc(100vw - 32px))",
+			height: "min(760px, calc(100vh - 36px))",
+			closeTestId: "cad-close-btn",
+			showHeaderCloseTextButton: false,
+			titlebarRightChildren: [
+				DomBuilder.createAquaButton({
+					label: "Done [Esc]",
+					variant: "primary",
+					size: "xs",
+					testId: "cad-done-btn",
+					onClick: opts.onClose,
+				}),
+			],
+			toolbarChildren: [
+				this.wireToolBtn,
+				this.probeToolBtn,
+				DomBuilder.el("div", { className: "aqua-divider-v" }),
+				DomBuilder.createAquaButton({
+					label: "-",
+					variant: "silver",
+					size: "sm",
+					title: "Zoom Out",
+					onClick: () => {
+						this.zoom = Math.max(0.75, Number((this.zoom - 0.15).toFixed(2)));
+						this.applyZoom();
+					},
+				}),
+				this.zoomResetBtn,
+				DomBuilder.createAquaButton({
+					label: "+",
+					variant: "silver",
+					size: "sm",
+					title: "Zoom In",
+					onClick: () => {
+						this.zoom = Math.min(1.6, Number((this.zoom + 0.15).toFixed(2)));
+						this.applyZoom();
+					},
+				}),
+				this.cancelPendingBtn,
+				this.safetyBadgeEl,
+			],
+			bodyClassName: "flex min-h-0 flex-1 overflow-hidden select-none",
+			bodyChildren: [this.canvasHost, this.asideEl],
+			statusText: `${WireColorConventions.getPreset(opts.wireColorConvention).summary} · Click any two pins to link or splice`,
+			onClose: opts.onClose,
 		});
-
-		const win = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-window w-full h-full",
-			},
-			titleBar,
-			toolbar,
-			workspace,
-			statusBar,
-		);
-
-		this.root = DomBuilder.el(
-			"div",
-			{
-				className: "fixed inset-0 z-50 flex flex-col p-2 bg-black/55 select-none",
-				role: "dialog",
-				ariaLabel: "Full-Screen CAD Connection Editor",
-				attrs: { "aria-modal": "true" },
-			},
-			win,
-		);
+		this.root = this.dialog.root;
 
 		this.onKeyDown = (e: KeyboardEvent) => {
 			if (this.editingTagCableId) return;
@@ -363,6 +335,10 @@ export class WiringCadPanel {
 					return;
 				}
 				if (act === "cad_cancel_or_close") {
+					const topClosable = AquaDialog.getTopmostClosable(["notice", "overlay"]);
+					if (topClosable && topClosable !== this.dialog) {
+						return;
+					}
 					e.preventDefault();
 					e.stopImmediatePropagation();
 					if (this.pendingSourceId) {
@@ -388,6 +364,10 @@ export class WiringCadPanel {
 		this.renderAll();
 	}
 
+	public bringToFront(): void {
+		this.dialog.bringToFront();
+	}
+
 	public update(params: {
 		fixture: ElectricalCatalogTypes.PlacedFixture;
 		fixtures: ElectricalCatalogTypes.PlacedFixture[];
@@ -396,10 +376,7 @@ export class WiringCadPanel {
 		wireColorConvention: ElectricalCatalogTypes.WireColorConventionId;
 	}): void {
 		this.opts = { ...this.opts, ...params };
-		DomBuilder.setText(
-			this.titleEl,
-			`CAD Schematic — ${getFixtureTitle(params.fixture)} (${params.fixture.room})`,
-		);
+		this.dialog.setTitle(`CAD Schematic — ${getFixtureTitle(params.fixture)} (${params.fixture.room})`);
 		this.renderAll();
 	}
 
@@ -1117,6 +1094,6 @@ export class WiringCadPanel {
 
 	public dispose(): void {
 		window.removeEventListener("keydown", this.onKeyDown, true);
-		this.root.remove();
+		this.dialog.dispose();
 	}
 }

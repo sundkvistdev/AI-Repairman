@@ -111,7 +111,12 @@ export class AssetPreviewCanvas {
 	}
 
 	private renderSoundPreview(sound: AssetLibraryTypes.SoundAssetDef, onPlaySound?: (soundId: string) => void): void {
-		const sizeKb = sound.dataUrl ? (MediaCompression.estimateDataUrlBytes(sound.dataUrl) / 1024).toFixed(1) : "synth";
+		const clipCount = sound.variationFilePaths?.length ?? (sound.audioFilePath ? 1 : 0);
+		const sizeKb = sound.dataUrl
+			? (MediaCompression.estimateDataUrlBytes(sound.dataUrl) / 1024).toFixed(1)
+			: clipCount > 0
+				? `MP3 (${clipCount} clip${clipCount > 1 ? "s" : ""})`
+				: "synth";
 		const canvas = DomBuilder.el("canvas", {
 			attrs: { width: "360", height: "46" },
 			className: "w-full rounded border border-[#b8c0cd]",
@@ -172,7 +177,13 @@ export class AssetPreviewCanvas {
 				{ className: "flex items-center justify-between text-[10px]" },
 				DomBuilder.el("span", {
 					className: "font-mono font-bold text-[#181c22]",
-					text: `${sound.name} (${sound.source}) · ${sizeKb === "synth" ? "Procedural Synth" : `${sizeKb} KB`}`,
+					text: `${sound.name} (${sound.source}) · ${
+						sizeKb === "synth"
+							? "Procedural Synth"
+							: sizeKb.startsWith("MP3")
+								? sizeKb
+								: `${sizeKb} KB`
+					}`,
 				}),
 				onPlaySound
 					? DomBuilder.createAquaButton({

@@ -28,15 +28,6 @@ export interface KeyedListBinding<T> {
 	createNode: (item: T) => { key: string; root: HTMLElement; update: (nextItem: T) => void };
 }
 
-export interface AquaWindowHandle {
-	root: HTMLElement;
-	titleText: HTMLSpanElement;
-	toolbarEl: HTMLElement;
-	bodyEl: HTMLElement;
-	statusEl: HTMLElement;
-	closeBtn?: HTMLButtonElement;
-}
-
 export const DomBuilder = {
 	frag(...children: DomChild[]): DocumentFragment {
 		const f = document.createDocumentFragment();
@@ -157,119 +148,6 @@ export const DomBuilder = {
 				rows.clear();
 				container.replaceChildren();
 			},
-		};
-	},
-
-	createTrafficLights(onClose?: () => void, closeLabel = "Close window"): HTMLElement {
-		const red = DomBuilder.el("button", {
-			type: "button",
-			className: "aqua-traffic-dot aqua-traffic-close",
-			ariaLabel: closeLabel,
-			title: closeLabel,
-			onClick: onClose
-				? (ev) => {
-						ev.stopPropagation();
-						onClose();
-					}
-				: undefined,
-		});
-		const yellow = DomBuilder.el("span", { className: "aqua-traffic-dot aqua-traffic-min" });
-		const green = DomBuilder.el("span", { className: "aqua-traffic-dot aqua-traffic-zoom" });
-		return DomBuilder.el("div", { className: "aqua-traffic-lights" }, red, yellow, green);
-	},
-
-	bindBackdropClose(backdropEl: HTMLElement, onClose: () => void): () => void {
-		const onMouseDown = (ev: MouseEvent) => {
-			if (ev.target === backdropEl && ev.button === 0) {
-				onClose();
-			}
-		};
-		backdropEl.addEventListener("mousedown", onMouseDown);
-		return () => backdropEl.removeEventListener("mousedown", onMouseDown);
-	},
-
-	createAquaWindow(options: {
-		title: string;
-		icon?: string;
-		testId?: string;
-		onClose?: () => void;
-		closeTestId?: string;
-		toolbarChildren?: DomChild[];
-		statusText?: string;
-		maxWidth?: string;
-		width?: string;
-		height?: string;
-		minHeight?: string;
-	}): AquaWindowHandle {
-		const titleText = DomBuilder.el("span", { className: "aqua-titlebar-text", text: options.title });
-		const lights = DomBuilder.createTrafficLights(options.onClose, `Close ${options.title}`);
-		const closeBtn = lights.querySelector("button") as HTMLButtonElement | null;
-		if (closeBtn && options.closeTestId) {
-			closeBtn.dataset.testid = options.closeTestId;
-		}
-		const titleMain = DomBuilder.el(
-			"div",
-			{ className: "aqua-titlebar-title" },
-			options.icon ? AquaIcons.create(options.icon, "aqua-title-icon") : null,
-			titleText,
-		);
-		const rightAction = options.onClose
-			? DomBuilder.el("button", {
-					type: "button",
-					className: "aqua-btn aqua-btn-xs",
-					text: "Close",
-					testId: options.closeTestId ? `${options.closeTestId}-text` : undefined,
-					onClick: options.onClose,
-				})
-			: DomBuilder.el("span", { className: "w-10" });
-
-		const titleBar = DomBuilder.el("div", { className: "aqua-titlebar" }, lights, titleMain, rightAction);
-		const toolbarEl = DomBuilder.el("div", {
-			className: options.toolbarChildren?.length ? "aqua-toolbar" : "aqua-toolbar hidden",
-		});
-		if (options.toolbarChildren?.length) {
-			DomBuilder.appendChildren(toolbarEl, options.toolbarChildren);
-		}
-		const bodyEl = DomBuilder.el("div", { className: "aqua-window-body" });
-		const statusEl = DomBuilder.el("div", {
-			className: "aqua-statusbar",
-			text: options.statusText ?? "",
-		});
-		const winStyle: Record<string, string> = {};
-		if (options.width) {
-			winStyle.width = options.width;
-		} else if (options.maxWidth) {
-			winStyle.maxWidth = options.maxWidth;
-			winStyle.width = "100%";
-		}
-		if (options.maxWidth) {
-			winStyle.maxWidth = options.maxWidth;
-		}
-		if (options.height) {
-			winStyle.height = options.height;
-		}
-		if (options.minHeight) {
-			winStyle.minHeight = options.minHeight;
-		}
-		const root = DomBuilder.el(
-			"div",
-			{
-				className: "aqua-window",
-				testId: options.testId,
-				style: Object.keys(winStyle).length > 0 ? winStyle : undefined,
-			},
-			titleBar,
-			toolbarEl,
-			bodyEl,
-			statusEl,
-		);
-		return {
-			root,
-			titleText,
-			toolbarEl,
-			bodyEl,
-			statusEl,
-			closeBtn: closeBtn ?? undefined,
 		};
 	},
 

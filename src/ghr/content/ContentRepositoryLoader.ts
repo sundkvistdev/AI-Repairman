@@ -732,15 +732,18 @@ async function preloadViaBrowserFetch(baseUrl: string): Promise<Record<string, U
 									try {
 										const itemDoc = decodeJsonBytes<Record<string, unknown>>(itemBytes);
 										const itemDir = dirOfRelPath(itemRel);
-										const nestedRel =
-											typeof itemDoc.geometryFilePath === "string"
-												? itemDoc.geometryFilePath
-												: typeof itemDoc.geometryFile === "string"
-													? itemDoc.geometryFile
-													: typeof itemDoc.objFilePath === "string"
-														? itemDoc.objFilePath
-														: "";
-										if (nestedRel) {
+										const nestedRels: string[] = [];
+										for (const key of ["geometryFilePath", "geometryFile", "objFilePath", "audioFilePath"]) {
+											if (typeof itemDoc[key] === "string" && itemDoc[key]) {
+												nestedRels.push(itemDoc[key] as string);
+											}
+										}
+										if (Array.isArray(itemDoc.variationFilePaths)) {
+											for (const vp of itemDoc.variationFilePaths) {
+												if (typeof vp === "string" && vp) nestedRels.push(vp);
+											}
+										}
+										for (const nestedRel of nestedRels) {
 											await fetchBytes(joinRelPath(verRoot, joinRelPath(itemDir, nestedRel)));
 										}
 									} catch {

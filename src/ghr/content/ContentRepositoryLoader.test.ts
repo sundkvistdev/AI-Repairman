@@ -19,7 +19,11 @@ test("ContentRepositoryLoader hydrates public/gameConfig.json -> samsoft.ghr.con
 	assert.equal(Object.keys(snap.textures).length, 18);
 	assert.equal(Object.keys(snap.materials).length, 14);
 	assert.equal(Object.keys(snap.meshes).length, 6);
-	assert.equal(Object.keys(snap.sounds).length, 12);
+	assert.equal(Object.keys(snap.sounds).length, 20);
+	assert.equal(snap.sounds.breaker_pop?.mimeType, "audio/mpeg");
+	assert.equal(snap.sounds.breaker_pop?.variationFilePaths?.length, 3);
+	assert.equal(snap.sounds.hammer_thud?.variationFilePaths?.length, 7);
+	assert.equal(snap.sounds.door_close?.audioFilePath, "mp3/door_close.mp3");
 	assert.equal(Object.keys(snap.parts).length, 30);
 	assert.equal(Object.keys(snap.maps).length, 1);
 	assert.equal(Object.keys(snap.missions).length, 2);

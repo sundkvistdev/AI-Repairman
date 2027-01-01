@@ -1,8 +1,9 @@
 {
 	"type": "samsoft.ghr.Sound",
 	"id": "door_open",
-	"name": "Door Latch Open",
+	"name": "Door Open",
 	"source": "builtin",
 	"category": "World",
-	"mimeType": "audio/wav"
+	"mimeType": "audio/mpeg",
+	"audioFilePath": "mp3/door_open.mp3"
 }

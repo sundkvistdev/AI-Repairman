@@ -30,6 +30,7 @@ import { FixtureMeshes, FixtureVisualHandle } from "../../world/FixtureMeshes";
 import { HouseMaterials, HouseMaterialPalette } from "../../world/HouseMaterials";
 import { PartSubpartEngine } from "../../world/PartSubpartEngine";
 import { ThreeResourceDisposer } from "../../world/ThreeResourceDisposer";
+import { AquaDialog } from "../core/AquaDialog";
 import { DomBuilder } from "../core/DomBuilder";
 import { AquaComboAutocomplete } from "./AquaComboAutocomplete";
 import { ComponentInspectorView } from "./ComponentInspectorView";
@@ -118,7 +119,7 @@ function loadPartPair(
 			geo: normalizeGeo(
 				reg.switchGeometries[id] ?? {
 					hitboxSize: [0.22, 0.22, 0.14],
-					terminalPostMode: "busbar",
+					terminalPostMode: "none",
 					elements: [],
 					subparts: [],
 				},
@@ -144,7 +145,7 @@ function loadPartPair(
 			geo: normalizeGeo(
 				reg.outletGeometries[id] ?? {
 					hitboxSize: [0.22, 0.22, 0.14],
-					terminalPostMode: "busbar",
+					terminalPostMode: "none",
 					elements: [],
 					subparts: [],
 				},
@@ -172,7 +173,7 @@ function loadPartPair(
 			geo: normalizeGeo(
 				reg.applianceGeometries[id] ?? {
 					hitboxSize: [0.6, 0.6, 0.26],
-					terminalPostMode: "linear",
+					terminalPostMode: "none",
 					elements: [],
 					subparts: [],
 				},
@@ -224,7 +225,7 @@ function loadPartPair(
 		geo: normalizeGeo(
 			reg.lampBaseGeometries[l.id] ?? {
 				hitboxSize: [0.26, 0.26, 0.28],
-				terminalPostMode: "ring",
+				terminalPostMode: "none",
 				elements: [],
 				subparts: [],
 			},
@@ -621,7 +622,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 	private readonly inspDetailsPane: HTMLElement;
 	private readonly inspModelerPane: HTMLElement;
 	private readonly inspMetaPane: HTMLElement;
-	private readonly jsonDialogEl: HTMLElement;
+	private readonly jsonDialog: AquaDialog;
 	private readonly jsonDialogTitle: HTMLElement;
 	private readonly jsonTextarea: HTMLTextAreaElement;
 
@@ -706,18 +707,19 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 			attrs: { readonly: "true" },
 			className: "studio-code-area h-80 w-full",
 		});
-		this.jsonDialogEl = DomBuilder.el("div", { hidden: true, className: "aqua-overlay-backdrop" });
-		const jsonWin = DomBuilder.createAquaWindow({
+		this.jsonDialog = new AquaDialog({
 			title: "Exported Part JSON",
 			icon: "code",
-			maxWidth: "680px",
+			layer: "studioSub",
+			visible: false,
+			maximizable: true,
+			width: "min(680px, calc(100vw - 32px))",
+			bodyClassName: "aqua-window-body space-y-2 p-3",
+			bodyChildren: [this.jsonDialogTitle, this.jsonTextarea],
 			onClose: () => {
-				this.jsonDialogEl.hidden = true;
+				this.jsonDialog.setVisible(false);
 			},
 		});
-		jsonWin.bodyEl.className = "aqua-window-body space-y-2 p-3";
-		jsonWin.bodyEl.append(this.jsonDialogTitle, this.jsonTextarea);
-		this.jsonDialogEl.appendChild(jsonWin.root);
 
 		const topBar = DomBuilder.el(
 			"div",
@@ -1329,7 +1331,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 				centerCol,
 				this.rightAsideEl,
 			),
-			this.jsonDialogEl,
+			this.jsonDialog.root,
 		);
 
 		// Subscriptions & Global Keybind Handler
@@ -1561,6 +1563,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 		this.disposeDetailCombos();
 		this.disposeMetaCombos();
 		this.uvEditorView.dispose();
+		this.jsonDialog.dispose();
 		this.unsubscribeSettings();
 		this.unsubscribeKeybinds();
 		window.removeEventListener("keydown", this.onKeyDownHandler, true);
@@ -1949,7 +1952,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 	private openExportModal(text: string): void {
 		DomBuilder.setText(this.jsonDialogTitle, `Exported Part JSON (${this.meta.id})`);
 		this.jsonTextarea.value = text;
-		this.jsonDialogEl.hidden = false;
+		this.jsonDialog.setVisible(true);
 	}
 
 	private migratePartLayerIds(
@@ -2267,7 +2270,7 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 							}, "Change element role");
 						},
 					},
-					...(["base", "cover", "leftRocker", "rightRocker", "heatIndicator"] as const).map((r) =>
+					...(["base", "cover", "internal", "screw", "leftRocker", "rightRocker", "heatIndicator"] as const).map((r) =>
 						DomBuilder.el("option", { value: r, text: r }),
 					),
 				);
@@ -4250,7 +4253,10 @@ export class PartAssetWorkspace implements StudioUiTypes.StudioWorkspaceControll
 		const mappedKind: ElectricalCatalogTypes.PlacedFixture["kind"] =
 			this.meta.kind === "lamp_base"
 				? "lamp"
-				: this.meta.kind === "switch" || this.meta.kind === "outlet" || this.meta.kind === "appliance"
+				: this.meta.kind === "breaker" ||
+						this.meta.kind === "switch" ||
+						this.meta.kind === "outlet" ||
+						this.meta.kind === "appliance"
 					? this.meta.kind
 					: "outlet";
 		return {

@@ -1,91 +1,148 @@
 {
 	"type": "samsoft.ghr.PartGeometry",
-	"hitboxSize": [
-		0.34,
-		0.42,
-		0.22
+	"layers": [
+		{ "id": "housing", "label": "Housing & Base", "color": "#f59e0b", "visible": true, "locked": false },
+		{ "id": "cover", "label": "Cover & Screws", "color": "#38bdf8", "visible": true, "locked": false },
+		{ "id": "internal", "label": "Internal Parts", "color": "#2dd4bf", "visible": true, "locked": false },
+		{ "id": "subparts", "label": "Signals & Subparts", "color": "#a3e635", "visible": true, "locked": false }
 	],
-	"terminalPostMode": "none",
+	"hitboxSize": [0.34, 0.42, 0.22],
 	"colliders": [
 		{
 			"id": "pilot_panel_col",
 			"label": "Panel Enclosure Collider",
 			"enabled": true,
-			"pos": [
-				0,
-				0.2,
-				0
-			],
-			"size": [
-				0.3,
-				0.38,
-				0.16
-			]
+			"pos": [0, 0.2, 0],
+			"size": [0.3, 0.38, 0.16]
 		}
+	],
+	"screws": [
+		{ "id": "panel_screw_top", "label": "Top Access Latch Screw", "pos": [0, 0.345, 0.029], "headType": "slotted", "turnsRequired": 3 },
+		{ "id": "panel_screw_bot", "label": "Bottom Access Latch Screw", "pos": [0, 0.055, 0.029], "headType": "slotted", "turnsRequired": 3 }
 	],
 	"elements": [
 		{
 			"id": "backplate",
 			"label": "Enclosure Backplate",
+			"layerId": "housing",
 			"role": "base",
 			"shape": "box",
 			"material": "steelBrushed",
-			"pos": [
-				0,
-				0.2,
-				-0.02
-			],
-			"size": [
-				0.28,
-				0.36,
-				0.08
-			],
+			"pos": [0, 0.2, -0.025],
+			"size": [0.28, 0.36, 0.06],
 			"castShadow": true
+		},
+		{
+			"id": "internal_relay_rail",
+			"label": "Internal Pilot Relay Base",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "box",
+			"material": "#d8d3c8",
+			"pos": [0, 0.2, 0.008],
+			"size": [0.2, 0.24, 0.012]
+		},
+		{
+			"id": "terminal_l_in",
+			"label": "Supply L Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [-0.05, 0.26, 0.015],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "terminal_out",
+			"label": "Switched Out Terminal",
+			"layerId": "internal",
+			"role": "internal",
+			"shape": "cylinder",
+			"radiusTop": 0.008,
+			"radiusBottom": 0.008,
+			"height": 0.012,
+			"segments": 10,
+			"pos": [0.05, 0.26, 0.015],
+			"rotDeg": [90, 0, 0],
+			"material": "copperTerminal"
+		},
+		{
+			"id": "panel_front_cover",
+			"label": "Removable Panel Door",
+			"layerId": "cover",
+			"role": "cover",
+			"shape": "box",
+			"material": "#ebe6dc",
+			"pos": [0, 0.2, 0.016],
+			"size": [0.275, 0.355, 0.016],
+			"castShadow": true
+		},
+		{
+			"id": "panel_screw_top",
+			"label": "Top Access Latch Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0, 0.345, 0.027],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
+		},
+		{
+			"id": "panel_screw_bot",
+			"label": "Bottom Access Latch Screw",
+			"layerId": "cover",
+			"role": "screw",
+			"shape": "cylinder",
+			"radiusTop": 0.006,
+			"radiusBottom": 0.006,
+			"height": 0.008,
+			"segments": 10,
+			"pos": [0, 0.055, 0.027],
+			"rotDeg": [90, 0, 0],
+			"material": "steelBrushed",
+			"headType": "slotted",
+			"turnsRequired": 3
 		}
 	],
 	"subparts": [
 		{
 			"id": "door",
 			"label": "Access Door Pivot",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "empty",
-			"pos": [
-				-0.12,
-				0.2,
-				0.025
-			],
-			"rotDeg": [
-				0,
-				0,
-				0
-			],
+			"pos": [-0.12, 0.2, 0.025],
+			"rotDeg": [0, 0, 0],
 			"children": [
 				{
 					"id": "handle",
 					"label": "Door Latch Handle",
+					"layerId": "cover",
+					"role": "cover",
 					"type": "subpart",
 					"template": "empty",
-					"pos": [
-						0.12,
-						0.07,
-						0.02
-					],
-					"rotDeg": [
-						0,
-						0,
-						0
-					],
+					"pos": [0.12, 0.07, 0.02],
+					"rotDeg": [0, 0, 0],
 					"children": [
 						{
 							"id": "lamp",
 							"label": "Pilot Dome Lamp",
+							"layerId": "cover",
+							"role": "cover",
 							"type": "subpart",
 							"template": "indicator_bulb",
-							"pos": [
-								0,
-								0,
-								0.012
-							],
+							"pos": [0, 0, 0.012],
 							"signalBindingIn": "isOn",
 							"templateArgs": {
 								"radius": 0.024,
@@ -105,13 +162,11 @@
 		{
 			"id": "main_rocker",
 			"label": "Primary Rocker Switch",
+			"layerId": "cover",
+			"role": "cover",
 			"type": "subpart",
 			"template": "rocker_switch",
-			"pos": [
-				0,
-				0.12,
-				0.032
-			],
+			"pos": [0, 0.12, 0.032],
 			"signalBindingOut": "isOn",
 			"interactable": {
 				"enabled": true,
@@ -124,11 +179,7 @@
 				"paddleMaterial": "plasticCheap",
 				"bezelColor": "#1f242d",
 				"bezelMaterial": "steelBrushed",
-				"size": [
-					0.068,
-					0.088,
-					0.024
-				],
+				"size": [0.068, 0.088, 0.024],
 				"rockerIndex": 0
 			}
 		}
